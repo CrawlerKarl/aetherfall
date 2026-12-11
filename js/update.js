@@ -7685,6 +7685,9 @@ function update(dt) {
   for (const tg of G.telegraphs) {
     tg.t -= dt * ts;
     if (tg.t <= 0 && !tg.br.dead) {
+      // presentation-only stamp: the draw lunges the shooter on release
+      // (living art). Nothing in the sim reads it; no gameRand.
+      tg.br.firedAt = G.time;
       const bx = tg.br.bx + G.fx, by = tg.br.by + G.fy + tg.br.h / 2;
       if (tg.boss) {
         spawnBossFire(tg.br, bx, by, d, tg);

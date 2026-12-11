@@ -3962,6 +3962,9 @@
         }
       }
       c.restore();
+      // the canvas changed in place: render.js's living-art layers (shadow,
+      // rim, sheen) were baked from the procedural stand-in and must rebake
+      cv._artVer = (cv._artVer || 0) + 1;
     });
   }
 

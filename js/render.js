@@ -1093,6 +1093,153 @@ function auraSprite(col) {
   return c;
 }
 
+// ---- LIVING ART (AETHERFALL only) ----------------------------------------
+// Owner feedback 2026-12-10: the game "looks too flat". The production art is
+// finely painted, but every creature sat on the backdrop like a sticker: no
+// shadow, no light from the scene, one frozen pose. These layers give each
+// sprite a body in the scene:
+//   - a soft DROP SHADOW that lifts it off the backdrop,
+//   - FORM SHADING on its lower edge and a warm KEY-LIGHT RIM on its upper
+//     edge (the light stays top-left in SCREEN space: the bake has a variant
+//     per facing, because a mirrored sprite would otherwise mirror its light),
+//   - an occasional polished-alloy SHEEN sweeping across it (the style
+//     bible's "arcane alloy").
+// Everything bakes ONCE per sprite canvas (WeakMap keyed by the canvas, so a
+// realm's sprite release frees these too; aetherart bumps cv._artVer when the
+// production PNG lands in place, which forces a rebake). Per frame it is
+// plain drawImage — no gradients, no shadowBlur on the main context.
+const LIFE_SHEEN_FRAMES = 12;
+const lifeCache = new WeakMap(); // canvas → { [res]: layers }
+function livingArtOn() { return SKIN.id === 'aetherfall'; }
+function lifeCanvas(R) { const c = document.createElement('canvas'); c.width = c.height = R; return c; }
+function lifeSil(img, color, filter, R) {
+  const c = lifeCanvas(R), q = c.getContext('2d');
+  if (filter && 'filter' in q) q.filter = filter;
+  q.drawImage(img, 0, 0, R, R);
+  q.filter = 'none';
+  q.globalCompositeOperation = 'source-in';
+  q.fillStyle = color; q.fillRect(0, 0, R, R);
+  return c;
+}
+// the part of the silhouette whose neighbour at (dx,dy) is empty — an edge
+// band facing away from that offset, feathered so it reads as light, not ink.
+// Offsets/feather are authored at 96px and scale with the bake resolution.
+function lifeEdge(img, color, dx, dy, feather, R) {
+  const k = R / 96, c = lifeSil(img, color, null, R), q = c.getContext('2d');
+  q.globalCompositeOperation = 'destination-out';
+  if ('filter' in q) q.filter = `blur(${feather * k}px)`;
+  q.drawImage(img, dx * k, dy * k, R, R);
+  q.filter = 'none';
+  // the feathered cut may leave a faint halo outside the body: clip to it
+  q.globalCompositeOperation = 'destination-in';
+  q.drawImage(img, 0, 0, R, R);
+  return c;
+}
+// 96px layers for actors, 256px for portrait-scale draws (bosses, heroes)
+function lifeLayers(img, size) {
+  if (!img || !img.complete || !img.naturalWidth) return null;
+  const R = size > 130 ? 256 : 96;
+  const ver = img._artVer || 0;
+  let byRes = lifeCache.get(img);
+  if (!byRes || byRes.ver !== ver) { byRes = { ver }; lifeCache.set(img, byRes); }
+  return byRes[R] || (byRes[R] = { R, img, light: [], shadow: null, sheen: [] });
+}
+// side 0 = sprite drawn unflipped, 1 = mirrored (face -1). ONE baked layer
+// carries both the lower-edge form shading and the upper-edge key-light rim,
+// so lighting costs a single extra drawImage per actor (overdraw budget).
+function lifeLight(L, side) {
+  if (L.light[side]) return L.light[side];
+  const R = L.R, c = lifeCanvas(R), q = c.getContext('2d');
+  q.globalAlpha = 0.5;
+  q.drawImage(lifeEdge(L.img, '#060a1c', side ? 6 : -6, -7, 3, R), 0, 0);
+  // the key-light rim is the sprite's OWN pixels, brightened, kept only on
+  // the lit edge — a white paint here bleached thin parts (ears, claws,
+  // wing edges) grey; a brightened copy keeps their hue
+  const lit = lifeCanvas(R), lq = lit.getContext('2d');
+  if ('filter' in lq) lq.filter = 'brightness(1.75) saturate(1.15)';
+  lq.drawImage(L.img, 0, 0, R, R);
+  lq.filter = 'none';
+  lq.globalCompositeOperation = 'destination-in';
+  lq.drawImage(lifeEdge(L.img, '#fff', side ? -1.8 : 1.8, 2.2, 0.7, R), 0, 0);
+  q.globalAlpha = 0.9;
+  q.drawImage(lit, 0, 0);
+  return (L.light[side] = c);
+}
+function lifeShadow(L) {
+  return L.shadow || (L.shadow = lifeSil(L.img, '#01030a', `blur(${3 * L.R / 96}px)`, L.R));
+}
+function lifeSheen(L, k) {
+  if (L.sheen[k]) return L.sheen[k];
+  const R = L.R, c = lifeCanvas(R), q = c.getContext('2d');
+  q.drawImage(L.img, 0, 0, R, R);
+  q.globalCompositeOperation = 'source-in';
+  // a diagonal band crossing the body from upper-left to lower-right
+  const p = -0.35 + 1.7 * (k / (LIFE_SHEEN_FRAMES - 1));
+  const cx = p * R, w = R * 0.065;
+  const g = q.createLinearGradient(cx - w, cx - w, cx + w, cx + w);
+  g.addColorStop(0, 'rgba(255,250,235,0)');
+  g.addColorStop(0.5, 'rgba(255,250,235,0.8)');
+  g.addColorStop(1, 'rgba(255,250,235,0)');
+  q.fillStyle = g; q.fillRect(0, 0, R, R);
+  return (L.sheen[k] = c);
+}
+// Draw a sprite WITH its living layers, centred at the current origin.
+// Call inside the caller's own translate/rotate/scale — `face` is the sign
+// of the horizontal flip already applied, so the light can stay top-left.
+// opts: a (alpha), shadow (0..1), sheenT (seconds into a sweep, <0 = none),
+// lightA, noSprite (layers only — the caller draws the sprite itself).
+function drawLivingSprite(img, s, face, opts = {}) {
+  const L = lifeLayers(img, s);
+  const a = opts.a == null ? 1 : opts.a, a0 = ctx.globalAlpha;
+  const side = face < 0 ? 1 : 0;
+  if (L && opts.shadow) {
+    // the shadow falls down-right in screen space: undo the flip for x
+    ctx.globalAlpha = a0 * a * 0.42 * opts.shadow;
+    ctx.drawImage(lifeShadow(L), -s / 2 + s * 0.05 * face, -s / 2 + s * 0.09, s, s);
+  }
+  ctx.globalAlpha = a0 * a;
+  if (!opts.noSprite) ctx.drawImage(img, -s / 2, -s / 2, s, s);
+  if (L) {
+    ctx.globalAlpha = a0 * a * (opts.lightA == null ? 1 : opts.lightA);
+    ctx.drawImage(lifeLight(L, side), -s / 2, -s / 2, s, s);
+    const st = opts.sheenT;
+    if (st != null && st >= 0 && st < LIFE_SHEEN_DUR) {
+      const k = Math.min(LIFE_SHEEN_FRAMES - 1, Math.floor(st / LIFE_SHEEN_DUR * LIFE_SHEEN_FRAMES));
+      ctx.globalCompositeOperation = 'lighter'; // masked to the body — no box
+      ctx.globalAlpha = a0 * a * 0.4;
+      ctx.drawImage(lifeSheen(L, k), -s / 2, -s / 2, s, s);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+  ctx.globalAlpha = a0;
+}
+// when an actor's polish catches the light: a 0.6s sweep every `period`
+// seconds, staggered per actor. Reduced effects keeps the still lighting
+// (rim/shade/shadow are material, not flashes) but drops the sweep.
+const LIFE_SHEEN_DUR = 0.6;
+function lifeSheenT(seed, period = 5.5) {
+  if (SETTINGS.reduceFlash) return -1;
+  return ((G.time + seed * 7.31) % period + period) % period;
+}
+// wind-up for an actor's pending shot: 0 → 1 across its telegraph. Read
+// fresh each frame from G.telegraphs (render never writes sim state).
+let lifeWindup = null;
+function lifeBuildWindup() {
+  lifeWindup = new Map();
+  if (!livingArtOn()) return;
+  for (const tg of G.telegraphs) {
+    if (!tg.br || !(tg.max > 0)) continue;
+    const k = 1 - Math.max(0, tg.t) / tg.max;
+    if (k > (lifeWindup.get(tg.br) || 0)) lifeWindup.set(tg.br, k);
+  }
+}
+// release recoil: when a telegraph resolves, update() stamps br.firedAt
+// (presentation-only); the actor lunges toward its target and springs back.
+function lifeRecoil(br) {
+  const dt = G.time - (br.firedAt ?? -9);
+  return dt >= 0 && dt < 0.3 ? 1 - dt / 0.3 : 0;
+}
+
 // gait families for the free-flyers: the TYPE decides how a mon travels —
 // wing-beats, swimming undulation, an eerie hover, or a padding ground gait
 const GAIT_FLAP = new Set(['flying', 'dragon', 'bug']);
@@ -1118,6 +1265,22 @@ function drawBossMon(br, x, y) {
   let bobY = Math.sin(t * 1.6 + br.wobble) * 5, gaitRot = Math.sin(t * 1.1 + br.wobble) * 0.03, sclY = 1;
   if (GAIT_FLAP.has(br.poke.t)) { bobY = Math.sin(t * 4.2 + br.wobble) * 6.5; sclY = 1 + 0.045 * Math.sin(t * 8.4 + br.wobble); }
   else if (GAIT_SWIM.has(br.poke.t)) { gaitRot = Math.sin(t * 2.6 + br.wobble) * 0.07; }
+  // LIVING ART: a Sovereign BREATHES (slow chest swell, faster and shallower
+  // as the fight turns), gathers itself across every volley telegraph and
+  // heaves forward on release. Presentation only; hitbox untouched.
+  const living = livingArtOn();
+  let lifeX = 1, lifeY = 1, lifeW = 0;
+  if (living) {
+    const rate = lastStand ? 2.6 : ph >= 2 ? 1.9 : 1.3;
+    const br8 = SETTINGS.reduceFlash ? 0.4 : 1;
+    const breath = Math.sin(t * rate + br.wobble) * br8;
+    lifeY = 1 + 0.025 * breath; lifeX = 1 + 0.012 * breath;
+    const w = lifeWindup ? (lifeWindup.get(br) || 0) : 0, e = w * w, r = lifeRecoil(br);
+    lifeW = e;
+    lifeY *= (1 - 0.06 * e) * (1 + 0.07 * r);
+    lifeX *= (1 + 0.04 * e) * (1 - 0.03 * r);
+    bobY += -6 * e + 9 * r;
+  }
   const yb = y + bobY - s * 0.06;
   ctx.save();
   const phased = br.phaseT > 0 ? 0.35 + 0.1 * Math.sin(t * 6) : 1; // Lunala phases out
@@ -1128,7 +1291,7 @@ function drawBossMon(br, x, y) {
   }
   // arena aura — a big breathing glow that reddens with the fight
   // (cached sprite, scaled: no per-frame gradient on the biggest fill)
-  const ar = s * (0.72 + 0.05 * Math.sin(t * 2.4));
+  const ar = s * (0.72 + 0.05 * Math.sin(t * 2.4) + 0.12 * lifeW);
   ctx.globalAlpha = phased * introAlpha * (ph >= 2 ? 0.95 : 0.75);
   const bAur = auraSprite(phCol);
   ctx.drawImage(bAur, x - ar, yb - ar, ar * 2, ar * 2);
@@ -1183,7 +1346,7 @@ function drawBossMon(br, x, y) {
   ctx.save();
   ctx.translate(x, yb);
   ctx.rotate(gaitRot);
-  ctx.scale(enrSc, sclY * enrSc); // enrage scale-pulse rides the gait scale
+  ctx.scale(enrSc * lifeX, sclY * enrSc * lifeY); // enrage scale-pulse rides the gait scale
   if (shadow) {
     ctx.globalAlpha = phased * introAlpha * 0.35;
     ctx.drawImage(shadow, -s / 2 + 7, -s / 2 + 10, s, s * 0.97);
@@ -1198,8 +1361,10 @@ function drawBossMon(br, x, y) {
   ctx.globalAlpha = phased * introAlpha;
   // no shadowBlur on a 200px+ sprite (mobile GPU stall) — the rim-light
   // silhouette above already carries the glow
-  if (ok) ctx.drawImage(img, -s / 2, -s / 2, s, s);
-  else drawGlyph(ctx, SKIN.strings.dexGlyph, 0, 0, br.h * 0.4, '#ffffff33');
+  if (ok) {
+    if (living) drawLivingSprite(img, s, 1, { sheenT: lifeSheenT(br.wobble, 4.2) });
+    else ctx.drawImage(img, -s / 2, -s / 2, s, s);
+  } else drawGlyph(ctx, SKIN.strings.dexGlyph, 0, 0, br.h * 0.4, '#ffffff33');
   if (flashS && br.flash > 0.3) { // hits light the legendary up from within
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = phased * introAlpha * (br.flash - 0.3) * 0.9;
@@ -1444,6 +1609,8 @@ function drawBricks() {
   const boss = G.bricks.find(b => b.isBoss && !b.dead && !b.dormant) || G.bricks.find(b => b.isBoss);
   const introOff = G.bossIntro > 0 ? -Math.pow(G.bossIntro / 1.6, 2) * (H * 0.4) : 0;
   frameActiveActor = activeCombatActor();
+  lifeBuildWindup();
+  const living = livingArtOn(), lifeShadowOn = living && effectsLevel() < 2;
   for (const br of G.bricks) {
     if (br.dead || br.dormant) continue;
     let x = br.bx + G.fx;
@@ -1540,18 +1707,36 @@ function drawBricks() {
           gaitRot = Math.sin(ph3 * 2) * 0.02 * amp;
         }
       }
+      // LIVING ART: a shooter GATHERS itself across its telegraph (crouch,
+      // pull back, its aura swelling) and LUNGES on release — the shot reads
+      // as the creature's act, not a bullet spawning from a sticker.
+      let lifeW = 0;
+      if (living) {
+        const w = lifeWindup.get(br) || 0, e = w * w, r = lifeRecoil(br);
+        lifeW = e;
+        bobY += -3.5 * e + 6 * r;
+        sclY *= (1 - 0.1 * e) * (1 + 0.1 * r);
+        sclX *= (1 + 0.06 * e) * (1 - 0.05 * r);
+      }
       const bank = br.bank || 0;
       const yb = y + bobY;
       // cached aura sprite — one gradient per TYPE ever, not per flyer per frame
       const aur = auraSprite(col);
-      const ad = s2 * 1.24;
+      const ad = s2 * 1.24 * (1 + 0.25 * lifeW);
       ctx.drawImage(aur, x - ad / 2, yb - ad / 2, ad, ad);
+      if (lifeW > 0.05) { // the gathering glow (dimmer under reduced flashes)
+        const a1 = ctx.globalAlpha;
+        ctx.globalAlpha = a1 * lifeW * (SETTINGS.reduceFlash ? 0.35 : 0.85);
+        ctx.drawImage(aur, x - ad / 2, yb - ad / 2, ad, ad);
+        ctx.globalAlpha = a1;
+      }
       if (img2.complete && img2.naturalWidth) {
         ctx.save();
         ctx.translate(x, yb);
         ctx.rotate(bank + gaitRot + (br.introRot || 0));
         ctx.scale(face * sclX * (1 + 0.12 * hk), sclY * (1 - 0.1 * hk));
-        ctx.drawImage(img2, -s2 / 2, -s2 / 2, s2, s2);
+        if (living) drawLivingSprite(img2, s2, face, { shadow: lifeShadowOn ? 1 : 0, sheenT: lifeSheenT(br.wobble) });
+        else ctx.drawImage(img2, -s2 / 2, -s2 / 2, s2, s2);
         if (br.flash > 0.3) { // hit flash: the sprite's OWN shape goes white
           const sil = getSilhouette(br.poke.id, '#ffffff');
           if (sil) {
@@ -2410,8 +2595,14 @@ function drawPilotRig(x, py, preview = false) {
   }
   ctx.shadowColor = mega ? `hsl(${(G.time * 160) % 360},90%,60%)` : col;
   ctx.shadowBlur = fxGlow((mega ? 26 : 12 + 14 * atk) * bloomYield); // AFT-018b whole-sprite blur · AFT-023 yields near threats
-  if (ok) drawAffinityVessel(pil.id, 0, 0, s);
-  else {
+  if (ok) {
+    drawAffinityVessel(pil.id, 0, 0, s);
+    if (livingArtOn() && pil.id > 0) { // same key light + alloy sweep as the field
+      ctx.shadowBlur = 0;
+      const lv = affinityVesselSprite(pil.id, s >= 96, false);
+      if (lv) drawLivingSprite(lv, s, 1, { noSprite: true, lightA: 0.8, sheenT: lifeSheenT(1.7, 6) });
+    }
+  } else {
     // Safe loading fallback for the authored neutral training drone.
     ctx.fillStyle = '#cfd8dc';
     ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(22, 12); ctx.lineTo(8, 8); ctx.lineTo(0, 17);
@@ -7994,6 +8185,34 @@ function drawVesselPedestal(id, key, x, y, size, col, neutral) {
   ctx.strokeStyle = col + '55'; ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.ellipse(x, y + size * 0.42, size * 0.36, size * 0.07, 0, 0, Math.PI * 2); ctx.stroke();
   const bob = SETTINGS.reduceFlash ? 0 : Math.sin(G.time * 1.6) * Math.min(3, size * 0.015);
+  if (livingArtOn() && id) {
+    // LIVING ART: the chosen partner stands IN the light — a soft contact
+    // shadow shaped like its own body pools on the pedestal, it breathes
+    // (swelling from the feet, not the centre), the key light rims its
+    // upper edge, and its alloy catches a sweep of light now and then.
+    const img = affinityVesselSprite(id, size >= 96, neutral);
+    const L = img && lifeLayers(img, size);
+    if (L) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.drawImage(lifeShadow(L), x - size * 0.42, y + size * 0.33, size * 0.84, size * 0.16);
+      ctx.restore();
+    }
+    const breath = SETTINGS.reduceFlash ? 0 : Math.sin(G.time * 1.6 + 0.9);
+    const foot = y + bob + size * 0.4;
+    ctx.save();
+    ctx.translate(x, foot);
+    ctx.scale(1 - 0.008 * breath, 1 + 0.018 * breath);
+    ctx.translate(-x, -foot);
+    const okV = drawAffinityVessel(id, x, y + bob, size, neutral);
+    if (okV && img) {
+      ctx.translate(x, y + bob);
+      drawLivingSprite(img, size, 1, { noSprite: true, lightA: 0.85, sheenT: lifeSheenT(id * 0.37, 4.6) });
+    }
+    ctx.restore();
+    if (!okV) drawGlyph(ctx, key || 'normal', x, y, size * 0.26, col);
+    return;
+  }
   if (!drawAffinityVessel(id, x, y + bob, size, neutral)) drawGlyph(ctx, key || 'normal', x, y, size * 0.26, col);
 }
 // what a vessel (or the solo drone) IS — name, chips, effect, form line
