@@ -544,6 +544,9 @@
     [/\bLEGENDARIES\b/g, 'SOVEREIGNS'],
     [/\bLEGENDARY\b/g, 'SOVEREIGN'],
     [/\bMYTHICAL\b/g, 'MYTHIC'],
+    // owner, 2026-12-11: in this world the flagship flight mode carries the
+    // world's own name. Presentation only — the engine key stays `junkie`.
+    [/\bSTARFIGHTER\b/g, 'AETHERFALL'],
   ];
 
   // the rift-secret encounter (engine flow; species + copy are skin data)

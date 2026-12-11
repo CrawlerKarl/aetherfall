@@ -18,7 +18,7 @@
 // ============================================================
 const UI = Object.freeze({
   ink: '#eef3ff', sub: '#9fb2cc', mute: '#6b7c96',
-  panel: 'rgba(7,11,30,0.92)', panelSoft: 'rgba(7,11,30,0.74)', panelLift: 'rgba(16,22,48,0.94)',
+  panel: 'rgba(19,25,50,0.9)', panelSoft: 'rgba(15,21,44,0.74)', panelLift: 'rgba(33,41,74,0.94)',
   line: 'rgba(255,255,255,0.11)', lineSoft: 'rgba(255,255,255,0.06)',
   gold: '#ffd54f', danger: '#ff5a5a', player: '#80d8ff', good: '#7ee0a0', dark: '#06101f',
   r: 14, gut: 16, gap: 12,
@@ -31,12 +31,18 @@ function uiPanel(x, y, w, h, o = {}) {
   const r = Math.min(o.r == null ? UI.r : o.r, w / 2, h / 2);
   const a0 = ctx.globalAlpha;
   if (o.alpha != null) ctx.globalAlpha = a0 * o.alpha;
+  // DEPTH (2026-12-11): a panel is a lit slab, not a flat fill — a thin dark
+  // lip under it, a top-lit form shade over its fill, a bright top edge.
+  const deep = !o.flat && w >= 26 && h >= 26;
+  if (deep && !o.soft) { roundRect(x, y + 2, w, h, r); ctx.fillStyle = UI_LIP; ctx.fill(); }
   roundRect(x, y, w, h, r);
   ctx.fillStyle = o.fill || (o.lift ? UI.panelLift : o.soft ? UI.panelSoft : UI.panel);
   ctx.fill();
+  if (deep) uiFillV(uiShade(0), y, h);
   ctx.lineWidth = o.sel ? 1.8 : 1;
   ctx.strokeStyle = o.sel && o.accent ? o.accent : o.accent ? o.accent + '55' : UI.line;
   ctx.stroke();
+  if (deep && w > r * 2 + 8) { ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x + r, y + 1, w - r * 2, 1); }
   if (o.accent && o.bar) {
     ctx.save();
     roundRect(x, y, w, h, r); ctx.clip();
@@ -54,20 +60,44 @@ function uiButton(R, label, o = {}) {
   const accent = o.accent || UI.player;
   const r = Math.min(o.r == null ? 12 : o.r, R.h / 2);
   const a0 = ctx.globalAlpha;
+  // DEPTH + MOTION (2026-12-11): every button is a KEY — it sits on a thin
+  // lip, travels down and lights when pressed, pops back on release, lifts
+  // under the mouse, and carries one quiet idle animation (a glint crossing
+  // a primary slab, a spark running the top edge of a secondary key).
+  let p = 0, hov = false;
+  if (!o.disabled) { p = uiTouch(R, r); hov = UIM_HOV; }
+  const pp = p > 0 ? p : 0, lip = R.h >= 30 ? 2 : 1, deep = R.h >= 22;
+  ctx.save();
   if (o.disabled) ctx.globalAlpha = a0 * 0.42;
+  if (o.primary && !o.disabled && R.h >= 30 && effectsLevel() < 2) { // the action's own light
+    const br = SETTINGS.reduceFlash ? 0.5 : 0.5 + 0.5 * Math.sin(UIM.now * 2.4 + R.x * 0.01);
+    ctx.globalAlpha = a0 * (0.3 + 0.22 * br);
+    ctx.drawImage(uiGlowDisc(accent), R.x - R.w * 0.1, R.y + R.h * 0.15, R.w * 1.2, R.h * 1.55);
+    ctx.globalAlpha = a0;
+  }
+  if (deep) { roundRect(R.x, R.y + lip, R.w, R.h, r); ctx.fillStyle = o.primary ? uiDark(accent) : UI_LIP; ctx.fill(); }
+  const dy = (deep ? pp * lip : 0) - (hov ? 1 : 0) + (p < 0 ? p * 1.5 : 0);
+  if (dy) ctx.translate(0, dy);
   roundRect(R.x, R.y, R.w, R.h, r);
-  if (o.primary) { ctx.fillStyle = accent; ctx.fill(); }
+  if (o.primary) { ctx.fillStyle = accent; ctx.fill(); if (deep) uiFillV(uiShade(1), R.y, R.h); }
   else {
     ctx.fillStyle = UI.panelLift; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = accent + '66'; ctx.stroke();
+    if (deep) uiFillV(uiShade(0), R.y, R.h);
+    ctx.lineWidth = 1; ctx.strokeStyle = accent + (hov ? 'aa' : '66'); ctx.stroke();
   }
+  if (deep && R.w > r * 2 + 6) {
+    ctx.fillStyle = o.primary ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.2)';
+    ctx.fillRect(R.x + r, R.y + 1, R.w - r * 2, 1);
+  }
+  if (pp > 0.01) { roundRect(R.x, R.y, R.w, R.h, r); ctx.fillStyle = 'rgba(255,255,255,' + (0.22 * pp).toFixed(3) + ')'; ctx.fill(); }
+  if (deep && !o.disabled) uiKeyIdle(R, r, accent, !!o.primary);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const cy = R.y + R.h / 2 + (o.sub ? -6 : 1);
   fitLabel(label, R.x + R.w / 2, cy, { size: o.size || (R.h >= 46 ? 14 : 12), min: 9, weight: 900,
     color: o.primary ? UI.dark : accent, maxW: R.w - 18 });
   if (o.sub) fitLabel(o.sub, R.x + R.w / 2, R.y + R.h / 2 + 10, { size: 9.5, min: 8, weight: 700,
     color: o.primary ? 'rgba(6,16,31,0.72)' : UI.sub, maxW: R.w - 18 });
-  ctx.globalAlpha = a0;
+  ctx.restore();
 }
 // A small pill chip (status tags, counters). Returns its width.
 function uiChip(x, y, text, o = {}) {
@@ -77,6 +107,7 @@ function uiChip(x, y, text, o = {}) {
   const x0 = o.align === 'center' ? x - w / 2 : o.align === 'right' ? x - w : x;
   roundRect(x0, y - h / 2, w, h, h / 2);
   ctx.fillStyle = o.fill || UI.panelSoft; ctx.fill();
+  uiFillV(uiShade(0), y - h / 2, h);
   ctx.lineWidth = 1; ctx.strokeStyle = (o.color || UI.sub) + '55'; ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = o.color || UI.sub;
@@ -89,10 +120,14 @@ function uiChip(x, y, text, o = {}) {
 // never an outer glow. Unselected = a quiet soft panel. Returns nothing.
 function uiTile(R, o = {}) {
   const ac = o.accent || UI.player;
-  uiPanel(R.x, R.y, R.w, R.h, { r: o.r == null ? Math.min(12, R.h * 0.28) : o.r,
+  const tr = o.r == null ? Math.min(12, R.h * 0.28) : o.r;
+  const p = uiTouch(R, tr);
+  uiPanel(R.x, R.y, R.w, R.h, { r: tr,
     accent: o.sel ? ac : null, sel: !!o.sel, lift: !!(o.sel || o.hov), soft: !o.sel && !o.hov,
-    fill: o.sel ? mixHex(ac, '#070b1e', 0.8) : undefined, bar: o.sel ? (o.bar || 'left') : null,
+    fill: o.sel ? uiSelFill(ac) : undefined, bar: o.sel ? (o.bar || 'left') : null,
     alpha: o.dim ? 0.55 : null });
+  if (o.sel && o.lens) uiSelRing(o.lens, R, tr, ac);
+  if (p > 0.01) uiPressGlow(R, tr, p);
 }
 // The kit's close affordance: a quiet secondary button carrying a DRAWN ×
 // (font glyphs read as specks at phone size). R is the shared hit rect.
@@ -107,6 +142,339 @@ function uiClose(R) {
   ctx.moveTo(cx - s, cy - s); ctx.lineTo(cx + s, cy + s);
   ctx.moveTo(cx + s, cy - s); ctx.lineTo(cx - s, cy + s);
   ctx.stroke(); ctx.lineCap = 'butt';
+}
+// ============================================================
+// UI DEPTH + MOTION (2026-12-11) — owner brief: "every single button has
+// some animation, every time the screen changes there's some transition,
+// and not much is flat." Everything here is PRESENTATION on the wall clock:
+// it reads input and state, writes nothing back, never touches gameRand.
+//   · uiTouch registers a control's rect each frame; input.js reports the
+//     press (uiPressAt / uiRelease) and the SAME rect draws its travel;
+//   · actions fire on press, so the screen has usually changed by the next
+//     frame — the outgoing screen is snapshotted and leaves in a transition
+//     (it recedes behind a menu step, parts like doors onto a launch), with
+//     the pressed control lit on it;
+//   · uiLens eases a selection highlight between options.
+// Transitions and the snapshot are OFF under ?dev (unless ?motion), the
+// suite, reduce-flash and the screenshot freeze, so the gate's scenes and
+// every measured frame stay exactly what they were.
+// ============================================================
+const UI_LIP = 'rgba(2,4,12,0.55)';
+const UIM = { hits: [], press: null, now: 0, hold: null, key: '', shot: null, tr: null, lens: new Map() };
+let UIM_HOV = false;
+const UI_TRANS = (() => {
+  try { const q = new URLSearchParams(location.search); return !q.has('still') && (!q.has('dev') || q.has('motion')); }
+  catch (e) { return false; }
+})();
+function uiMotionLive() {
+  if (UIM.hold != null) return UI_TRANS; // a pinned review frame stays in motion's pose
+  return UI_TRANS && !SETTINGS.reduceFlash && !(G.freeze > 100) && !(typeof window !== 'undefined' && window.__SUITE);
+}
+// A vertical 0→1 gradient shared by EVERY panel: it is created once and
+// stretched onto a panel at fill time (a gradient is resolved through the
+// transform current at fill(), the path is not), so depth costs no
+// per-frame gradient allocation. kind 0 = panel form shade, 1 = key slab.
+function uiShade(kind) {
+  const k = 'uishade' + kind;
+  let g = fxCache[k];
+  if (!g) {
+    g = ctx.createLinearGradient(0, 0, 0, 1);
+    if (kind === 1) { g.addColorStop(0, 'rgba(255,255,255,0.42)'); g.addColorStop(0.55, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,0.17)'); }
+    else if (kind === 2) { g.addColorStop(0, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0)'); }
+    else { g.addColorStop(0, 'rgba(255,255,255,0.15)'); g.addColorStop(0.46, 'rgba(255,255,255,0.03)'); g.addColorStop(1, 'rgba(0,0,0,0.3)'); }
+    fxCache[k] = g;
+  }
+  return g;
+}
+// fill the CURRENT path with unit gradient g mapped onto the band [y, y+h]
+function uiFillV(g, y, h) {
+  ctx.save(); ctx.translate(0, y); ctx.scale(1, h); ctx.fillStyle = g; ctx.fill(); ctx.restore();
+}
+function uiDark(accent) { // the lip colour under an accent slab
+  const k = 'uidark' + accent;
+  return fxCache[k] || (fxCache[k] = mixHex(accent.slice(0, 7), '#04060e', 0.58));
+}
+function uiSelFill(accent) {
+  const k = 'uisel' + accent;
+  return fxCache[k] || (fxCache[k] = mixHex(accent, '#070b1e', 0.8));
+}
+// Register a control for this frame and return its press travel: 1 fully
+// down, 0 at rest, briefly NEGATIVE as it pops back up. Sets UIM_HOV.
+function uiTouch(R, r) {
+  UIM.hits.push(R.x, R.y, R.w, R.h, r || 0);
+  let p = 0;
+  const pr = UIM.press;
+  if (pr && pr.w && Math.abs(pr.x - R.x) < 2 && Math.abs(pr.y - R.y) < 2 && Math.abs(pr.w - R.w) < 2 && Math.abs(pr.h - R.h) < 2) {
+    if (pr.down) p = Math.min(1, (UIM.now - pr.t) / 0.045);
+    else {
+      const t = UIM.now - Math.max(pr.up, pr.t + 0.07);
+      p = t <= 0 ? 1 : t > 0.5 ? 0 : Math.exp(-t * 13) * Math.cos(t * 21);
+      if (SETTINGS.reduceFlash && p < 0) p = 0;
+    }
+  }
+  UIM_HOV = !IS_TOUCH && p === 0 && inRect(mouseX, lastMouseY, R);
+  return p;
+}
+// a control the kit does not draw (a whole card that is one tap target)
+function uiHit(R, r) { return uiTouch(R, r == null ? UI.r : r); }
+function uiPressGlow(R, r, p) {
+  if (!(p > 0.01)) return;
+  roundRect(R.x, R.y, R.w, R.h, Math.min(r, R.w / 2, R.h / 2));
+  ctx.fillStyle = 'rgba(255,255,255,' + (0.2 * Math.min(1, p)).toFixed(3) + ')'; ctx.fill();
+}
+// A hand-coloured box brought into the kit's material: the same lip, form
+// shade and lit top edge as uiPanel, over the caller's own fill and edge.
+function uiSlab(x, y, w, h, r, fill, stroke, lw) {
+  r = Math.min(r, w / 2, h / 2);
+  const deep = w >= 22 && h >= 18;
+  if (deep) { roundRect(x, y + 2, w, h, r); ctx.fillStyle = UI_LIP; ctx.fill(); }
+  roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill; ctx.fill();
+  if (deep) uiFillV(uiShade(0), y, h);
+  if (stroke) { ctx.lineWidth = lw || 1; ctx.strokeStyle = stroke; ctx.stroke(); }
+  if (deep && w > r * 2 + 8) { ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(x + r, y + 1, w - r * 2, 1); }
+}
+// Draw a SHEET (an overlay that opens over another surface) coming forward:
+// its whole body pops in about the screen centre. dim() inside it still
+// covers the full screen (it draws in the base transform).
+function uiSheet(id, draw) {
+  ctx.save();
+  uiPopApply(uiPop(uiSince(id)), W / 2, H / 2);
+  draw();
+  ctx.restore();
+}
+// A RECESSED window (a diorama, a portrait well): shade falling in from its
+// top edge and a lit sill under it. Draw AFTER the window's content.
+function uiInset(R, r) {
+  const d = Math.min(16, R.h * 0.2);
+  ctx.beginPath(); ctx.rect(R.x + r * 0.3, R.y, R.w - r * 0.6, d);
+  uiFillV(uiShade(2), R.y, d);
+  ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fillRect(R.x + r, R.y + R.h + 0.5, R.w - r * 2, 1);
+}
+// The glass of a LARGE card: one faint diagonal band of light resting on
+// its upper-left, and a brighter band that crosses it every several seconds.
+function uiSheen(R, r) {
+  if (effectsLevel() >= 2) return;
+  const a0 = ctx.globalAlpha, w = R.w, h = R.h;
+  ctx.save();
+  roundRect(R.x, R.y, w, h, Math.min(r, w / 2, h / 2)); ctx.clip();
+  ctx.fillStyle = '#ffffff';
+  ctx.globalAlpha = a0 * 0.045;
+  ctx.beginPath(); ctx.moveTo(R.x, R.y); ctx.lineTo(R.x + w * 0.46, R.y); ctx.lineTo(R.x + w * 0.16, R.y + h); ctx.lineTo(R.x, R.y + h); ctx.closePath(); ctx.fill();
+  if (!SETTINGS.reduceFlash) {
+    const k = ((UIM.now * 0.13 + R.y * 0.0021 + R.x * 0.0009) % 1) / 0.16;
+    if (k < 1) {
+      const bw = Math.max(30, w * 0.16), x = R.x - bw * 2 - h * 0.3 + (w + bw * 3 + h * 0.3) * k;
+      ctx.globalAlpha = a0 * 0.1 * Math.sin(k * Math.PI);
+      ctx.beginPath(); ctx.moveTo(x, R.y + h); ctx.lineTo(x + h * 0.3, R.y); ctx.lineTo(x + h * 0.3 + bw, R.y); ctx.lineTo(x + bw, R.y + h); ctx.closePath(); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+// the idle life of a key: PRIMARY = a glint crossing the slab every few
+// seconds; SECONDARY = a spark running its top edge. Phase comes from the
+// key's own position so a row of buttons never pulses in unison.
+function uiKeyIdle(R, r, accent, primary) {
+  if (SETTINGS.reduceFlash || effectsLevel() >= 3) return;
+  const ph = (UIM.now * (primary ? 0.21 : 0.17) + R.x * 0.0131 + R.y * 0.0077) % 1;
+  if (primary) {
+    const k = ph / 0.17;
+    if (k >= 1) return;
+    const bw = Math.max(16, R.h * 0.8), x = R.x - bw * 2 + (R.w + bw * 3) * k, a = Math.sin(k * Math.PI);
+    ctx.save();
+    roundRect(R.x, R.y, R.w, R.h, r); ctx.clip();
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha *= 0.2 * a;
+    ctx.beginPath(); ctx.moveTo(x, R.y + R.h); ctx.lineTo(x + bw * 0.6, R.y); ctx.lineTo(x + bw * 1.7, R.y); ctx.lineTo(x + bw * 1.1, R.y + R.h); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha *= 1.3;
+    ctx.beginPath(); ctx.moveTo(x + bw * 0.35, R.y + R.h); ctx.lineTo(x + bw * 0.95, R.y); ctx.lineTo(x + bw * 1.3, R.y); ctx.lineTo(x + bw * 0.7, R.y + R.h); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    return;
+  }
+  const span = R.w - r * 2, k = ph / 0.4;
+  if (span < 30 || k >= 1) return;
+  const x = R.x + r + span * k, a = Math.sin(k * Math.PI), a0 = ctx.globalAlpha;
+  ctx.globalAlpha = a0 * a * 0.85; ctx.fillStyle = accent; ctx.fillRect(x - 11, R.y + 0.5, 22, 1.5);
+  ctx.globalAlpha = a0 * a; ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 3, R.y + 0.5, 6, 1.5);
+  ctx.globalAlpha = a0;
+}
+// A selection highlight that TRAVELS: returns the rect to draw this frame,
+// eased from wherever the highlight was toward R. A lens not drawn for a
+// quarter second starts over at its target (no slide across a fresh screen).
+function uiLens(id, R) {
+  let L = UIM.lens.get(id);
+  const now = UIM.now;
+  if (!L) { L = { x: R.x, y: R.y, w: R.w, h: R.h, seen: now }; UIM.lens.set(id, L); return L; }
+  const dt = now - L.seen;
+  L.seen = now;
+  if (dt > 0.25 || dt < 0 || !uiMotionLive()) { L.x = R.x; L.y = R.y; L.w = R.w; L.h = R.h; return L; }
+  const k = 1 - Math.exp(-Math.min(0.05, dt) * 17);
+  L.x += (R.x - L.x) * k; L.y += (R.y - L.y) * k; L.w += (R.w - L.w) * k; L.h += (R.h - L.h) * k;
+  if (Math.abs(L.x - R.x) < 0.3 && Math.abs(L.y - R.y) < 0.3) { L.x = R.x; L.y = R.y; L.w = R.w; L.h = R.h; }
+  return L;
+}
+// A SELECTION that travels: call with the selected option's rect; while the
+// highlight is still on its way from the previous choice an accent ring is
+// queued at the in-between position and drawn after the frame's overlays
+// (so it glides OVER the options, not under the ones drawn later).
+const UI_RINGS = [];
+function uiSelRing(id, R, r, accent) {
+  const L = uiLens(id, R);
+  if (L.x === R.x && L.y === R.y && L.w === R.w && L.h === R.h) return;
+  UI_RINGS.push(L.x, L.y, L.w, L.h, r, accent);
+}
+function uiFlushRings() {
+  for (let i = 0; i < UI_RINGS.length; i += 6) {
+    const w = UI_RINGS[i + 2], h = UI_RINGS[i + 3];
+    roundRect(UI_RINGS[i], UI_RINGS[i + 1], w, h, Math.min(UI_RINGS[i + 4], w / 2, h / 2));
+    ctx.fillStyle = UI_RINGS[i + 5]; ctx.globalAlpha = 0.14; ctx.fill();
+    ctx.strokeStyle = UI_RINGS[i + 5]; ctx.lineWidth = 2; ctx.globalAlpha = 0.9; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  UI_RINGS.length = 0;
+}
+// A scalar that travels (a switch knob, a meter): eased toward `target`.
+function uiEase(id, target) {
+  let L = UIM.lens.get(id);
+  const now = UIM.now;
+  if (!L) { L = { x: target, seen: now }; UIM.lens.set(id, L); return target; }
+  const dt = now - L.seen;
+  L.seen = now;
+  if (dt > 0.25 || dt < 0 || !uiMotionLive()) { L.x = target; return target; }
+  L.x += (target - L.x) * (1 - Math.exp(-Math.min(0.05, dt) * 20));
+  if (Math.abs(L.x - target) < 0.004) L.x = target;
+  return L.x;
+}
+// Seconds an OVERLAY (a sheet over another surface) has been open. Unlike
+// uiSurfaceT it is keyed per overlay, so a sheet and the screen under it
+// can both animate. Settled under reduce-flash and the screenshot freeze.
+function uiSince(id) {
+  const now = UIM.now;
+  let e = UIM.lens.get('since:' + id);
+  if (!e) { e = { t0: now - (UIM.key ? 0 : 10), seen: now }; UIM.lens.set('since:' + id, e); }
+  else { if (now - e.seen > 0.25) e.t0 = now; e.seen = now; }
+  return uiMotionLive() ? now - e.t0 : 10;
+}
+// A sheet's entrance: it comes forward (scale .94 → a hair past 1 → 1) as it
+// fades in. Returns { a, s }; apply with uiPopApply about the sheet's centre.
+function uiPop(t, dur = 0.24) {
+  const k = Math.max(0, Math.min(1, (t || 0) / dur)), q = k - 1;
+  return { a: Math.min(1, k * 2.6), s: 0.94 + 0.06 * (1 + 2.4 * q * q * q + 1.4 * q * q) };
+}
+function uiPopApply(pop, cx, cy) {
+  ctx.globalAlpha *= pop.a;
+  if (pop.s !== 1) { ctx.translate(cx, cy); ctx.scale(pop.s, pop.s); ctx.translate(-cx, -cy); }
+}
+// ---- input hooks (input.js calls these; they only RECORD) ----
+function uiPressAt(x, y) {
+  const h = UIM.hits, now = performance.now() / 1000;
+  let f = -1;
+  for (let i = h.length - 5; i >= 0; i -= 5) {
+    if (x >= h[i] && x <= h[i] + h[i + 2] && y >= h[i + 1] && y <= h[i + 1] + h[i + 3]) { f = i; break; }
+  }
+  UIM.press = f < 0 ? { x: 0, y: 0, w: 0, h: 0, r: 0, px: x, py: y, t: now, up: 0, down: true }
+    : { x: h[f], y: h[f + 1], w: h[f + 2], h: h[f + 3], r: h[f + 4], px: x, py: y, t: now, up: 0, down: true };
+}
+function uiRelease() {
+  const p = UIM.press;
+  if (p && p.down) { p.down = false; p.up = performance.now() / 1000; }
+}
+// ---- screen-to-screen transitions ----
+// What the player is LOOKING AT, as one string. Overlays that open over a
+// surface (pause, settings, the trial sheet) are not part of it — they have
+// their own entrances. Live combat is one surface however its state moves.
+function uiSurfaceKey() {
+  const st = G.state;
+  if (st === 'play' || st === 'serve' || st === 'resolve') return 'live';
+  if (st === 'menu') return 'menu:' + menuPage + (menuPage === 'setup' ? ':' + setupStep + (pilotBrowseAll ? ':all' : '') : '');
+  if (st === 'dex') return 'dex:' + (typeof dexTab === 'string' ? dexTab : '');
+  if (st === 'upgrade') return 'upgrade' + (typeof upgradeTreeOpen !== 'undefined' && upgradeTreeOpen ? ':tree' : G.forge ? (G.upgradeChoices ? ':forgehand' : ':forge') : '');
+  return st;
+}
+function uiSurfaceRank(k) {
+  return k === 'live' ? 4 : k.startsWith('menu:modes') ? 0 : k.startsWith('dex') ? 1
+    : k.startsWith('menu:setup:pilot:all') ? 1.5 : k.startsWith('menu:setup:pilot') ? 1 : k.startsWith('menu') ? 2
+    : k === 'results' ? 5 : k === 'ceremony' ? 5.5 : k.startsWith('upgrade:tree') ? 7 : k.startsWith('upgrade') ? 6
+    : k === 'gameover' ? 8 : 9;
+}
+function uiFrameBegin() {
+  if (PLATE_RENDER) return;
+  // UIM.hold pins the UI clock (a review hook: freeze a transition mid-flight)
+  UIM.now = UIM.hold != null ? UIM.hold : performance.now() / 1000;
+  UIM.hits.length = 0;
+  const key = uiSurfaceKey();
+  if (key === UIM.key) return;
+  const from = UIM.key;
+  UIM.key = key;
+  if (!from || !uiMotionLive()) { UIM.tr = null; return; }
+  const fl = from === 'live', tl = key === 'live';
+  let kind = null;
+  if (tl) kind = from.startsWith('menu') ? 'doors' : from.startsWith('upgrade') ? 'fade' : null;
+  else if (fl) kind = key.startsWith('menu') ? 'depth' : null;
+  else kind = 'depth';
+  if (!kind) { UIM.tr = null; return; }
+  // the outgoing screen — full resolution while the canvas is phone-sized,
+  // half above that (it is receding; softness reads as depth there)
+  const half = canvas.width * canvas.height > 2.6e6 ? 1 : 0;
+  const sw = Math.max(2, canvas.width >> half), sh = Math.max(2, canvas.height >> half);
+  const s = UIM.shot || (UIM.shot = document.createElement('canvas'));
+  if (s.width !== sw || s.height !== sh) { s.width = sw; s.height = sh; }
+  const sc = s.getContext('2d');
+  sc.setTransform(1, 0, 0, 1, 0, 0);
+  sc.globalCompositeOperation = 'copy'; sc.globalAlpha = 1;
+  sc.drawImage(canvas, 0, 0, sw, sh);
+  sc.globalCompositeOperation = 'source-over';
+  const pr = UIM.press, fresh = pr && UIM.now - pr.t < 0.3;
+  if (fresh && pr.w) { // the control that was pressed is lit on the screen that leaves
+    sc.setTransform(sw / W, 0, 0, sh / H, 0, 0);
+    sc.fillStyle = 'rgba(255,255,255,0.24)';
+    sc.beginPath();
+    if (sc.roundRect) sc.roundRect(pr.x, pr.y, pr.w, pr.h, Math.min(pr.r, pr.w / 2, pr.h / 2)); else sc.rect(pr.x, pr.y, pr.w, pr.h);
+    sc.fill();
+  }
+  UIM.tr = { kind, t0: UIM.now, dur: kind === 'doors' ? 0.62 : kind === 'fade' ? 0.26 : 0.4,
+    back: uiSurfaceRank(key) < uiSurfaceRank(from), px: fresh ? pr.px : -1, py: fresh ? pr.py : -1 };
+}
+function uiDrawTransition() {
+  const T = UIM.tr;
+  if (!T) return;
+  const u = (UIM.now - T.t0) / T.dur, s = UIM.shot;
+  if (!(u < 1) || !s || !uiMotionLive()) { UIM.tr = null; return; }
+  const e = 1 - Math.pow(1 - u, 3);
+  ctx.save();
+  if (T.kind === 'doors') {
+    // the menu parts like blast doors onto the stage — the game is already
+    // live and visible between them from the first frame
+    const k = Math.max(0, (u - 0.1) / 0.9), d = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    const off = d * (H / 2 + 10), hh = s.height >> 1;
+    ctx.drawImage(s, 0, 0, s.width, hh, 0, -off, W, H / 2);
+    ctx.drawImage(s, 0, hh, s.width, s.height - hh, 0, H / 2 + off, W, H / 2);
+    ctx.fillStyle = '#ffd98a';
+    ctx.globalAlpha = 0.3; ctx.fillRect(0, H / 2 - off - 7, W, 7); ctx.fillRect(0, H / 2 + off, W, 7);
+    ctx.globalAlpha = 1; ctx.fillRect(0, H / 2 - off - 2, W, 2); ctx.fillRect(0, H / 2 + off, W, 2);
+  } else if (T.kind === 'fade') {
+    ctx.globalAlpha = 1 - u;
+    ctx.drawImage(s, 0, 0, W, H);
+  } else if (T.back) {
+    // stepping BACK: the sheet in front drops away
+    ctx.globalAlpha = 1 - e;
+    ctx.drawImage(s, 0, e * H * 0.1, W, H);
+  } else {
+    // stepping IN: the old screen recedes behind the one rising in front
+    const sc = 1 - 0.1 * e;
+    ctx.globalAlpha = Math.max(0, 1 - u * 1.9);
+    ctx.translate(W / 2, H / 2 - 12 * e); ctx.scale(sc, sc);
+    ctx.drawImage(s, -W / 2, -H / 2, W, H);
+  }
+  ctx.restore();
+  if (T.px >= 0 && u < 0.7) { // the tap itself: one ring opening from the finger
+    const k = u / 0.7;
+    ctx.save();
+    ctx.globalAlpha = 0.5 * (1 - k);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(T.px, T.py, 10 + 54 * (1 - Math.pow(1 - k, 2)), 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
 }
 // Surface entrance: t = seconds the surface has been open → { a, dy } to
 // fade it in and settle it 10px upward over 180ms. Screens that animate in
@@ -130,6 +498,17 @@ function uiStage(accent) {
     fxCache[k] = g;
   }
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // AMBIENT LIGHT (2026-12-11): two soft colour fields drifting behind the
+  // glass — what the lit panels are lit BY. Baked discs, two drawImages,
+  // menus only; dropped at effects rung 2 where overdraw is the budget.
+  if (effectsLevel() < 2) {
+    const t = SETTINGS.reduceFlash ? 0 : UIM.now, a0 = ctx.globalAlpha, d = Math.max(W, H) * 1.05;
+    ctx.globalAlpha = a0 * 0.5;
+    ctx.drawImage(uiGlowDisc(accent || '#5a7cff'), -d * 0.5 + Math.sin(t * 0.11) * W * 0.12, -d * 0.52 + Math.cos(t * 0.09) * H * 0.05, d, d);
+    ctx.globalAlpha = a0 * 0.42;
+    ctx.drawImage(uiGlowDisc('#16a6bd'), W - d * 0.52 + Math.cos(t * 0.1) * W * 0.1, H - d * 0.62 + Math.sin(t * 0.08) * H * 0.06, d, d);
+    ctx.globalAlpha = a0;
+  }
 }
 function roundRect(x, y, w, h, r) {
   ctx.beginPath();
@@ -6593,9 +6972,15 @@ function drawTouchControls() {
     // near the heat limit (amber) the pad WARNS before it ever locks out
     const heatWarn = !hot && !charging && G.heat > 0.7;
     const ringCol = hot ? UI.danger : charging ? (full ? '#e0ffff' : '#4dd0e1') : heatWarn ? '#ffb74d' : UI.player;
+    // DEPTH: the pad is a domed key on a thin lip — the lip closes and the
+    // dome lights while the thumb is down on it
+    const fDown = typeof fireHeld !== 'undefined' && fireHeld && !paused;
+    if (!fDown) { ctx.beginPath(); ctx.arc(f.x, f.y + 2.5, f.r, 0, Math.PI * 2); ctx.fillStyle = UI_LIP; ctx.fill(); }
     ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-    ctx.fillStyle = hot ? 'rgba(52,14,22,0.94)' : charging ? 'rgba(8,34,46,0.94)' : 'rgba(8,13,32,0.92)';
+    ctx.fillStyle = hot ? 'rgba(62,18,28,0.94)' : charging ? 'rgba(10,42,56,0.94)' : 'rgba(20,27,54,0.92)';
     ctx.fill();
+    uiFillV(uiShade(0), f.y - f.r, f.r * 2);
+    if (fDown) { ctx.fillStyle = 'rgba(255,255,255,0.09)'; ctx.fill(); }
     ctx.lineWidth = 1; ctx.strokeStyle = UI.line; ctx.stroke();
     ctx.beginPath(); ctx.arc(f.x, f.y, f.r - 1.5, 0, Math.PI * 2);
     ctx.lineWidth = 2; ctx.strokeStyle = ringCol; ctx.stroke();
@@ -6678,8 +7063,10 @@ function drawTouchControls() {
   const ready = G.mega >= 1 && G.megaT <= 0;
   if (!ready && G.megaT <= 0 && padBusy(m)) ctx.globalAlpha = baseA * 0.5;
   const mfrac = G.megaT > 0 ? G.megaT / megaDur() : G.mega;
+  ctx.beginPath(); ctx.arc(m.x, m.y + 2.5, m.r, 0, Math.PI * 2); ctx.fillStyle = UI_LIP; ctx.fill();
   ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(8,13,32,0.92)'; ctx.fill();
+  ctx.fillStyle = 'rgba(20,27,54,0.92)'; ctx.fill();
+  uiFillV(uiShade(0), m.y - m.r, m.r * 2);
   ctx.lineWidth = 1; ctx.strokeStyle = UI.line; ctx.stroke();
   track(m, m.r - 5, 4);
   if (mfrac > 0.02) {
@@ -6875,8 +7262,12 @@ function fitLabel(text, x, y, o = {}) {
   ctx.font = `${weight} ${size}px ${family}`;
   let t = String(text);
   let w = ctx.measureText(t).width;
-  if (w > maxW) { // 1) shrink toward the readable floor
-    size = Math.max(min, size * maxW / w);
+  // 1) shrink toward the readable floor. One proportional step can land a
+  // hair OVER maxW (glyph metrics do not scale exactly with size), which
+  // used to ellipsize a label that still had room to shrink — so step
+  // again while there is room ("AETHERFAL…" on the title card, 2026-12-11).
+  for (let n = 0; n < 4 && w > maxW && size > min; n++) {
+    size = Math.max(min, size * maxW / w * (n ? 0.985 : 1));
     ctx.font = `${weight} ${size}px ${family}`;
     w = ctx.measureText(t).width;
   }
@@ -7662,8 +8053,12 @@ function drawHomeGameCard(mode, i, L, primary, enter) {
   const a0 = ctx.globalAlpha;
   ctx.globalAlpha = a0 * enter.a;
   ctx.save(); ctx.translate(0, enter.dy);
-  uiPanel(r.x, r.y, r.w, r.h, { accent: mode.accent, sel: sel || hov, lift: hov, r: L.stacked ? 16 : 18 });
+  const cr = L.stacked ? 16 : 18, cp = uiHit(r, cr);
+  uiPanel(r.x, r.y, r.w, r.h, { accent: mode.accent, sel: sel || hov, lift: hov, r: cr });
   drawHomePreview(mode, P.dio);
+  uiInset(P.dio, 12);
+  uiSheen(r, cr);
+  uiPressGlow(r, cr, cp);
   const copy = HOME_COPY[mode.key] || { recipe: mode.mechanic, line: '' };
   const left = L.stacked, ax = left ? T.x : T.x + T.w / 2, al = left ? 'left' : 'center';
   ctx.textBaseline = 'middle';
@@ -7766,7 +8161,7 @@ function drawMenuRedesign() {
   }
   ctx.textAlign = 'center';
   if (advOpen) drawAdvanced();
-  if (trialOpen) drawTrial();
+  if (trialOpen) uiSheet('trial', drawTrial);
 }
 function drawMenu() {
   warmSetupArt(); // roster art decodes while the player reads the title
@@ -7811,7 +8206,7 @@ function drawMenu() {
     ctx.shadowBlur = 0;
     ctx.fillStyle = '#173c3b';
     ctx.font = `900 ${L.short ? 11 : 14}px Orbitron, sans-serif`;
-    ctx.fillText('▶ START STARFIGHTER', q.x + q.w / 2, q.y + q.h * (L.short ? 0.5 : 0.38));
+    ctx.fillText(lex('▶ START STARFIGHTER'), q.x + q.w / 2, q.y + q.h * (L.short ? 0.5 : 0.38));
     if (!L.short) {
       ctx.font = bodyFont(9.5, 700);
       ctx.fillStyle = '#315540';
@@ -7916,7 +8311,7 @@ function drawMenu() {
     ctx.fillText(label, g.x + g.w / 2, g.y + g.h / 2, g.w - 6);
   }
   if (advOpen) drawAdvanced();
-  if (trialOpen) drawTrial();
+  if (trialOpen) uiSheet('trial', drawTrial);
 }
 // A mode card is a playable idea, not a mascot poster. BREAKER and BLASTER
 // keep recognizable arcade mascots; STARFIGHTER builds a custom flight rig
@@ -8472,6 +8867,8 @@ function drawSetupTile(r, key, label, sel, hov, compact) {
   const col = TYPE_COLORS[key], mon = SKIN.starterMon[key];
   uiPanel(r.x, r.y, r.w, r.h, { r: Math.min(12, r.h * 0.18), accent: sel ? col : null, sel, lift: sel || hov, soft: !sel && !hov,
     fill: sel ? mixHex(col, '#070b1e', 0.82) : undefined, bar: sel ? 'top' : null });
+  uiPressGlow(r, 12, uiHit(r, 12));
+  if (sel) uiSelRing('setup-tile', r, Math.min(12, r.h * 0.18), col);
   const nameH = compact ? 12 : 15;
   const sp = Math.min(r.h - nameH - 8, r.w - 8);
   if (!mon || !drawAffinityVessel(mon.ids[0], r.x + r.w / 2, r.y + 4 + sp / 2, sp, true)) drawGlyph(ctx, key, r.x + r.w / 2, r.y + 4 + sp / 2, sp * 0.3, col);
@@ -8494,6 +8891,8 @@ function drawPilotSetup(L, mode) {
       const sel = SETTINGS.starter === A.key, hov = !IS_TOUCH && inRect(mouseX, lastMouseY, r);
       uiPanel(r.x, r.y, r.w, r.h, { accent: sel ? col : null, sel, lift: sel || hov, soft: !sel && !hov,
         fill: sel ? mixHex(col, '#070b1e', 0.84) : undefined, bar: sel ? 'left' : null });
+      uiPressGlow(r, UI.r, uiHit(r, UI.r));
+      if (sel) uiSelRing('setup-arch', r, UI.r, col);
       const sp = Math.max(28, Math.min(r.h - 14, r.w * (r.w < 170 ? 0.27 : 0.36), 132));
       if (!drawAffinityVessel(mon.ids[0], r.x + 10 + sp / 2, r.y + r.h / 2, sp, true)) drawGlyph(ctx, A.key, r.x + 10 + sp / 2, r.y + r.h / 2, sp * 0.3, col);
       const tx = r.x + sp + (r.w < 170 ? 14 : 20), tw = r.x + r.w - tx - 8;
@@ -8550,6 +8949,8 @@ function drawDifficultySetup(L, mode) {
       const flash = G.affinityFx && (G.affinityFx.key === affs[i] || G.affinityFx.key === 'both') && G.time < G.affinityFx.until;
       uiPanel(r.x, r.y, r.w, r.h, { accent: A.color, sel: sel || flash, lift: sel || hovA, bar: sel ? 'top' : null,
         fill: sel ? mixHex(A.color, '#070b1e', 0.84) : undefined });
+      uiPressGlow(r, UI.r, uiHit(r, UI.r));
+      if (sel) uiSelRing('setup-oath', r, UI.r, A.color);
       if (unchosen && beckon > 0) { // the unsworn cards breathe — a hairline, never a halo
         ctx.globalAlpha = 0.25 + beckon * 0.45; ctx.lineWidth = 1.4; ctx.strokeStyle = A.color;
         roundRect(r.x, r.y, r.w, r.h, UI.r); ctx.stroke(); ctx.globalAlpha = 1;
@@ -8584,6 +8985,8 @@ function drawDifficultySetup(L, mode) {
     const sel = SETTINGS.preset === key, hov = !IS_TOUCH && inRect(mouseX, lastMouseY, pg);
     uiPanel(pg.x, pg.y, pg.w, pg.h, { accent: sel ? mode.accent : null, sel, lift: sel || hov, soft: !sel && !hov,
       bar: sel ? 'top' : null, fill: sel ? mixHex(mode.accent, '#070b1e', 0.86) : undefined });
+    uiPressGlow(pg, UI.r, uiHit(pg, UI.r));
+    if (sel) uiSelRing('setup-diff', pg, UI.r, mode.accent);
     const tall = pg.h >= 74;
     const cx = pg.x + pg.w / 2;
     const ny = pg.y + (tall ? pg.h * 0.28 + (pg.w < 240 ? 6 : 0) : pg.h * 0.36);
@@ -8626,7 +9029,7 @@ function drawSetup() {
   ctx.restore();
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center';
-  if (trialOpen) drawTrial();
+  if (trialOpen) uiSheet('trial', drawTrial);
   if (advOpen) drawAdvanced();
 }
 
@@ -8757,8 +9160,9 @@ function drawCheats() {
   ctx.save();
   ctx.shadowColor = '#ffd54f'; ctx.shadowBlur = 20;
   roundRect(C2.px, C2.py, C2.pw, C2.ph, 16);
-  ctx.fillStyle = 'rgba(14,11,4,0.97)'; ctx.fill();
+  ctx.fillStyle = 'rgba(26,20,8,0.97)'; ctx.fill();
   ctx.shadowBlur = 0;
+  uiFillV(uiShade(0), C2.py, C2.ph);
   ctx.setLineDash([5, 5]);
   ctx.strokeStyle = 'rgba(255,213,79,0.8)'; ctx.lineWidth = 1.6; ctx.stroke();
   ctx.setLineDash([]);
@@ -8772,10 +9176,9 @@ function drawCheats() {
   for (let i = 0; i < SKIN.cheatItems.length; i++) {
     const it = SKIN.cheatItems[i], g2 = C2.chip(i);
     const hov = inRect(mouseX, lastMouseY, g2);
-    roundRect(g2.x, g2.y, g2.w, g2.h, 10);
-    ctx.fillStyle = hov ? 'rgba(255,213,79,0.2)' : 'rgba(255,213,79,0.06)';
-    ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = hov ? '#ffd54f' : 'rgba(255,213,79,0.4)'; ctx.stroke();
+    const gp = uiHit(g2, 10);
+    uiSlab(g2.x, g2.y, g2.w, g2.h, 10, hov ? 'rgba(255,213,79,0.24)' : 'rgba(255,213,79,0.1)', hov ? '#ffd54f' : 'rgba(255,213,79,0.4)', 1);
+    uiPressGlow(g2, 10, gp);
     const icon = it.icon || (POWERS[it.k] && POWERS[it.k].icon) || 'star';
     drawGlyph(ctx, icon, g2.x + 20, g2.y + g2.h / 2, 8, hov ? '#ffe082' : '#d4b45a');
     ctx.font = `800 ${Math.min(10.5, g2.w / 11)}px Orbitron, sans-serif`;
@@ -8834,7 +9237,7 @@ function drawTrial() {
   // region grid — each tile names the realm (in its accent) and its legendary
   for (let i = 0; i < SKIN.gens.length; i++) {
     const g = SKIN.gens[i], r = T.region(i), sel = trialSel.region === i;
-    uiTile(r, { accent: g.accent, sel, hov: hovOn(r) });
+    uiTile(r, { accent: g.accent, sel, hov: hovOn(r), lens: 'trial-region' });
     if (!sel) { // the realm's own colour, quietly: a short accent tick
       ctx.fillStyle = g.accent; ctx.globalAlpha = 0.7;
       roundRect(r.x + 6, r.y + r.h / 2 - Math.min(9, r.h * 0.22), 2.5, Math.min(18, r.h * 0.44), 1.25); ctx.fill();
@@ -8853,7 +9256,7 @@ function drawTrial() {
   // stage picker — STAGE n over the authored stage title
   for (let i = 0; i < STAGES; i++) {
     const r = T.stage(i), sel = trialSel.stage === i;
-    uiTile(r, { accent: gsel.accent, sel, hov: hovOn(r) });
+    uiTile(r, { accent: gsel.accent, sel, hov: hovOn(r), lens: 'trial-stage' });
     const name = stageTitle(trialSel.region * STAGES + i + 1) || SKIN.stageNames[i];
     twoLine(r, 'STAGE ' + (i + 1) + '/3', String(name).toUpperCase(), sel, gsel.accent);
   }
@@ -8872,7 +9275,7 @@ function drawTrial() {
     for (let i = 0; i < T.roundCount; i++) {
       const r = T.round(i), sel = trialSel.round === i;
       const ac = i === 3 ? UI.player : gsel.accent;
-      uiTile(r, { accent: ac, sel, hov: hovOn(r) });
+      uiTile(r, { accent: ac, sel, hov: hovOn(r), lens: 'trial-round' });
       twoLine(r, brows[i], String(labels[i]).toUpperCase(), sel, ac);
     }
   }
@@ -8880,7 +9283,7 @@ function drawTrial() {
   if (T.phases) {
     for (let i = 0; i < T.phaseCount; i++) {
       const r = T.phase(i), sel = trialSel.phase === i + 1;
-      uiTile(r, { accent: gsel.accent, sel, hov: hovOn(r) });
+      uiTile(r, { accent: gsel.accent, sel, hov: hovOn(r), lens: 'trial-phase' });
       fitLabel('PHASE ' + (i + 1), r.x + r.w / 2 + (sel ? 1.5 : 0), r.y + r.h / 2 + 1,
         { size: 11, min: 8, weight: 900, color: sel ? UI.ink : UI.sub, maxW: r.w - 14 });
     }
@@ -8905,25 +9308,37 @@ function drawAdvanced() {
   dim(0.6);
   const A = advLayout();
   ctx.save();
-  roundRect(A.px, A.py, A.pw, A.ph, 18);
-  ctx.fillStyle = 'rgba(8,12,30,0.96)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1.5; ctx.stroke();
+  uiPopApply(uiPop(uiSince('adv')), A.px + A.pw / 2, A.py + A.ph / 2);
+  uiPanel(A.px, A.py, A.pw, A.ph, { r: 18, fill: 'rgba(16,21,44,0.97)' });
+  uiSheen({ x: A.px, y: A.py, w: A.pw, h: A.ph }, 18);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = '900 18px Orbitron, sans-serif';
   ctx.fillStyle = '#e3f2fd';
   ctx.fillText('SETTINGS', A.px + A.pw / 2, A.py + 30);
   // close ✕
   const cb = A.close;
+  uiPressGlow(cb, 10, uiHit(cb, 10));
   ctx.strokeStyle = '#90a4ae'; ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(cb.x + 10, cb.y + 10); ctx.lineTo(cb.x + cb.w - 10, cb.y + cb.h - 10);
   ctx.moveTo(cb.x + cb.w - 10, cb.y + 10); ctx.lineTo(cb.x + 10, cb.y + cb.h - 10);
   ctx.stroke();
+  { // the page tabs sit in one recessed channel; a lit LENS slides to the open page
+    const t0 = A.tab(0), t3 = A.tab(3), ch = { x: t0.x - 3, y: t0.y - 3, w: t3.x + t3.w - t0.x + 6, h: t0.h + 6 };
+    roundRect(ch.x, ch.y, ch.w, ch.h, 12);
+    ctx.fillStyle = 'rgba(3,5,14,0.6)'; ctx.fill();
+    uiInset(ch, 12);
+    const ln = uiLens('advtab', A.tab(settingsPage));
+    roundRect(ln.x, ln.y + 2, ln.w, ln.h, 10); ctx.fillStyle = UI_LIP; ctx.fill();
+    roundRect(ln.x, ln.y, ln.w, ln.h, 10);
+    ctx.fillStyle = 'rgba(52,98,168,0.95)'; ctx.fill();
+    uiFillV(uiShade(0), ln.y, ln.h);
+    ctx.strokeStyle = '#80d8ff'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(ln.x + 10, ln.y + 1, ln.w - 20, 1);
+  }
   for (let i = 0; i < 4; i++) { // AFT-010: + the ACCESS page
     const r = A.tab(i), active = settingsPage === i;
-    roundRect(r.x, r.y, r.w, r.h, 10);
-    ctx.fillStyle = active ? 'rgba(66,165,245,0.26)' : 'rgba(255,255,255,0.05)'; ctx.fill();
-    ctx.strokeStyle = active ? '#80d8ff' : 'rgba(255,255,255,0.15)'; ctx.lineWidth = active ? 2 : 1; ctx.stroke();
+    uiPressGlow(r, 10, uiHit(r, 10));
     ctx.font = `800 ${A.compact ? 8 : 9}px Orbitron, sans-serif`; ctx.fillStyle = active ? '#e3f2fd' : '#78909c';
     ctx.fillText(i === 0 ? 'GAME' : i === 1 ? 'TOUCH' : i === 2 ? 'SAVE' : 'ACCESS', r.x + r.w / 2, r.y + r.h / 2, r.w - 6);
   }
@@ -8938,15 +9353,21 @@ function drawAdvanced() {
     ctx.fillText(s.label, gm.x, gm.y - 17);
     ctx.textAlign = 'right'; ctx.fillStyle = '#ffd54f';
     ctx.fillText(s.fmt(SETTINGS[s.key]), gm.x + gm.w, gm.y - 17);
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 8; // the lit sill under the groove
+    ctx.beginPath(); ctx.moveTo(gm.x, gm.y + 1); ctx.lineTo(gm.x + gm.w, gm.y + 1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(3,5,14,0.85)'; ctx.lineWidth = 7;
     ctx.beginPath(); ctx.moveTo(gm.x, gm.y); ctx.lineTo(gm.x + gm.w, gm.y); ctx.stroke();
-    ctx.strokeStyle = '#42a5f5';
-    ctx.beginPath(); ctx.moveTo(gm.x, gm.y); ctx.lineTo(gm.x + gm.w * frac, gm.y); ctx.stroke();
-    ctx.save();
-    ctx.shadowColor = '#42a5f5'; ctx.shadowBlur = 12;
-    ctx.beginPath(); ctx.arc(gm.x + gm.w * frac, gm.y, 10, 0, Math.PI * 2);
-    ctx.fillStyle = '#e3f2fd'; ctx.fill();
-    ctx.restore();
+    const fx = gm.x + gm.w * uiEase('advsl' + s.key, frac), held = dragSlider === i;
+    ctx.strokeStyle = '#42a5f5'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(gm.x, gm.y); ctx.lineTo(fx, gm.y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(gm.x, gm.y - 1.5); ctx.lineTo(fx, gm.y - 1.5); ctx.stroke();
+    const kr = held ? 12 : 10;
+    ctx.drawImage(uiGlowDisc('#42a5f5'), fx - kr * 2.4, gm.y - kr * 2.4, kr * 4.8, kr * 4.8);
+    ctx.beginPath(); ctx.arc(fx, gm.y + 1.5, kr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(2,4,12,0.6)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(fx, gm.y, kr, 0, Math.PI * 2); ctx.fillStyle = '#e3f2fd'; ctx.fill();
+    uiFillV(uiShade(1), gm.y - kr, kr * 2);
     ctx.lineWidth = 1;
   }
   // accessibility toggles
@@ -8971,11 +9392,17 @@ function drawAdvanced() {
     ctx.fillText(t.label, r.x + 44, r.y + r.h / 2);
     // pill switch
     const sw = { x: r.x, y: r.y + r.h / 2 - 10, w: 34, h: 20 };
+    const tk = uiEase('advtg' + t.key, on ? 1 : 0);
+    uiHit(r, 8);
     roundRect(sw.x, sw.y, sw.w, sw.h, 10);
-    ctx.fillStyle = on ? '#66bb6a' : 'rgba(255,255,255,0.15)'; ctx.fill();
-    ctx.beginPath();
-    ctx.arc(sw.x + (on ? sw.w - 10 : 10), sw.y + 10, 7, 0, Math.PI * 2);
-    ctx.fillStyle = '#eceff1'; ctx.fill();
+    ctx.fillStyle = 'rgba(3,5,14,0.8)'; ctx.fill();
+    if (tk > 0.01) { ctx.globalAlpha *= tk; ctx.fillStyle = '#66bb6a'; ctx.fill(); ctx.globalAlpha /= tk; }
+    uiFillV(uiShade(2), sw.y, sw.h * 0.7);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(sw.x + 8, sw.y + sw.h + 0.5, sw.w - 16, 1);
+    const kx = sw.x + 10 + (sw.w - 20) * tk;
+    ctx.beginPath(); ctx.arc(kx, sw.y + 11.5, 7.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(2,4,12,0.6)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(kx, sw.y + 10, 7.5, 0, Math.PI * 2); ctx.fillStyle = '#eceff1'; ctx.fill();
+    uiFillV(uiShade(1), sw.y + 2.5, 15);
   }
   ctx.restore();
 }
@@ -9000,9 +9427,9 @@ function drawSaveSettings(A) {
     ctx.textAlign = 'center';
     for (const [i, label, col] of [[1.6, 'CONFIRM IMPORT', '#66bb6a'], [2.6, 'CANCEL', '#ff8a65']]) {
       const r = A.saveBtn(i);
-      roundRect(r.x, r.y, r.w, r.h, 12);
-      ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill();
-      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+      const sp2 = uiHit(r, 12);
+      uiSlab(r.x, r.y, r.w, r.h, 12, 'rgba(40,48,82,0.94)', col, 2);
+      uiPressGlow(r, 12, sp2);
       ctx.font = `800 ${A.compact ? 10 : 12}px Orbitron, sans-serif`; ctx.fillStyle = col;
       ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2);
     }
@@ -9016,9 +9443,9 @@ function drawSaveSettings(A) {
   ];
   rows.forEach(([label, col], i) => {
     const r = A.saveBtn(i);
-    roundRect(r.x, r.y, r.w, r.h, 12);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill();
-    ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke();
+    const sp1 = uiHit(r, 12);
+    uiSlab(r.x, r.y, r.w, r.h, 12, 'rgba(40,48,82,0.94)', col, 1.6);
+    uiPressGlow(r, 12, sp1);
     ctx.font = `800 ${A.compact ? 10 : 12}px Orbitron, sans-serif`; ctx.fillStyle = col;
     ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2);
   });
@@ -9082,12 +9509,10 @@ function drawDex() {
         const has = DEX.has(id), shiny = DEXS.has(id);
         const half = cellW / 2 - 4;
         if (has) dexCellRects.push({ id, x: cx - half, y: cy - half - 6, w: half * 2, h: half * 2 + 12 });
-        roundRect(cx - half, cy - half - 6, half * 2, half * 2 + 12, 10);
-        ctx.fillStyle = shiny ? 'rgba(255,215,0,0.1)' : has ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.03)';
-        ctx.fill();
-        ctx.strokeStyle = shiny ? '#ffd700' : has ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.07)';
-        ctx.lineWidth = shiny ? 1.5 : 1;
-        ctx.stroke();
+        uiSlab(cx - half, cy - half - 6, half * 2, half * 2 + 12, 10,
+          shiny ? 'rgba(74,62,22,0.9)' : has ? 'rgba(34,42,74,0.9)' : 'rgba(18,23,46,0.75)',
+          shiny ? '#ffd700' : has ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.07)', shiny ? 1.5 : 1);
+        if (has) uiPressGlow({ x: cx - half, y: cy - half - 6, w: half * 2, h: half * 2 + 12 }, 10, uiTouch({ x: cx - half, y: cy - half - 6, w: half * 2, h: half * 2 + 12 }, 10));
         const sp = half * 2 - 22;
         if (has) {
           const img = getSprite(id, shiny);
@@ -9123,7 +9548,7 @@ function drawDex() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   title(SKIN.strings.dexName, HL.titleY, Math.min(34, W / (W < 560 ? 16 : 12)), '#ef5350');
   drawDexTabs(HL);
-  if (dexTab === 'boss') { drawDossierHeader(HL); drawDexBack(); drawDossierPage(); return; }
+  if (dexTab === 'boss') { drawDossierHeader(HL); drawDexBack(); uiSheet('dossier', drawDossierPage); return; }
   ctx.font = '700 12px Orbitron, sans-serif';
   ctx.fillStyle = '#b0bec5';
   const total = dexTotal();
@@ -9147,14 +9572,14 @@ function drawDex() {
     ctx.fillText('★ ALL RESEARCH REWARDS UNLOCKED ★', W / 2, HL.researchY + 2);
   }
   drawDexBack();
-  drawDexDetail();
+  uiSheet('dexdetail', drawDexDetail);
 }
 function drawDexBack() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const cb = dexCloseGeom();
-  roundRect(cb.x, cb.y, cb.w, cb.h, 10);
-  ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 1; ctx.stroke();
+  const bp = uiHit(cb, 10);
+  uiSlab(cb.x, cb.y, cb.w, cb.h, 10, UI.panelLift, 'rgba(255,255,255,0.3)', 1);
+  uiPressGlow(cb, 10, bp);
   ctx.font = '700 13px Orbitron, sans-serif';
   ctx.fillStyle = '#cfd8dc';
   ctx.fillText('◀ BACK', cb.x + cb.w / 2, cb.y + cb.h / 2 + 1);
@@ -9168,11 +9593,17 @@ function drawDexBack() {
 // gradients/blurs here are per-frame singletons, never per-entity.
 function drawDexTabs(HL) {
   const labels = [SKIN.strings.creatures || 'COLLECTION', SKIN.strings.dossierName || 'BOSSES'];
+  {
+    const a = HL.tabs[0], b = HL.tabs[1], ch = { x: a.x - 3, y: a.y - 3, w: b.x + b.w - a.x + 6, h: a.h + 6 };
+    roundRect(ch.x, ch.y, ch.w, ch.h, ch.h / 2);
+    ctx.fillStyle = 'rgba(3,5,14,0.6)'; ctx.fill();
+    uiInset(ch, ch.h / 2);
+    const ln = uiLens('dextab', HL.tabs[dexTab === 'boss' ? 1 : 0]);
+    uiSlab(ln.x, ln.y, ln.w, ln.h, ln.h / 2, 'rgba(120,40,46,0.95)', '#ef5350', 1.6);
+  }
   for (let i = 0; i < 2; i++) {
     const r = HL.tabs[i], on = (dexTab === 'boss') === (i === 1);
-    roundRect(r.x, r.y, r.w, r.h, r.h / 2);
-    ctx.fillStyle = on ? 'rgba(239,83,80,0.22)' : 'rgba(255,255,255,0.05)'; ctx.fill();
-    ctx.strokeStyle = on ? '#ef5350' : 'rgba(255,255,255,0.2)'; ctx.lineWidth = on ? 1.6 : 1; ctx.stroke();
+    uiPressGlow(r, r.h / 2, uiHit(r, r.h / 2));
     ctx.textBaseline = 'middle';
     fitLabel(labels[i], r.x + r.w / 2, r.y + r.h / 2 + 1,
       { size: HL.compact ? 11 : 12, min: 8, weight: 800, color: on ? '#ffffff' : '#90a4ae', maxW: r.w - 16 });
@@ -9214,9 +9645,8 @@ function drawDossierList(HL) {
       dossierTileRects.push({ key: t.key, x: t.x, y: t.y, w: t.w, h: t.h, seen: c.seen });
       const big = c.role === 'legendary';
       const edge = big ? row.accent : DOSSIER_ROLE_COLORS[c.role] || 'rgba(255,255,255,0.22)';
-      roundRect(t.x, t.y, t.w, t.h, 10);
-      ctx.fillStyle = c.seen ? (big ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.06)') : 'rgba(255,255,255,0.025)';
-      ctx.fill();
+      uiSlab(t.x, t.y, t.w, t.h, 10, c.seen ? (big ? 'rgba(42,50,86,0.92)' : 'rgba(32,39,70,0.9)') : 'rgba(18,23,46,0.72)');
+      if (c.seen) uiPressGlow(t, 10, uiHit(t, 10));
       ctx.globalAlpha = c.seen ? 1 : 0.45;
       ctx.strokeStyle = edge; ctx.lineWidth = big ? 1.6 : 1; ctx.stroke();
       ctx.globalAlpha = 1;
@@ -9257,9 +9687,12 @@ function drawDossierPage() {
   dim(0.72);
   ctx.save(); ctx.shadowColor = roleCol + '66'; ctx.shadowBlur = 24;
   roundRect(C.x, C.y, C.w, C.h, 20);
-  ctx.fillStyle = 'rgba(6,9,24,0.97)'; ctx.fill(); ctx.restore();
+  ctx.fillStyle = 'rgba(14,19,42,0.97)'; ctx.fill(); ctx.restore();
   roundRect(C.x, C.y, C.w, C.h, 20);
+  uiFillV(uiShade(0), C.y, C.h);
   ctx.strokeStyle = roleCol; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(C.x + 20, C.y + 1.5, C.w - 40, 1);
+  uiSheen(C, 20);
   // the portrait — never obstructed: info lives below (portrait) or beside it
   const acx = A.x + A.w / 2, acy = A.y + A.h / 2;
   const pg = ctx.createRadialGradient(acx, acy, 8, acx, acy, A.w * 0.6);
@@ -9322,8 +9755,8 @@ function drawDossierPage() {
   const order = bossDossierSeenOrder();
   const many = order.length > 1;
   for (const [r, ch] of [[P.prev, '‹'], [P.next, '›']]) {
-    roundRect(r.x, r.y, r.w, r.h, 12);
-    ctx.fillStyle = many ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)'; ctx.fill();
+    uiSlab(r.x, r.y, r.w, r.h, 12, many ? UI.panelLift : 'rgba(18,23,46,0.7)', many ? 'rgba(255,255,255,0.22)' : null, 1);
+    if (many) uiPressGlow(r, 12, uiHit(r, 12));
     ctx.textAlign = 'center';
     ctx.font = '900 22px Orbitron, sans-serif'; ctx.fillStyle = many ? '#cfd8dc' : '#455a64';
     ctx.fillText(ch, r.x + r.w / 2, r.y + r.h / 2);
@@ -9351,9 +9784,12 @@ function drawDexDetail() {
   const cx0 = W / 2 - cw / 2, cy0 = H / 2 - chh / 2;
   ctx.save(); ctx.shadowColor = shiny ? 'rgba(255,215,0,0.5)' : col + '66'; ctx.shadowBlur = 26;
   roundRect(cx0, cy0, cw, chh, 20);
-  ctx.fillStyle = 'rgba(6,9,24,0.97)'; ctx.fill(); ctx.restore();
+  ctx.fillStyle = 'rgba(14,19,42,0.97)'; ctx.fill(); ctx.restore();
   roundRect(cx0, cy0, cw, chh, 20);
+  uiFillV(uiShade(0), cy0, chh);
   ctx.strokeStyle = shiny ? '#ffd700' : col; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(cx0 + 20, cy0 + 1.5, cw - 40, 1);
+  uiSheen({ x: cx0, y: cy0, w: cw, h: chh }, 20);
   // the portrait — as big as the card allows (the whole point of the gallery)
   const sp = Math.min(cw - 70, chh - 220, 384);
   const px = W / 2, py = cy0 + 34 + sp / 2;
@@ -9483,7 +9919,7 @@ function drawFullUpgradeTree() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   // the title stays clear of the close button on phones (fitted, both sides)
   const closeRoom = (p.x + p.w - T.close.x) + 8;
-  fitLabel(G.mode === 'junkie' ? 'STARFIGHTER CONSTELLATION' : 'UPGRADE CONSTELLATION',
+  fitLabel(G.mode === 'junkie' ? lex('STARFIGHTER CONSTELLATION') : 'UPGRADE CONSTELLATION',
     p.x + p.w / 2, p.y + (T.compact ? 20 : 24), { size: T.compact ? UI.title : 18, min: 10, weight: 900, color: UI.ink, maxW: p.w - closeRoom * 2 });
   // the build count spans the whole web: 24 tiers + 6 bridges + 15 fusions
   // + 2 apexes + 3 satellites (a satellite counts once at any rank) = 50
@@ -9929,7 +10365,7 @@ function drawTreeList(T) {
     T.map.x + 10, (camBottom + LL.chips[0].y) / 2, { size: 9, min: 7.5, weight: 800, color: UI.sub, align: 'left', maxW: T.map.w - 20 });
   for (const ch of LL.chips) {
     const on = treeListFilter === ch.f;
-    uiTile(ch, { accent: UI.player, sel: on, bar: 'top', r: Math.min(10, ch.h / 2) });
+    uiTile(ch, { accent: UI.player, sel: on, bar: 'top', r: Math.min(10, ch.h / 2), lens: 'tree-filter' });
     fitLabel(ch.f.toUpperCase(), ch.x + ch.w / 2, ch.y + ch.h / 2 + 1, { size: 10, min: 8, weight: 800, color: on ? UI.ink : UI.sub, maxW: ch.w - 10 });
   }
   const entries = treeListEntries();
@@ -10326,7 +10762,7 @@ function drawPauseSheet() {
     fitLabel('✦ CHEAT CODES', cb.x + cb.w / 2, cy + 0.5, { size: 10, min: 8, weight: 800, color: hov ? '#ffe082' : 'rgba(255,213,79,0.85)', maxW: cb.w - 30 });
   }
   ctx.restore();
-  if (cheatOpen) drawCheats();
+  if (cheatOpen) uiSheet('cheats', drawCheats);
   if (advOpen) drawAdvanced();
 }
 
@@ -10669,8 +11105,11 @@ function drawEnding() {
         [B.title, '⌂ RETURN TO TITLE', '#4a2a08'],
       ]) {
         const hov = inRect(mouseX, lastMouseY, b);
-        roundRect(b.x, b.y, b.w, b.h, 12);
-        ctx.fillStyle = hov ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.3)'; ctx.fill();
+        const ep = uiHit(b, 12);
+        roundRect(b.x, b.y + 2, b.w, b.h, 12); ctx.fillStyle = 'rgba(74,42,8,0.35)'; ctx.fill();
+        roundRect(b.x, b.y + (ep > 0 ? ep * 2 : 0), b.w, b.h, 12);
+        ctx.fillStyle = hov ? 'rgba(255,255,255,0.62)' : 'rgba(255,255,255,0.42)'; ctx.fill();
+        uiFillV(uiShade(1), b.y, b.h);
         ctx.lineWidth = 1.6; ctx.strokeStyle = col2; ctx.stroke();
         ctx.font = `900 ${W < 480 ? 10 : 12}px Orbitron, sans-serif`;
         ctx.fillStyle = col2;
@@ -11024,7 +11463,11 @@ function drawAttunementCard(c, r, i, a) {
   // the panel stays opaque (nothing reads through a card); an UNSELECTED
   // card's contents recede once another card is inspected
   ctx.globalAlpha = a;
+  const cp = uiHit(r, UI.r);
   uiPanel(r.x, r.y, r.w, r.h, { accent: m.color, bar: row ? 'left' : 'top', sel, lift: sel || hov });
+  uiSheen(r, UI.r);
+  uiPressGlow(r, UI.r, cp);
+  if (sel) uiSelRing('draft-card', r, UI.r, m.color);
   ctx.globalAlpha = a * (draftSel != null && !sel ? 0.55 : 1);
   const badgeDisc = (x, y, br) => {
     ctx.beginPath(); ctx.arc(x, y, br + 6, 0, Math.PI * 2);
@@ -11366,9 +11809,7 @@ function drawAetherArtLoading() {
   const x = SAFE_L + (W - SAFE_L - SAFE_R - w) / 2;
   const y = H - SAFE_B - h - (IS_TOUCH ? 12 : 18);
   ctx.save();
-  roundRect(x, y, w, h, 10);
-  ctx.fillStyle = 'rgba(5,8,22,0.94)'; ctx.fill();
-  ctx.lineWidth = 1.5; ctx.strokeStyle = s.failed ? '#ff8a80' : '#80d8ff'; ctx.stroke();
+  uiSlab(x, y, w, h, 10, 'rgba(16,21,44,0.95)', s.failed ? '#ff8a80' : '#80d8ff', 1.5);
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.font = '800 9px Orbitron, sans-serif'; ctx.fillStyle = '#f4f8ff';
   const label = s.pending ? s.label + ' · ' + s.settled + '/' + s.requested
@@ -11456,13 +11897,19 @@ function drawOverlays() {
   } else if (G.state === 'gameover') {
     drawGameOverSummary();
   }
-  if (paused) drawPauseSheet();
+  if (paused) uiSheet('pause', drawPauseSheet);
   if (G.flashT > 0) {
     ctx.fillStyle = `rgba(${G.flashCol || FLASH_HURT},${G.flashT * (SETTINGS.reduceFlash ? 0.18 : 0.6)})`;
     ctx.fillRect(0, 0, W, H);
   }
 }
-function dim(a) { ctx.fillStyle = `rgba(3,5,16,${a})`; ctx.fillRect(0, 0, W, H); }
+function dim(a) { // always the WHOLE screen, whatever transform a popping sheet is under
+  ctx.save();
+  const e = DPR * RENDER_SCALE;
+  ctx.setTransform(e, 0, 0, e, 0, 0);
+  ctx.fillStyle = `rgba(3,5,16,${a})`; ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
 function title(text, y, size, color) {
   // modern hero text: a white-hot top edge melting into the accent color
   ctx.font = `900 ${size}px Orbitron, sans-serif`;
@@ -11482,7 +11929,8 @@ function pulse(text, y) {
   const tw = Math.min(ctx.measureText(text).width, W * 0.88) + 48;
   const th = size + 24;
   roundRect(W / 2 - tw / 2, y - th / 2, tw, th, th / 2);
-  ctx.fillStyle = 'rgba(6,10,26,0.78)'; ctx.fill();
+  ctx.fillStyle = 'rgba(14,19,42,0.82)'; ctx.fill();
+  uiFillV(uiShade(0), y - th / 2, th);
   // only the border breathes, gently — the text and glow stay steady so the
   // prompt doesn't read as a full-screen flicker
   ctx.globalAlpha = 0.55 + 0.2 * Math.sin(G.time * 2.5);
@@ -11522,6 +11970,7 @@ function drawCursor() {
 }
 
 function render() {
+  uiFrameBegin(); // UI motion: fresh control registry; snapshots the outgoing screen on a surface change
   if (typeof AetherLife !== 'undefined') AetherLife.begin(); // living skeletons: fresh atlas per frame
   zoneLog = ZONE_DEBUG ? [] : null; // AFT-001 dev overlay collection
   // AFT-021: world-anchored actor nameplates drawn this frame — the suite's
@@ -11585,5 +12034,7 @@ function render() {
   if (G.state === 'menu' || G.state === 'dex') drawAnnounce(); // konami toast etc.
   drawAetherArtLoading();
   drawBossReveal(); // AFT-002: modal, above HUD and overlays
+  uiFlushRings(); // travelling selection highlights
+  uiDrawTransition(); // the outgoing screen leaves over everything
   drawCursor();
 }

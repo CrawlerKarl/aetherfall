@@ -131,6 +131,7 @@ window.addEventListener('mousedown', e => {
 window.addEventListener('mouseup', e => {
   if (e.button === 2) { if (!SETTINGS.toggleCharge) chargeHeld = false; return; }
   fireHeld = false;
+  uiRelease();
   if (treeDrag && treeDrag.id === 'mouse') {
     const tap = !treeDrag.moved, tx = treeDrag.x, ty = treeDrag.y;
     treeDrag = null;
@@ -392,6 +393,7 @@ window.addEventListener('touchmove', e => {
 }, { passive: false });
 window.addEventListener('touchend', e => {
   lastTouchT = performance.now();
+  uiRelease();
   let endedPinch = false;
   for (const t of e.changedTouches) {
     if (treeTouches.has(t.identifier)) {
@@ -429,6 +431,7 @@ window.addEventListener('touchend', e => {
 // so autofire and paddle control can't get stuck
 window.addEventListener('touchcancel', e => {
   lastTouchT = performance.now();
+  uiRelease();
   let cancelledTreePinch = false;
   for (const t of e.changedTouches) {
     treeTouches.delete(t.identifier);
@@ -1403,6 +1406,7 @@ async function shareDailyResult() {
 }
 function onPress(x, y) {
   audio();
+  uiPressAt(x, y); // UI motion: records which control went down (presentation only)
   if (G.reveal) { revealSkip(); return; } // AFT-002: the reveal owns the tap
   if (G.state === 'ending') {
     const E = G.ending;
