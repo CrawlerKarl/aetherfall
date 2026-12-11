@@ -925,10 +925,24 @@ function affinityVesselSprite(id, big, neutral) {
 // `neutral` draws the hull as it comes out of the forge — no fitting, no
 // tint, no aura. The VESSEL screen uses it: you are choosing a ship there,
 // not a path, and the oath only shows once you actually swear it.
-function drawAffinityVessel(id, x, y, size, neutral) {
+function drawAffinityVessel(id, x, y, size, neutral, live) {
   const big = size >= 96; // portrait-scale draws earn the high-res casting
   const img = affinityVesselSprite(id, big, neutral);
   if (!img) return false;
+  // LIVING SKELETON: an opted-in hull (the flying pilot, the select hero)
+  // flexes its wings and pulses its engines through its rig — lit texture and
+  // sheen baked in, so callers skip their static light pass (returns 2)
+  let slot = null;
+  if (live && livingArtOn() && typeof AetherLife !== 'undefined') {
+    const base = getSprite(id);
+    const L = base && base._artVer ? lifeLayers(img, size) : null;
+    if (L) slot = AetherLife.render(img, id, size * AetherLife.deviceScale(ctx), live.t, {
+      trusted: true, tex: lifeTex(img, L, 0), sheen: lifeSheenAt(L, live.sheenT), sheenA: 0.32,
+    });
+  }
+  const paint = () => {
+    if (!(slot && AetherLife.blit(ctx, slot, x - size / 2, y - size / 2, size))) ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+  };
   ctx.save();
   const frameKey = !neutral && SKIN.affinities && SETTINGS.affinity
     ? (SETTINGS.affinity === 'light' ? 'lightFrame' : 'darkFrame') : null;
@@ -949,12 +963,12 @@ function drawAffinityVessel(id, x, y, size, neutral) {
   if (aCol) {
     ctx.shadowColor = aCol;
     ctx.shadowBlur = size * 0.22 * oathCh('aura', form);
-    ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+    paint();
     ctx.shadowBlur = 0;
   }
-  ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+  paint();
   ctx.restore();
-  return true;
+  return slot ? 2 : true;
 }
 
 // Typed/species projectile silhouettes. Everything expensive is baked once
@@ -1192,12 +1206,25 @@ function drawLivingSprite(img, s, face, opts = {}) {
   const L = lifeLayers(img, s);
   const a = opts.a == null ? 1 : opts.a, a0 = ctx.globalAlpha;
   const side = face < 0 ? 1 : 0;
+  // LIVING SKELETON (2026-12-11): a rigged sprite renders through its mesh —
+  // the lit art, the sheen and the hit flash all ride the moving limbs
+  let lifeSlot = null;
+  if (opts.life && L) {
+    const lf = opts.life;
+    lifeSlot = lf.slot || AetherLife.render(img, lf.id, s * AetherLife.deviceScale(ctx), lf.t, {
+      tex: opts.noSprite ? null : lifeTex(img, L, side), sheen: lifeSheenAt(L, opts.sheenT), flash: lf.flash || 0,
+    });
+  }
   if (L && opts.shadow) {
     // the shadow falls down-right in screen space: undo the flip for x
     ctx.globalAlpha = a0 * a * 0.42 * opts.shadow;
     ctx.drawImage(lifeShadow(L), -s / 2 + s * 0.05 * face, -s / 2 + s * 0.09, s, s);
   }
   ctx.globalAlpha = a0 * a;
+  if (lifeSlot && !opts.noSprite && AetherLife.blit(ctx, lifeSlot, -s / 2, -s / 2, s)) {
+    ctx.globalAlpha = a0;
+    return true;
+  }
   if (!opts.noSprite) ctx.drawImage(img, -s / 2, -s / 2, s, s);
   if (L) {
     ctx.globalAlpha = a0 * a * (opts.lightA == null ? 1 : opts.lightA);
@@ -1212,7 +1239,63 @@ function drawLivingSprite(img, s, face, opts = {}) {
     }
   }
   ctx.globalAlpha = a0;
+  return false;
 }
+// the lit texture a rigged sprite is skinned with: the art + its key-light
+// layer for this facing, baked once per art version (same look as the still)
+const lifeTexCache = new WeakMap();
+function lifeTex(img, L, side) {
+  const ver = img._artVer || 0;
+  let e = lifeTexCache.get(img);
+  if (!e || e.ver !== ver) { e = { ver, c: [] }; lifeTexCache.set(img, e); }
+  if (e.c[side]) return e.c[side];
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const q = c.getContext('2d');
+  q.drawImage(img, 0, 0);
+  q.drawImage(lifeLight(L, side), 0, 0, c.width, c.height);
+  c._artVer = ver;
+  return (e.c[side] = c);
+}
+function lifeSheenAt(L, st) {
+  if (st == null || st < 0 || st >= LIFE_SHEEN_DUR) return null;
+  return lifeSheen(L, Math.min(LIFE_SHEEN_FRAMES - 1, Math.floor(st / LIFE_SHEEN_DUR * LIFE_SHEEN_FRAMES)));
+}
+// PREPASS: every rigged wall card and flyer is posed into the atlas BEFORE
+// the first blit, so the 2D canvas snapshots the GL atlas once per frame
+// instead of once per actor. Sizes mirror the draw sites below exactly.
+const lifePreMap = new Map();
+function lifePrepass() {
+  lifePreMap.clear();
+  if (typeof AetherLife === 'undefined' || !AetherLife.enabled()) return;
+  const ds = AetherLife.deviceScale(ctx);
+  for (const br of G.bricks) {
+    if (br.dead || br.dormant || br.stoodDown || br.raidVine || br.raidCover || br.glassCell || br.lucPrison) continue;
+    const bare = bareMon(br);
+    if (bare && br.isBoss) continue; // drawBossMon poses its own (shadow + rim + body)
+    const img = getSprite(br.poke.id, br.shiny);
+    if (!lifeRigged(img, br.poke.id)) continue;
+    const t = lifeClock(br);
+    let slot = null;
+    if (bare) {
+      const s2 = Math.min(br.w, br.h * 1.15) * 1.25 * (br.introScale ?? 1);
+      const L = lifeLayers(img, s2);
+      if (!L) continue;
+      const side = (br.face || 1) < 0 ? 1 : 0;
+      const hitF = br.flash > 0.3 ? Math.min(0.92, (br.flash - 0.3) * 1.5) : 0;
+      slot = AetherLife.render(img, br.poke.id, s2 * ds, t, { tex: lifeTex(img, L, side), sheen: lifeSheenAt(L, lifeSheenT(br.wobble)), flash: hitF });
+    } else {
+      const pop = 1 + br.flash * 0.08;
+      const s = (br.isBoss ? br.h * 1.12 : Math.min(br.w * 0.76, br.h * 1.02)) * pop;
+      slot = AetherLife.render(img, br.poke.id, s * ds, t, {});
+    }
+    if (slot) lifePreMap.set(br, slot);
+  }
+}
+// per-actor animation clock: wall time, phase-offset per body so a flock
+// doesn't beat in lockstep (presentation only — never gameRand)
+function lifeClock(br) { return G.time + (br.wobble || 0) * 3.1; }
+function lifeRigged(img, id) { return livingArtOn() && typeof AetherLife !== 'undefined' && AetherLife.ready(img, id); }
 // when an actor's polish catches the light: a 0.6s sweep every `period`
 // seconds, staggered per actor. Reduced effects keeps the still lighting
 // (rim/shade/shadow are material, not flashes) but drops the sweep.
@@ -1273,7 +1356,8 @@ function drawBossMon(br, x, y) {
   if (living) {
     const rate = lastStand ? 2.6 : ph >= 2 ? 1.9 : 1.3;
     const br8 = SETTINGS.reduceFlash ? 0.4 : 1;
-    const breath = Math.sin(t * rate + br.wobble) * br8;
+    // a rigged Sovereign breathes through its own skeleton
+    const breath = lifeRigged(getSprite(br.poke.id), br.poke.id) ? 0 : Math.sin(t * rate + br.wobble) * br8;
     lifeY = 1 + 0.025 * breath; lifeX = 1 + 0.012 * breath;
     const w = lifeWindup ? (lifeWindup.get(br) || 0) : 0, e = w * w, r = lifeRecoil(br);
     lifeW = e;
@@ -1347,6 +1431,25 @@ function drawBossMon(br, x, y) {
   ctx.translate(x, yb);
   ctx.rotate(gaitRot);
   ctx.scale(enrSc * lifeX, sclY * enrSc * lifeY); // enrage scale-pulse rides the gait scale
+  // RIGGED Sovereign: shadow, rim light and hit glow render through the same
+  // mesh as the body, so a beating wing never leaves a still ghost behind
+  const bossRig = ok && living && lifeRigged(img, br.poke.id);
+  if (bossRig) {
+    const bt = lifeClock(br), ds = AetherLife.deviceScale(ctx);
+    ctx.globalAlpha = phased * introAlpha * 0.35;
+    AetherLife.blit(ctx, AetherLife.render(img, br.poke.id, s * ds, bt, { flash: 1, tint: [0.02, 0.04, 0.09] }), -s / 2 + 7, -s / 2 + 10, s);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = phased * introAlpha * (0.42 + (lastStand ? 0.22 * Math.abs(Math.sin(t * 6)) : ph === 2 ? 0.14 : 0));
+    const rs = s * 1.07;
+    AetherLife.blit(ctx, AetherLife.render(img, br.poke.id, rs * ds, bt, { flash: 1, tint: AetherLife.tint(ph >= 2 ? '#ff5252' : col) }), -rs / 2, -rs / 2 - 2, rs);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = phased * introAlpha;
+    const glow = flashS && br.flash > 0.3 ? Math.min(1, (br.flash - 0.3) * 0.9) : 0;
+    if (!drawLivingSprite(img, s, 1, { sheenT: lifeSheenT(br.wobble, 4.2), life: { id: br.poke.id, t: bt, flash: glow } })) {
+      if (glow) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = phased * introAlpha * glow; ctx.drawImage(flashS, -s / 2, -s / 2, s, s); ctx.globalCompositeOperation = 'source-over'; }
+    }
+    ctx.restore();
+  } else {
   if (shadow) {
     ctx.globalAlpha = phased * introAlpha * 0.35;
     ctx.drawImage(shadow, -s / 2 + 7, -s / 2 + 10, s, s * 0.97);
@@ -1372,6 +1475,7 @@ function drawBossMon(br, x, y) {
     ctx.globalCompositeOperation = 'source-over';
   }
   ctx.restore();
+  }
   // name plate + segmented HP bar + phase pips — anchored to the hitbox
   const hh = br.h / 2;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1546,7 +1650,9 @@ function drawBossBrick(br, x, y) {
   const img = getSprite(br.poke.id);
   if (img.complete && img.naturalWidth) {
     const s = Math.min(br.w * 0.54, br.h * 0.92) * (1 + br.flash * 0.06);
-    ctx.drawImage(img, x - s / 2, y - s / 2 - 3, s, s);
+    // the BREAKER boss brick's Sovereign is alive too (one immediate pose)
+    if (!(lifeRigged(img, br.poke.id) && AetherLife.blit(ctx, AetherLife.render(img, br.poke.id, s * AetherLife.deviceScale(ctx), lifeClock(br)), x - s / 2, y - s / 2 - 3, s)))
+      ctx.drawImage(img, x - s / 2, y - s / 2 - 3, s, s);
   } else drawGlyph(ctx, SKIN.strings.dexGlyph, x, y, hh * 0.38, '#ffffff55');
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 0.12 + br.flash * 0.34;
@@ -1611,6 +1717,7 @@ function drawBricks() {
   frameActiveActor = activeCombatActor();
   lifeBuildWindup();
   const living = livingArtOn(), lifeShadowOn = living && effectsLevel() < 2;
+  if (living) lifePrepass(); else lifePreMap.clear();
   for (const br of G.bricks) {
     if (br.dead || br.dormant) continue;
     let x = br.bx + G.fx;
@@ -1671,7 +1778,10 @@ function drawBricks() {
       const ph3 = br.animPh ?? br.wobble;
       const amp = Math.min(1, (br.vspd || 0) / 42 + 0.35); // parked = breathing
       let bobY = 0, gaitRot = 0, sclX = 1, sclY = 1;
-      switch (motionProfile(br.poke)) {
+      // a RIGGED body moves its own limbs — the whole-sprite gait would be a
+      // second, unrelated motion on top (the AFT-028 "drunk" rule)
+      const rigged2 = living && lifeRigged(img2, br.poke.id);
+      if (!rigged2) switch (motionProfile(br.poke)) {
         case 'winged': { // wing-beats: quick flap bob, body pumping each stroke
           const flap = Math.sin(ph3 * 2.2);
           bobY = flap * 3;
@@ -1735,9 +1845,12 @@ function drawBricks() {
         ctx.translate(x, yb);
         ctx.rotate(bank + gaitRot + (br.introRot || 0));
         ctx.scale(face * sclX * (1 + 0.12 * hk), sclY * (1 - 0.1 * hk));
-        if (living) drawLivingSprite(img2, s2, face, { shadow: lifeShadowOn ? 1 : 0, sheenT: lifeSheenT(br.wobble) });
+        const hitF = br.flash > 0.3 ? Math.min(0.92, (br.flash - 0.3) * 1.5) : 0;
+        let animated = false;
+        if (living) animated = drawLivingSprite(img2, s2, face, { shadow: lifeShadowOn ? 1 : 0, sheenT: lifeSheenT(br.wobble),
+          life: rigged2 ? { id: br.poke.id, t: lifeClock(br), flash: hitF, slot: lifePreMap.get(br) } : null });
         else ctx.drawImage(img2, -s2 / 2, -s2 / 2, s2, s2);
-        if (br.flash > 0.3) { // hit flash: the sprite's OWN shape goes white
+        if (!animated && br.flash > 0.3) { // hit flash: the sprite's OWN shape goes white
           const sil = getSilhouette(br.poke.id, '#ffffff');
           if (sil) {
             const a0 = ctx.globalAlpha;
@@ -1932,7 +2045,7 @@ function drawBricks() {
         if (br.isBoss) {
           // the boss is a standalone centerpiece — let it overflow dramatically
           const s = br.h * 1.12 * pop;
-          ctx.drawImage(img, x - s / 2, y - s / 2 - 6, s, s);
+          if (!AetherLife.blit(ctx, lifePreMap.get(br), x - s / 2, y - s / 2 - 6, s)) ctx.drawImage(img, x - s / 2, y - s / 2 - 6, s, s);
         } else {
           // grid sprites sit fully INSIDE their card with breathing room —
           // like a rank of invaders, not artwork spilling over a frame.
@@ -1941,7 +2054,7 @@ function drawBricks() {
           ctx.save();
           roundRect(x - hw + 2, y - hh + 2, br.w - 4, br.h - 4, Math.max(4, rad - 2));
           ctx.clip();
-          ctx.drawImage(img, x - s / 2, y - s / 2 - br.h * 0.02, s, s);
+          if (!AetherLife.blit(ctx, lifePreMap.get(br), x - s / 2, y - s / 2 - br.h * 0.02, s)) ctx.drawImage(img, x - s / 2, y - s / 2 - br.h * 0.02, s, s);
           ctx.restore();
         }
       } else {
@@ -2596,8 +2709,8 @@ function drawPilotRig(x, py, preview = false) {
   ctx.shadowColor = mega ? `hsl(${(G.time * 160) % 360},90%,60%)` : col;
   ctx.shadowBlur = fxGlow((mega ? 26 : 12 + 14 * atk) * bloomYield); // AFT-018b whole-sprite blur · AFT-023 yields near threats
   if (ok) {
-    drawAffinityVessel(pil.id, 0, 0, s);
-    if (livingArtOn() && pil.id > 0) { // same key light + alloy sweep as the field
+    const liveV = drawAffinityVessel(pil.id, 0, 0, s, false, pil.id > 0 ? { t: G.time + pil.id * 0.37, sheenT: lifeSheenT(1.7, 6) } : null);
+    if (liveV !== 2 && livingArtOn() && pil.id > 0) { // same key light + alloy sweep as the field
       ctx.shadowBlur = 0;
       const lv = affinityVesselSprite(pil.id, s >= 96, false);
       if (lv) drawLivingSprite(lv, s, 1, { noSprite: true, lightA: 0.8, sheenT: lifeSheenT(1.7, 6) });
@@ -8204,8 +8317,8 @@ function drawVesselPedestal(id, key, x, y, size, col, neutral) {
     ctx.translate(x, foot);
     ctx.scale(1 - 0.008 * breath, 1 + 0.018 * breath);
     ctx.translate(-x, -foot);
-    const okV = drawAffinityVessel(id, x, y + bob, size, neutral);
-    if (okV && img) {
+    const okV = drawAffinityVessel(id, x, y + bob, size, neutral, { t: G.time + id * 0.37, sheenT: lifeSheenT(id * 0.37, 4.6) });
+    if (okV && okV !== 2 && img) {
       ctx.translate(x, y + bob);
       drawLivingSprite(img, size, 1, { noSprite: true, lightA: 0.85, sheenT: lifeSheenT(id * 0.37, 4.6) });
     }
@@ -11337,6 +11450,7 @@ function drawCursor() {
 }
 
 function render() {
+  if (typeof AetherLife !== 'undefined') AetherLife.begin(); // living skeletons: fresh atlas per frame
   zoneLog = ZONE_DEBUG ? [] : null; // AFT-001 dev overlay collection
   // AFT-021: world-anchored actor nameplates drawn this frame — the suite's
   // label-roster contract reads it (at most ONE local label once Phase 3
