@@ -1212,7 +1212,7 @@ function drawLivingSprite(img, s, face, opts = {}) {
   if (opts.life && L) {
     const lf = opts.life;
     lifeSlot = lf.slot || AetherLife.render(img, lf.id, s * AetherLife.deviceScale(ctx), lf.t, {
-      tex: opts.noSprite ? null : lifeTex(img, L, side), sheen: lifeSheenAt(L, opts.sheenT), flash: lf.flash || 0,
+      tex: opts.noSprite ? null : lifeTex(img, L, side), sheen: lifeSheenAt(L, opts.sheenT), flash: lf.flash || 0, dyn: lf.dyn || null,
     });
   }
   if (L && opts.shadow) {
@@ -1265,32 +1265,97 @@ function lifeSheenAt(L, st) {
 // the first blit, so the 2D canvas snapshots the GL atlas once per frame
 // instead of once per actor. Sizes mirror the draw sites below exactly.
 const lifePreMap = new Map();
+const lifePreList = [], lifePreSizes = [];
 function lifePrepass() {
   lifePreMap.clear();
   if (typeof AetherLife === 'undefined' || !AetherLife.enabled()) return;
   const ds = AetherLife.deviceScale(ctx);
+  // 1) GATHER every rigged actor this frame and the size it will be shown at
+  lifePreList.length = 0; lifePreSizes.length = 0;
+  lifeBossPre.clear();
+  const bosses = [];
   for (const br of G.bricks) {
     if (br.dead || br.dormant || br.stoodDown || br.raidVine || br.raidCover || br.glassCell || br.lucPrison) continue;
     const bare = bareMon(br);
-    if (bare && br.isBoss) continue; // drawBossMon poses its own (shadow + rim + body)
     const img = getSprite(br.poke.id, br.shiny);
     if (!lifeRigged(img, br.poke.id)) continue;
-    const t = lifeClock(br);
+    if (br.isBoss) { // (bareMon is never true for a boss — route by how drawBricks draws it)
+      if (br.secretBoss) continue; // the rift secret draws its own way
+      if (G.mode !== 'classic') { // a Sovereign: body + a half-size shadow and rim (soft silhouettes)
+        const sb = Math.max(br.w * 1.15, br.h * 1.9) * ds; // drawBossMon's `s`
+        lifePreSizes.push(sb, sb * 0.5, sb * 0.5);
+        bosses.push(br, img);
+        continue;
+      }
+      // BREAKER's boss brick: the Sovereign inside it, at drawBossBrick's size
+      lifePreList.push(br, img, Math.min(br.w * 0.54, br.h * 0.92) * (1 + br.flash * 0.06), 2);
+      continue;
+    }
+    const s = bare ? Math.min(br.w, br.h * 1.15) * 1.25 * (br.introScale ?? 1)
+      : Math.min(br.w * 0.76, br.h * 1.02) * (1 + br.flash * 0.08);
+    lifePreList.push(br, img, s, bare ? 1 : 0);
+  }
+  if (G.mode === 'junkie') lifePreSizes.push(pilotRigSize(G.starterLvl) * ds); // the pilot poses later in the frame
+  // 2) BUDGET: actors first (they are posed first), Sovereigns and the pilot after
+  const n = lifePreList.length / 4;
+  if (n) lifePreSizes.splice(0, 0, ...Array.from({ length: n }, (_, i) => lifePreList[i * 4 + 2] * ds));
+  AetherLife.fit(lifePreSizes);
+  // 3) POSE
+  for (let i = 0; i < lifePreList.length; i += 4) {
+    const br = lifePreList[i], img = lifePreList[i + 1], s = lifePreList[i + 2], bare = lifePreList[i + 3];
     let slot = null;
-    if (bare) {
-      const s2 = Math.min(br.w, br.h * 1.15) * 1.25 * (br.introScale ?? 1);
-      const L = lifeLayers(img, s2);
+    if (bare === 1) {
+      const L = lifeLayers(img, s);
       if (!L) continue;
       const side = (br.face || 1) < 0 ? 1 : 0;
       const hitF = br.flash > 0.3 ? Math.min(0.92, (br.flash - 0.3) * 1.5) : 0;
-      slot = AetherLife.render(img, br.poke.id, s2 * ds, t, { tex: lifeTex(img, L, side), sheen: lifeSheenAt(L, lifeSheenT(br.wobble)), flash: hitF });
-    } else {
-      const pop = 1 + br.flash * 0.08;
-      const s = (br.isBoss ? br.h * 1.12 : Math.min(br.w * 0.76, br.h * 1.02)) * pop;
-      slot = AetherLife.render(img, br.poke.id, s * ds, t, {});
-    }
+      slot = AetherLife.render(img, br.poke.id, s * ds, 0, { dyn: lifeDrive(br, s),
+        tex: lifeTex(img, L, side), sheen: lifeSheenAt(L, lifeSheenT(br.wobble)), flash: hitF });
+    } else if (bare === 2) slot = AetherLife.render(img, br.poke.id, s * ds, 0, { dyn: lifeDrive(br, s, true) });
+    else slot = AetherLife.render(img, br.poke.id, s * ds, lifeClock(br), {});
     if (slot) lifePreMap.set(br, slot);
   }
+  lifePreList.length = 0;
+  // Sovereigns are posed HERE too (one pose, three tiles), so the 2D canvas
+  // snapshots the atlas once per frame, not once per boss pass
+  for (let i = 0; i < bosses.length; i += 2) {
+    const br = bosses[i], img = bosses[i + 1];
+    const s = Math.max(br.w * 1.15, br.h * 1.9), L = lifeLayers(img, s);
+    if (!L) continue;
+    const dyn = lifeDrive(br, s, true), id = br.poke.id, R = s * ds;
+    const ph = br.phase || 1;
+    const glow = br.flash > 0.3 ? Math.min(1, (br.flash - 0.3) * 0.9) : 0;
+    const body = AetherLife.render(img, id, R, 0, { dyn, tex: lifeTex(img, L, 0), sheen: lifeSheenAt(L, lifeSheenT(br.wobble, 4.2)), flash: glow });
+    if (!body) continue;
+    lifeBossPre.set(br, { body,
+      shadow: AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: [0.02, 0.04, 0.09] }),
+      rim: AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: AetherLife.tint(ph >= 2 ? '#ff5252' : TYPE_COLORS[br.poke.t]) }) });
+  }
+}
+const lifeBossPre = new Map();
+// THE BEHAVIOUR STATE of one free-moving actor (js/aetherlife.js `drive`):
+// what its limbs do follows what IT is doing — how fast it travels, whether
+// it is stooping into a dive, gathering for a shot, taking a hit, and where
+// the player is. Presentation only: read from the sim, never written back.
+const lifeActors = new WeakMap();
+const lifeIn = { id: 0, now: 0, x: 0, y: 0, size: 0, face: 1, windup: 0, recoil: 0, flash: 0, kx: 0, ky: 0, dive: false, tx: 0, ty: 0, grand: false, sync: null };
+function lifeDrive(br, size, grand) {
+  let st = lifeActors.get(br);
+  if (!st) { st = AetherLife.actor(); lifeActors.set(br, st); }
+  const I = lifeIn;
+  I.id = br.poke.id; I.now = G.time; I.x = br.bx; I.y = br.by; I.size = size;
+  I.face = grand ? 1 : (br.face || 1);
+  I.windup = lifeWindup ? (lifeWindup.get(br) || 0) : 0; I.recoil = lifeRecoil(br);
+  I.flash = br.flash || 0; I.kx = br.kx || 0; I.ky = br.ky == null ? -4 : br.ky;
+  I.dive = !!br.dive; I.grand = !!grand;
+  I.tx = G.paddle.x; I.ty = shipY();
+  // a rider HOLDING FORMATION beats on its squad's clock, a wave down the
+  // rank (the same rule update() applies to br.animPh — AFT-028); anything
+  // committed to a move of its own runs on its own effort
+  const F0 = br.flight, meta = AetherLife.rigMeta(br.poke.id);
+  I.sync = !grand && meta && F0 && F0.state >= 2 && !br.dive && !br.entry && !F0.entering && !br.crosser
+    ? G.time / meta.period + (F0.sq || 0) * 0.37 - (br.col || 0) * 0.13 : null;
+  return AetherLife.drive(st, I);
 }
 // per-actor animation clock: wall time, phase-offset per body so a flock
 // doesn't beat in lockstep (presentation only — never gameRand)
@@ -1433,19 +1498,24 @@ function drawBossMon(br, x, y) {
   ctx.scale(enrSc * lifeX, sclY * enrSc * lifeY); // enrage scale-pulse rides the gait scale
   // RIGGED Sovereign: shadow, rim light and hit glow render through the same
   // mesh as the body, so a beating wing never leaves a still ghost behind
-  const bossRig = ok && living && lifeRigged(img, br.poke.id);
+  const pre = ok && living ? lifeBossPre.get(br) || null : null;
+  const bossRig = !!pre;
   if (bossRig) {
-    const bt = lifeClock(br), ds = AetherLife.deviceScale(ctx);
-    ctx.globalAlpha = phased * introAlpha * 0.35;
-    AetherLife.blit(ctx, AetherLife.render(img, br.poke.id, s * ds, bt, { flash: 1, tint: [0.02, 0.04, 0.09] }), -s / 2 + 7, -s / 2 + 10, s);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = phased * introAlpha * (0.42 + (lastStand ? 0.22 * Math.abs(Math.sin(t * 6)) : ph === 2 ? 0.14 : 0));
-    const rs = s * 1.07;
-    AetherLife.blit(ctx, AetherLife.render(img, br.poke.id, rs * ds, bt, { flash: 1, tint: AetherLife.tint(ph >= 2 ? '#ff5252' : col) }), -rs / 2, -rs / 2 - 2, rs);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = phased * introAlpha;
+    // posed in the prepass: ONE pose for all three passes (the Sovereign's
+    // own behaviour state). The shadow and rim are soft silhouettes, so they
+    // ride half-size tiles and leave the atlas to the guards around it.
     const glow = flashS && br.flash > 0.3 ? Math.min(1, (br.flash - 0.3) * 0.9) : 0;
-    if (!drawLivingSprite(img, s, 1, { sheenT: lifeSheenT(br.wobble, 4.2), life: { id: br.poke.id, t: bt, flash: glow } })) {
+    if (pre) {
+      ctx.globalAlpha = phased * introAlpha * 0.35;
+      AetherLife.blit(ctx, pre.shadow, -s / 2 + 7, -s / 2 + 10, s);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = phased * introAlpha * (0.42 + (lastStand ? 0.22 * Math.abs(Math.sin(t * 6)) : ph === 2 ? 0.14 : 0));
+      const rs = s * 1.07;
+      AetherLife.blit(ctx, pre.rim, -rs / 2, -rs / 2 - 2, rs);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalAlpha = phased * introAlpha;
+    if (!drawLivingSprite(img, s, 1, { sheenT: lifeSheenT(br.wobble, 4.2), life: pre ? { id: br.poke.id, t: 0, flash: glow, slot: pre.body } : null })) {
       if (glow) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = phased * introAlpha * glow; ctx.drawImage(flashS, -s / 2, -s / 2, s, s); ctx.globalCompositeOperation = 'source-over'; }
     }
     ctx.restore();
@@ -1650,8 +1720,8 @@ function drawBossBrick(br, x, y) {
   const img = getSprite(br.poke.id);
   if (img.complete && img.naturalWidth) {
     const s = Math.min(br.w * 0.54, br.h * 0.92) * (1 + br.flash * 0.06);
-    // the BREAKER boss brick's Sovereign is alive too (one immediate pose)
-    if (!(lifeRigged(img, br.poke.id) && AetherLife.blit(ctx, AetherLife.render(img, br.poke.id, s * AetherLife.deviceScale(ctx), lifeClock(br)), x - s / 2, y - s / 2 - 3, s)))
+    // the BREAKER boss brick's Sovereign is alive too (posed in the prepass)
+    if (!AetherLife.blit(ctx, lifePreMap.get(br), x - s / 2, y - s / 2 - 3, s))
       ctx.drawImage(img, x - s / 2, y - s / 2 - 3, s, s);
   } else drawGlyph(ctx, SKIN.strings.dexGlyph, x, y, hh * 0.38, '#ffffff55');
   ctx.globalCompositeOperation = 'lighter';
@@ -11340,7 +11410,9 @@ function drawOverlays() {
       }
     }
   } else if (G.state === 'play' && !paused && G.mode === 'classic' && G.level === 1 &&
-      G.coachStep === 1 && !G.highGroundDone && G.playT < 10) {
+      G.coachStep === 1 && !G.highGroundDone && G.playT < 10 && !G.announce) {
+    // (waits for the realm card to clear: a fast first launch used to print
+    // this pill straight across the realm's title — found on a 412×775 frame)
     hintPill('NEXT: SEND THE BALL ABOVE THE WALL TO START A RALLY', H * 0.62, '#ffd54f');
   } else if (G.state === 'play' && !paused && G.jCoach && G.mode === 'junkie' && !G.announce) {
     // STARFIGHTER first-flight coach: one line at a time in the same top band

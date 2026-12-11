@@ -1442,10 +1442,22 @@ function buildLevel(lvl) {
   // so the ball is never lost among the cards. The journey adds pressure by
   // trading boxed bricks for free-flyers (see the density budget below), never
   // by piling on more and more columns.
-  const cols = Math.max(6, Math.min(10, Math.floor(W / 122)));
+  // BREAKER AT A PHONE (measured 2026-12-11, 412×775 vs 1280×900 — the mode
+  // had never been measured there): the shared geometry gave a phone 6
+  // columns of 43px cards inside 54px side margins kept "for the march" —
+  // but a BREAKER wall never marches. A quarter of the width sat empty, every
+  // card was a tinyCard (sprite + frame only), the wall carried ~40% fewer
+  // bricks than the desktop one in realms 1–5, and the same bot cleared the
+  // same stages two to four times faster. On a tall phone an ordinary
+  // BREAKER wall now USES the width (7 columns of larger cards, slim
+  // margins) and stands one row deeper (below). Finales, BLASTER and
+  // STARFIGHTER keep the shared geometry — their flyers and Sovereigns are
+  // laid out against it.
+  const classicPhone = G.mode === 'classic' && stage !== 2 && W < 560 && H > W * 1.5;
+  const cols = classicPhone ? (W >= 380 ? 7 : 6) : Math.max(6, Math.min(10, Math.floor(W / 122)));
   // wide side margins leave the formation real room to MARCH — the broad
   // Galaxian sweeps need somewhere to sweep to
-  const margin = Math.max(40, W * 0.13);
+  const margin = classicPhone ? Math.max(12, W * 0.04) : Math.max(40, W * 0.13);
   const bw = (W - margin * 2) / cols;
   // brick height also scales with VIEWPORT height — short laptop windows must
   // still leave the lower half of the screen as playable space
@@ -1459,7 +1471,7 @@ function buildLevel(lvl) {
   // viewports from losing a rank to the shift.
   let gridTop = Math.max(110, Math.min(190, Math.round(H * 0.15)));
   if (!hasBoss && regionsIn === 0 && G.mode === 'classic') {
-    const openingRows = stage === 1 ? 4 : 3;
+    const openingRows = (stage === 1 ? 4 : 3) + (classicPhone ? 1 : 0);
     const desiredTop = Math.max(gridTop, Math.min(230, Math.round(H * 0.24)));
     const rowSafeTop = Math.floor(H * 0.58 - openingRows * pitchY);
     gridTop = Math.max(gridTop, Math.min(desiredTop, rowSafeTop));
@@ -1796,7 +1808,9 @@ function buildLevel(lvl) {
     // IS the game, depth comes from more wall: 3 rows early → 6 late, +1 on
     // CHALLENGE stages, still capped by the viewport (maxRows keeps the
     // lower field open) — sequential depth, never spongier bricks.
-    : classic ? Math.max(2, Math.min(3 + Math.min(3, Math.floor(regionsIn / 2)) + (stage === 1 ? 1 : 0), 7, maxRows))
+    // (a tall phone's wall is 7 columns wide against the desktop's 10, so it
+    // stands one row deeper — the phone is never handed a smaller stage)
+    : classic ? Math.max(2, Math.min(3 + Math.min(3, Math.floor(regionsIn / 2)) + (stage === 1 ? 1 : 0) + (classicPhone ? 1 : 0), classicPhone ? 8 : 7, maxRows))
     // challenge waves add a row for pressure — but NOT when two stream squads
     // are already pouring in (regionsIn>=7): the streams supply the density, so
     // the extra boxed row would push a wide-viewport wave over the readability

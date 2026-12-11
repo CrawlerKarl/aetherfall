@@ -36,6 +36,32 @@
 //  Rig: { plan, period (s per loop), parts, body:{ breathe, piv, bob, k, ph,
 //  sway } }.
 //
+//  TWO THINGS ON TOP OF THE AUTHORED LOOP (2026-12-11, second pass — the
+//  owner looked at the first one and still saw "pictures that move across
+//  the screen"; a contact sheet of real gameplay agreed: at ~55px the
+//  authored amplitudes were too timid to read, and every body ran the same
+//  loop whatever it was doing):
+//   1. CLASS GAINS. Every part is classified by motion + name (wing, leg,
+//      arm, head, tail, ear, soft appendage, glow, fin) and creatures (not
+//      vessels) get a per-class amplitude gain with an anatomical cap, so a
+//      rig authored for a 512px preview still reads on a phone. Sovereigns
+//      take a gentler gain (grand, not frantic).
+//   2. THE BEHAVIOUR LAYER. A free-moving actor owns a small presentation
+//      state (`actor()` / `drive()`): its loop RATE follows what it is doing
+//      (climbing and accelerating beat harder, a dive is a stoop on swept
+//      wings), tails / ears / antennae / legs TRAIL behind its motion on a
+//      damped spring (follow-through and overshoot), it GATHERS for a shot
+//      (wings up, head back) and snaps through on release, FLINCHES when
+//      hit, its head WATCHES the player, and now and then it fidgets (an
+//      ear flick, a glance, a tail swish). Such actors are posed on the CPU
+//      every frame (sparse per-part vertex lists — a few thousand vertex
+//      ops per flock) instead of from the cached loop; wall cards keep the
+//      cached loop.
+//  The atlas is also BUDGETED now (`fit()`): when a frame's actors would
+//  not fit, every tile is rendered a little smaller instead of the overflow
+//  silently drawing as still pictures (a 20-rider phone flock used to leave
+//  its last riders frozen, and a Sovereign with guards never animated).
+//
 //  Contract: presentation only. Never reads or writes gameRand, never
 //  and wherever WebGL is unavailable — the caller then draws the still art.
 //  `cv._artVer` (bumped by aetherart when production art lands) gates it:
@@ -47,7 +73,9 @@ const AetherLife = (() => {
   const LO_R = 110;
   const STEPS = 48;               // poses per loop, each cached once as a GPU vertex buffer
   const VBO_MAX = 2400;           // cached pose buffers kept (≈ 50 species × 48 steps)
-  const PAD = 0.24;               // tile margin per side (fraction of R) for limbs that swing past the art square
+  const PAD = 0.18;               // tile margin per side (fraction of R) for limbs that swing past the art square
+  const GRID_MID = 28;            // CPU-posed actors between LO_R and HI_R
+  const HI_R = 230;
   const AW = 1024, AH = 1024;     // atlas
   const TEX_MAX = 96;             // GL textures kept (LRU)
   const DEG = Math.PI / 180;
@@ -59,10 +87,57 @@ const AetherLife = (() => {
   let enabledOverride = null;       // tests / tools may force on or off
   const meshCache = new Map();      // id → mesh
   const texCache = new Map();       // canvas → { tex, ver, used }
-  const stats = { frames: 0, poses: 0, overflow: 0, snapshots: 0, poseBuilds: 0 };
+  const stats = { frames: 0, poses: 0, overflow: 0, snapshots: 0, poseBuilds: 0, dynPoses: 0 };
 
   function rigs() { return typeof AETHERFALL_RIGS !== 'undefined' ? AETHERFALL_RIGS : null; }
   function rigFor(id) { const R = rigs(); return R ? R[id] || null : null; }
+
+  // ---------- part classes ----------
+  const C_OTHER = 0, C_WING = 1, C_LEG = 2, C_ARM = 3, C_HEAD = 4, C_TAIL = 5, C_EAR = 6, C_APP = 7, C_GLOW = 8, C_FIN = 9, NCLS = 10;
+  function classify(p) {
+    const n = String(p.n || '').toLowerCase(), m = p.m || 'swing';
+    if (m === 'pulse') return C_GLOW;
+    if (m === 'bob') return C_OTHER;
+    if (m === 'nod') return C_HEAD;
+    if (/^(ear|whisk)/.test(n)) return C_EAR;
+    if (/^(fin|flip)/.test(n)) return C_FIN;
+    if (/^tail/.test(n)) return C_TAIL;
+    if (m === 'flap') return C_WING;
+    if (m === 'wave') return C_APP;
+    if (/^(leg|foot|claw|paw|hoof|talon)/.test(n)) return C_LEG;
+    if (/^(arm|fist|sleeve|hand)/.test(n)) return C_ARM;
+    return C_OTHER;
+  }
+  // amplitude gain + anatomical cap per class (degrees; glow is a fraction).
+  // Authored amplitudes were judged on a 512px filmstrip; these make the same
+  // rig read at ~55px in play. Vessels are craft — never gained.
+  //                 other  wing  leg   arm   head  tail  ear   app   glow  fin
+  const GAIN =      [1.2,   1.35, 2.0,  1.7,  1.6,  1.35, 1.8,  1.35, 1.2,  1.5];
+  const GAIN_BOSS = [1.0,   1.12, 1.3,  1.2,  1.2,  1.25, 1.2,  1.2,  1.1,  1.2];
+  const CAP =       [24,    50,   28,   25,   9,    34,   30,   28,   0.18, 30];
+  // the least a creature's whole body may bob (rig units; 1 unit ≈ 0.55px on
+  // a phone flyer) and breathe — an authored 0.7-unit bob is invisible in play
+  const BOB_MIN = { bird: 3.4, winged: 3.4, insect: 3.2, floating: 3.8, blob: 3.2, tentacled: 3.2, aquatic: 3, other: 2.6 };
+  const BOB_MIN_GROUND = 2.1, BREATHE_MIN = 0.026;
+  // how hard a class TRAILS behind the body's motion (radians per unit drag)
+  const TRAIL =     [0.15,  0.22, 0.38, 0.4,  0,    0.95, 0.6,  0.8,  0,    0.5];
+  // hard limit on the final angle (authored + bias + trail), radians
+  const LIMIT =     [0.6,   1.05, 0.7,  0.65, 0.3,  0.85, 0.6,  0.75, 0,    0.7];
+  const FRONT_PLANS = { bird: 1, winged: 1, insect: 1, floating: 1, blob: 1, tentacled: 1, humanoid: 1, biped: 1, construct: 1, other: 1 };
+  const metaCache = new Map();
+  // what the behaviour layer needs to know about a rig, without building a mesh
+  function rigMeta(id) {
+    let m = metaCache.get(id);
+    if (m) return m;
+    const rig = rigFor(id);
+    if (!rig) return null;
+    const has = new Uint8Array(NCLS);
+    for (const p of rig.parts || []) has[classify(p)] = 1;
+    m = { period: rig.period || 1.6, has, plan: rig.plan || 'other', creature: rig.plan !== 'vessel',
+      boss: (id % 100) >= 80, front: !!FRONT_PLANS[rig.plan || 'other'] };
+    metaCache.set(id, m);
+    return m;
+  }
 
   function enabled() {
     if (enabledOverride != null) return enabledOverride;
@@ -191,6 +266,7 @@ const AetherLife = (() => {
 
   function buildMesh(id, rig, img, GRID) {
     const occ = occupancy(img, GRID);
+    const creature = rig.plan !== 'vessel', boss = (id % 100) >= 80;
     const V = GRID + 1, nv = V * V;
     const rest = new Float32Array(nv * 2);
     for (let y = 0; y < V; y++) for (let x = 0; x < V; x++) {
@@ -222,13 +298,28 @@ const AetherLife = (() => {
       }
       for (let i = 0; i < nv; i++) s[i] = Math.min(1.25, s[i] / maxD);
       const C = centroid(P);
+      const cls = classify(p);
+      let amp = p.amp == null ? defaultAmp(p.m) : p.amp, lift = (p.lift || 0) / 100;
+      if (creature) {
+        const g = (boss ? GAIN_BOSS : GAIN)[cls];
+        // a stiff "flap" (a plate, a pod) is not a beating wing: keep it modest
+        const cap = cls === C_WING && amp < 18 ? 24 : CAP[cls];
+        if (p.m !== 'bob') amp = Math.max(amp, Math.min(cap, amp * g));
+        if (cls === C_LEG) lift = Math.max(lift * 1.6, boss ? lift : 0.02);
+      }
+      // measured per-part travel limits (tools/rig-limits.js → `lim`, degrees
+      // [toward −, toward +]): how far THIS part can turn before its art tears
+      // against its neighbours. Never tighter than the authored amplitude,
+      // never looser than the class limit.
+      const cl = LIMIT[cls] || 0.6, au = (p.amp == null ? defaultAmp(p.m) : p.amp) * DEG;
+      const L0 = p.lim ? Math.min(cl, Math.max(au, p.lim[0] * DEG)) : cl, L1 = p.lim ? Math.min(cl, Math.max(au, p.lim[1] * DEG)) : cl;
       parts.push({
-        m: p.m || 'swing', piv, w, s,
-        amp: p.amp == null ? defaultAmp(p.m) : p.amp,
+        m: p.m || 'swing', piv, w, s, cls, limN: L0, limP: L1,
+        amp,
         k: Math.max(1, Math.round(p.k || 1)), ph: p.ph || 0,
         side: Math.sign(C[0] - piv[0]) || 1,
         axis: Math.atan2(C[1] - piv[1], C[0] - piv[0]),
-        fold: p.fold || 0, lift: (p.lift || 0) / 100, curl: p.curl == null ? 1 : p.curl,
+        fold: p.fold || 0, lift, curl: p.curl == null ? 1 : p.curl,
         dir: (p.dir == null ? 90 : p.dir) * DEG,
       });
     }
@@ -236,17 +327,42 @@ const AetherLife = (() => {
     const sumW = new Float32Array(nv);
     for (const p of parts) for (let i = 0; i < nv; i++) sumW[i] += p.w[i];
     for (const p of parts) for (let i = 0; i < nv; i++) if (sumW[i] > 1) p.w[i] /= sumW[i];
+    // SPARSE influence lists: a part only ever visits the vertices it moves
+    // (the per-frame CPU pose walks these, never the whole lattice per part)
+    for (const p of parts) {
+      let n = 0;
+      for (let i = 0; i < nv; i++) if (p.w[i] > 0) n++;
+      const vi = new Uint16Array(n), vw = new Float32Array(n), vg = new Float32Array(n), vs = new Float32Array(n);
+      let j = 0;
+      for (let i = 0; i < nv; i++) {
+        if (!(p.w[i] > 0)) continue;
+        const si = p.s[i];
+        vi[j] = i; vw[j] = p.w[i]; vs[j] = si;
+        // the bend profile along the part: a wing's shoulder turns ~30% of
+        // the stroke and its tip all of it; a tail's tip moves most
+        vg[j] = p.m === 'flap' ? 0.3 + 0.7 * smooth(Math.min(1, si)) : p.m === 'wave' ? Math.pow(si, 1.15) : 1;
+        j++;
+      }
+      p.vi = vi; p.vw = vw; p.vg = vg; p.vs = vs;
+      p.ax = Math.cos(p.axis); p.ay = Math.sin(p.axis);
+      p.w = null; p.s = null;
+    }
     const b = rig.body || {};
+    let bob = b.bob || 0, breathe = b.breathe == null ? 0.018 : b.breathe;
+    if (creature && !boss) {
+      bob = Math.max(bob, BOB_MIN[rig.plan] || BOB_MIN_GROUND);
+      breathe = Math.max(breathe, BREATHE_MIN);
+    }
     return {
       id, rest, nv, idx: new Uint16Array(idx), parts, occ: !!occ,
       period: rig.period || 1.6,
       body: {
-        breathe: b.breathe == null ? 0.018 : b.breathe,
+        breathe,
         piv: b.piv ? [b.piv[0] / 100, b.piv[1] / 100] : [0.5, 0.88],
-        bob: (b.bob || 0) / 100, k: Math.max(1, Math.round(b.k || 1)), ph: b.ph || 0,
+        bob: bob / 100, k: Math.max(1, Math.round(b.k || 1)), ph: b.ph || 0,
         sway: (b.sway || 0) * DEG,
       },
-      out: new Float32Array(nv * 2), ver: img._artVer || 0,
+      out: new Float32Array(nv * 2), acc: new Float32Array(nv * 2), ver: img._artVer || 0, grid: GRID,
       gl: null, // { uv, idx, vbo: [STEPS] } — created on first render
     };
   }
@@ -261,43 +377,46 @@ const AetherLife = (() => {
   // wing stroke: a quick, powerful downstroke and a slower recovery
   function flapWave(ph) { return Math.sin(ph + 0.45 * Math.sin(ph)); }
 
-  // pose → mesh.out (normalised 0..1 art space)
-  function pose(mesh, t) {
-    const { rest, nv, parts, out, body } = mesh;
+  // pose → mesh.out (normalised 0..1 art space). `t` is the loop position in
+  // CYCLES (any real number). `dyn` (optional, from drive()) layers the
+  // behaviour state over the authored loop: per-class gain g[], per-class
+  // angle bias b[] (radians; wings: + = raised), a drag vector (dx, dy) the
+  // trailing classes swing toward, and a body pitch / squash.
+  // soft travel stop: linear to 70% of the limit, then eases into it (a hard
+  // clamp flat-tops a swing; a plain tanh would shrink every authored stroke)
+  const KNEE = 0.7;
+  function soft(a, limN, limP) {
+    const L = a < 0 ? limN : limP, x = Math.abs(a);
+    if (x <= KNEE * L || L <= 0) return L <= 0 ? 0 : a;
+    const y = L * (KNEE + (1 - KNEE) * Math.tanh((x / L - KNEE) / (1 - KNEE)));
+    return a < 0 ? -y : y;
+  }
+  function pose(mesh, t, dyn) {
+    const { rest, nv, parts, out, acc, body } = mesh;
     const TAU = Math.PI * 2;
-    for (let i = 0; i < nv * 2; i++) out[i] = rest[i];
-    // parts: accumulate weighted displacement from rest
-    const acc = new Float32Array(nv * 2);
+    acc.fill(0);
+    const G = dyn ? dyn.g : null, B = dyn ? dyn.b : null;
+    const Dx = dyn ? dyn.dx : 0, Dy = dyn ? dyn.dy : 0;
     for (const p of parts) {
+      const cls = p.cls;
       const ph = TAU * (t * p.k + p.ph);
       const px = p.piv[0], py = p.piv[1];
-      let ang = 0, sc = 1, tx = 0, ty = 0, perVertex = false;
-      switch (p.m) {
-        case 'flap': {
-          const f = flapWave(ph);
-          ang = -p.side * p.amp * DEG * f;
-          sc = 1 - p.fold * (0.5 - 0.5 * f);
-          break;
-        }
-        case 'swing':
-          ang = p.amp * DEG * Math.sin(ph);
-          if (p.lift) ty = -p.lift * Math.max(0, Math.cos(ph));
-          break;
-        case 'nod': ang = p.amp * DEG * Math.sin(ph); break;
-        case 'bob': tx = Math.cos(p.dir) * p.amp / 100 * Math.sin(ph); ty = Math.sin(p.dir) * p.amp / 100 * Math.sin(ph); break;
-        case 'pulse': sc = 1 + p.amp * Math.sin(ph); break;
-        case 'wave': perVertex = true; break;
-        default: ang = p.amp * DEG * Math.sin(ph);
-      }
-      const w = p.w;
+      const gain = G ? G[cls] : 1, bias = B ? B[cls] : 0;
+      const A = p.amp * DEG * gain, limN = p.limN, limP = p.limP;
+      // trailing: the part swings toward the drag direction (signed angle
+      // from its own axis), so a tail streams behind a dive and whips on a turn
+      const trail = dyn ? TRAIL[cls] * (p.ax * Dy - p.ay * Dx) : 0;
+      const vi = p.vi, vw = p.vw, vg = p.vg, n = vi.length;
       if (p.m === 'flap') {
         // a wing BENDS: the shoulder turns ~30% of the stroke and the tip the
         // whole of it, so the shear spreads along the wing instead of piling
         // into the shoulder band (big wings tore when they turned rigidly)
-        const ax = Math.cos(p.axis), ay = Math.sin(p.axis), s = p.s;
-        for (let i = 0; i < nv; i++) {
-          const wi = w[i]; if (!wi) continue;
-          const g = 0.3 + 0.7 * smooth(Math.min(1, s[i]));
+        const f = flapWave(ph);
+        const ang = soft(-p.side * (A * f + bias) + trail, limN, limP);
+        const sc = 1 - p.fold * (0.5 - 0.5 * f) * Math.min(1, gain);
+        const ax = p.ax, ay = p.ay;
+        for (let j = 0; j < n; j++) {
+          const i = vi[j], wi = vw[j], g = vg[j];
           const a = ang * g, scv = 1 - (1 - sc) * g;
           let dx = rest[i * 2] - px, dy = rest[i * 2 + 1] - py;
           if (scv !== 1) { const along = dx * ax + dy * ay; dx -= ax * along * (1 - scv); dy -= ay * along * (1 - scv); }
@@ -307,12 +426,11 @@ const AetherLife = (() => {
         }
         continue;
       }
-      if (perVertex) {
-        const s = p.s, A = p.amp * DEG, K = p.curl * Math.PI;
-        for (let i = 0; i < nv; i++) {
-          const wi = w[i]; if (!wi) continue;
-          const si = s[i];
-          const a = A * Math.pow(si, 1.15) * Math.sin(ph - K * si);
+      if (p.m === 'wave') {
+        const vs = p.vs, K = p.curl * Math.PI, off = bias + trail;
+        for (let j = 0; j < n; j++) {
+          const i = vi[j], wi = vw[j];
+          const a = soft(A * Math.sin(ph - K * vs[j]) + off, limN, limP) * vg[j];
           const dx = rest[i * 2] - px, dy = rest[i * 2 + 1] - py;
           const ca = Math.cos(a), sa = Math.sin(a);
           acc[i * 2] += wi * (px + dx * ca - dy * sa - rest[i * 2]);
@@ -320,42 +438,220 @@ const AetherLife = (() => {
         }
         continue;
       }
+      let ang = 0, sc = 1, tx = 0, ty = 0;
+      switch (p.m) {
+        case 'swing':
+          ang = A * Math.sin(ph);
+          if (p.lift) ty = -p.lift * Math.min(1.3, gain) * Math.max(0, Math.cos(ph));
+          break;
+        case 'bob': tx = Math.cos(p.dir) * p.amp / 100 * Math.sin(ph); ty = Math.sin(p.dir) * p.amp / 100 * Math.sin(ph); break;
+        case 'pulse': sc = 1 + p.amp * gain * Math.sin(ph) + bias; break;
+        default: ang = A * Math.sin(ph); // nod and anything unknown
+      }
+      if (p.m !== 'pulse' && p.m !== 'bob') ang = soft(ang + bias + trail, limN, limP);
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      const ax = Math.cos(p.axis), ay = Math.sin(p.axis);
-      for (let i = 0; i < nv; i++) {
-        const wi = w[i]; if (!wi) continue;
+      for (let j = 0; j < n; j++) {
+        const i = vi[j], wi = vw[j];
         let dx = rest[i * 2] - px, dy = rest[i * 2 + 1] - py;
         if (sc !== 1) { dx *= sc; dy *= sc; }
-        const nx = px + dx * ca - dy * sa + tx, ny = py + dx * sa + dy * ca + ty;
-        acc[i * 2] += wi * (nx - rest[i * 2]);
-        acc[i * 2 + 1] += wi * (ny - rest[i * 2 + 1]);
+        acc[i * 2] += wi * (px + dx * ca - dy * sa + tx - rest[i * 2]);
+        acc[i * 2 + 1] += wi * (py + dx * sa + dy * ca + ty - rest[i * 2 + 1]);
       }
     }
     // body: breathing squash about the feet, a bob and a sway
     const bph = TAU * (t * body.k + body.ph);
     const br = Math.sin(bph);
-    const sy = 1 + body.breathe * br, sx = 1 - body.breathe * 0.5 * br;
-    const bob = -body.bob * Math.sin(bph);
-    const sw = body.sway * Math.sin(bph * 0.5 + 0.3);
+    const sy = (1 + body.breathe * br) * (dyn ? dyn.sy : 1), sx = (1 - body.breathe * 0.5 * br) * (dyn ? dyn.sx : 1);
+    const bob = -body.bob * (dyn ? dyn.bobG : 1) * Math.sin(bph);
+    const sw = body.sway * Math.sin(bph * 0.5 + 0.3) + (dyn ? dyn.rot : 0);
     const cs = Math.cos(sw), ss = Math.sin(sw);
     const bx = body.piv[0], by = body.piv[1];
     for (let i = 0; i < nv; i++) {
       const x = rest[i * 2] + acc[i * 2], y = rest[i * 2 + 1] + acc[i * 2 + 1];
-      let dx = (x - bx) * sx, dy = (y - by) * sy;
+      const dx = (x - bx) * sx, dy = (y - by) * sy;
       out[i * 2] = bx + dx * cs - dy * ss;
       out[i * 2 + 1] = by + dx * ss + dy * cs + bob;
     }
     return out;
   }
 
+  // TOOLING (tools/rig-limits.js): the mesh with ONE part held at a raw angle
+  // (radians, the same quantity pose() limits) and everything else at rest.
+  // With `phase` (radians) a WAVE part is held mid-ripple instead: the
+  // travelling bend shears a tail along its length, which a uniform turn
+  // never shows.
+  function probe(mesh, partIndex, ang, phase) {
+    const { rest, nv, out } = mesh, p = mesh.parts[partIndex];
+    for (let i = 0; i < nv * 2; i++) out[i] = rest[i];
+    if (!p || p.m === 'pulse' || p.m === 'bob') return out;
+    const px = p.piv[0], py = p.piv[1], vi = p.vi, vw = p.vw, vg = p.vg;
+    const ripple = phase != null && p.m === 'wave', K = p.curl * Math.PI;
+    for (let j = 0; j < vi.length; j++) {
+      const i = vi[j], a = (ripple ? ang * Math.sin(phase - K * p.vs[j]) : ang) * vg[j];
+      const dx = rest[i * 2] - px, dy = rest[i * 2 + 1] - py, ca = Math.cos(a), sa = Math.sin(a);
+      out[i * 2] += vw[j] * (px + dx * ca - dy * sa - rest[i * 2]);
+      out[i * 2 + 1] += vw[j] * (py + dx * sa + dy * ca - rest[i * 2 + 1]);
+    }
+    return out;
+  }
+
+  // ---------- the behaviour layer ----------
+  // One small presentation state per free-moving actor. Nothing here is read
+  // by the sim; fidget timing rides Math.random (cosmetic, never gameRand).
+  function actor() {
+    return {
+      last: -1, ph: Math.random(), px: 0, py: 0, vx: 0, vy: 0, ax: 0, ay: 0,
+      dx: 0, dy: 0, dvx: 0, dvy: 0,          // the drag spring (what trailing parts follow)
+      flinch: 0, lastFlash: 0, lastRecoil: 0, look: 0, diveK: 0,
+      fid: null, nextFid: 1 + Math.random() * 4,
+      g: new Float32Array(NCLS).fill(1), b: new Float32Array(NCLS),
+      rot: 0, sx: 1, sy: 1, bobG: 1,
+      _frame: -1, _mesh: null, _buf: null,
+    };
+  }
+  const sat = x => x < 0 ? 0 : x > 1 ? 1 : x;
+  // inp: { id, now (s), x, y (sim px), size (px), face (±1, the flip applied
+  // at draw), windup 0..1, recoil 0..1, flash (the actor's hit flash),
+  // kx, ky (hit kick, px), dive, tx, ty (what it watches, sim px), grand,
+  // sync (loop position in cycles to phase-lock to, or null) }
+  function drive(st, inp) {
+    const meta = rigMeta(inp.id);
+    if (!meta) return st;
+    const size = Math.max(12, inp.size || 48), face = inp.face < 0 ? -1 : 1;
+    let dt = st.last < 0 ? 0 : inp.now - st.last;
+    if (!(dt >= 0) || dt > 0.25) dt = 0; // a jump (new run, resume): re-seat, don't whip
+    const fresh = st.last < 0 || dt === 0;
+    st.last = inp.now;
+    // velocity / acceleration in SPRITE space (x mirrored with the flip),
+    // in sprite-sizes per second
+    const lx = inp.x * face / size, ly = inp.y / size;
+    if (fresh) { st.px = lx; st.py = ly; }
+    if (dt > 0) {
+      const k = Math.min(1, dt * 9);
+      const ivx = (lx - st.px) / dt, ivy = (ly - st.py) / dt;
+      const nvx = st.vx + (ivx - st.vx) * k, nvy = st.vy + (ivy - st.vy) * k;
+      const ka = Math.min(1, dt * 7);
+      st.ax += ((nvx - st.vx) / dt - st.ax) * ka; st.ay += ((nvy - st.vy) / dt - st.ay) * ka;
+      st.vx = nvx; st.vy = nvy;
+    }
+    st.px = lx; st.py = ly;
+    const grand = !!inp.grand || meta.boss;
+    const speed = Math.hypot(st.vx, st.vy), accel = Math.hypot(st.ax, st.ay);
+    const climb = sat(-st.vy / 2.2), hurry = sat(speed / 3), push = sat(accel / 16);
+    const e = sat(inp.windup || 0), e2 = e * e, r = sat(inp.recoil || 0);
+    st.diveK += ((inp.dive ? 1 : 0) - st.diveK) * Math.min(1, dt * 6);
+    const dive = st.diveK * sat(st.vy / 1.5); // a stoop only while actually falling
+    // hit: a flinch, and the blow whips the trailing parts
+    const fl = inp.flash || 0;
+    if (fl > st.lastFlash + 0.2) {
+      st.flinch = 1;
+      const kx = (inp.kx || 0) * face, ky = inp.ky == null ? -4 : inp.ky, kl = Math.hypot(kx, ky) || 1;
+      st.dvx += kx / kl * (grand ? 3 : 9); st.dvy += ky / kl * (grand ? 3 : 9);
+    }
+    st.lastFlash = fl;
+    st.flinch *= Math.exp(-dt * 7);
+    // release: the shot kicks the body back (appendages whip up and settle)
+    if (r > st.lastRecoil + 0.3) st.dvy -= grand ? 4 : 8;
+    st.lastRecoil = r;
+    // the drag spring: target = behind the motion (velocity) + against the
+    // push (acceleration); underdamped, so tails overshoot and settle
+    const kv = grand ? 0.07 : 0.11, kacc = grand ? 0.02 : 0.034;
+    let tx = -(st.vx * kv + st.ax * kacc), ty = -(st.vy * kv + st.ay * kacc);
+    const tl = Math.hypot(tx, ty);
+    if (tl > 1) { tx /= tl; ty /= tl; }
+    const W0 = grand ? 8 : 12, Z = 0.4;
+    for (let left = dt; left > 1e-5;) {
+      const h = Math.min(left, 1 / 90); left -= h;
+      st.dvx += (W0 * W0 * (tx - st.dx) - 2 * Z * W0 * st.dvx) * h;
+      st.dvy += (W0 * W0 * (ty - st.dy) - 2 * Z * W0 * st.dvy) * h;
+      st.dx += st.dvx * h; st.dy += st.dvy * h;
+    }
+    const dl = Math.hypot(st.dx, st.dy);
+    if (dl > 1.3) { st.dx *= 1.3 / dl; st.dy *= 1.3 / dl; }
+    // loop rate: effort beats harder, a stoop nearly stops beating
+    const rate = grand ? 1 + 0.25 * e2
+      : (1 + 0.3 * hurry + 0.35 * climb + 0.45 * push) * (1 - 0.55 * dive) * (1 - 0.35 * e2) + 0.9 * r;
+    // A rider holding formation beats on its SQUAD's clock (inp.sync = the
+    // loop position it should be at — a wave travelling down the rank), so a
+    // rank reads as one living formation, not a stagger. The phase is slewed
+    // toward it (never snapped), and a committed mover runs on its own effort.
+    if (inp.sync != null && !grand) {
+      if (fresh) st.ph = inp.sync;
+      let err = (inp.sync - st.ph) % 1; if (err > 0.5) err -= 1; else if (err < -0.5) err += 1;
+      st.ph += dt / meta.period + Math.max(-0.5, Math.min(0.5, err * 3)) * dt;
+    } else st.ph += dt * rate / meta.period;
+    if (st.ph > 4096) st.ph -= 4096; // integer cycles: every part stays seamless
+    // per-class gain and bias
+    const g = st.g, b = st.b;
+    g.fill(1); b.fill(0);
+    const calm = grand ? 0.5 : 1;
+    g[C_WING] = (1 + 0.22 * climb + 0.25 * push) * (1 - 0.7 * dive) * (1 - 0.65 * e2) + 0.35 * r;
+    b[C_WING] = 0.5 * dive + 0.62 * e2 - 0.7 * r + 0.45 * st.flinch * calm;
+    g[C_LEG] = (0.7 + 0.45 * hurry + 0.25 * push) * (1 - 0.5 * dive) * (1 - 0.5 * e2);
+    g[C_ARM] = 0.85 + 0.3 * hurry + 0.5 * e2;
+    g[C_TAIL] = 0.9 + 0.3 * hurry + 0.6 * r;
+    g[C_APP] = 0.9 + 0.3 * push + 0.4 * st.flinch;
+    g[C_FIN] = 0.85 + 0.4 * hurry;
+    g[C_GLOW] = 1 + 1.4 * e2 + 0.8 * r;
+    b[C_GLOW] = 0.1 * e2;
+    b[C_EAR] = -0.3 * st.flinch * calm - 0.22 * e2; // ears pin back
+    // the head: it WATCHES its target. A front-facing body tilts toward it;
+    // a side-facing one dips its nose when the target is ahead and below.
+    let want = 0;
+    if (inp.tx != null) {
+      const ddx = (inp.tx - inp.x) * face, ddy = inp.ty - inp.y, dd = Math.hypot(ddx, ddy) || 1;
+      want = meta.front ? 0.15 * (ddx / dd) : -0.13 * sat(0.35 - ddx / dd) * sat(ddy / dd + 0.4);
+    }
+    st.look += (want - st.look) * Math.min(1, dt * 3.5);
+    const fwd = meta.front ? 0 : 1; // a side-facing head rears back / thrusts; a front one ducks via the body
+    b[C_HEAD] = st.look + fwd * (0.16 * e2 - 0.2 * r) + 0.12 * st.flinch * calm * (meta.front ? Math.sign(st.dvx || 1) : 1);
+    // fidgets: only when nothing else is going on
+    if (!fresh && e < 0.05 && dive < 0.1 && st.flinch < 0.1) {
+      if (!st.fid && inp.now >= st.nextFid) {
+        const opts = [];
+        if (meta.has[C_EAR]) opts.push(C_EAR, C_EAR);
+        if (meta.has[C_HEAD]) opts.push(C_HEAD, C_HEAD);
+        if (meta.has[C_TAIL]) opts.push(C_TAIL);
+        if (meta.has[C_APP]) opts.push(C_APP);
+        if (meta.has[C_WING]) opts.push(C_WING);
+        if (opts.length) {
+          const cls = opts[(Math.random() * opts.length) | 0];
+          st.fid = { cls, t0: inp.now, dur: cls === C_HEAD ? 0.9 + Math.random() * 0.7 : 0.45 + Math.random() * 0.3, sign: Math.random() < 0.5 ? -1 : 1 };
+        }
+        st.nextFid = inp.now + (grand ? 3 : 1.6) + Math.random() * (grand ? 5 : 4.2);
+      }
+    } else if (st.fid && (e > 0.3 || dive > 0.3)) st.fid = null;
+    if (st.fid) {
+      const u = (inp.now - st.fid.t0) / st.fid.dur;
+      if (u >= 1 || u < 0) st.fid = null;
+      else {
+        const env = Math.sin(Math.PI * u);
+        switch (st.fid.cls) {
+          case C_EAR: b[C_EAR] += 0.34 * env * Math.sin(u * Math.PI * 6); break;       // a quick double flick
+          case C_HEAD: b[C_HEAD] += st.fid.sign * 0.12 * smooth(sat(env * 1.6)); break; // a glance, held, and back
+          case C_TAIL: g[C_TAIL] += 0.9 * env; b[C_TAIL] += st.fid.sign * 0.2 * env * Math.sin(u * Math.PI * 4); break;
+          case C_APP: b[C_APP] += 0.22 * env * Math.sin(u * Math.PI * 8); break;        // a quiver
+          case C_WING: b[C_WING] += 0.16 * env * Math.sin(u * Math.PI * 10) - 0.1 * env; break; // a ruffle
+        }
+      }
+    }
+    // body: a flinch shudders it very slightly; no extra whole-body sway (crisp rule)
+    st.rot = 0; st.sx = 1; st.sy = 1;
+    st.bobG = (1 - 0.7 * dive) * (1 - 0.6 * e2);
+    return st;
+  }
+
+  // `fine`: true / false pick the two cached-loop lattices; a number is an
+  // explicit grid (the CPU-posed actors use a middle one)
   function meshFor(id, img, fine = true) {
     const rig = rigFor(id);
     if (!rig) return null;
-    const key = id + (fine ? 'f' : 'c');
+    const grid = typeof fine === 'number' ? fine : fine ? GRID : GRID_LO;
+    const key = id + ':' + grid;
     let m = meshCache.get(key);
     if (!m || (img._artVer || 0) > m.ver) { // monotonic: variants without a version never thrash it
       if (m) dropMesh(m);
-      m = buildMesh(id, rig, img, fine ? GRID : GRID_LO);
+      m = buildMesh(id, rig, img, grid);
       meshCache.set(key, m);
     }
     return m;
@@ -368,7 +664,7 @@ const AetherLife = (() => {
   }
   // the posed vertex buffer for one of the loop's STEPS (built once, then reused
   // by every actor of that species — a wall of 50 framed bricks costs 50 draws)
-  function poseVbo(m, step) {
+  function meshGL(m) {
     if (!m.gl) {
       const uv = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, uv); gl.bufferData(gl.ARRAY_BUFFER, m.rest, gl.STATIC_DRAW);
@@ -377,6 +673,26 @@ const AetherLife = (() => {
       m.gl = { uv, idx, vbo: new Array(STEPS).fill(null), used: 0 };
     }
     m.gl.used = stats.frames;
+    return m.gl;
+  }
+  // CPU-posed actors: one small dynamic buffer each per frame, from a pool.
+  // An actor drawn several times in a frame (a Sovereign's shadow, rim and
+  // body) is posed ONCE and reuses its buffer.
+  const dynPool = [];
+  let dynUsed = 0;
+  function dynVbo(m, d) {
+    meshGL(m);
+    if (d._frame === frameNo && d._mesh === m && d._buf) return d._buf;
+    let b = dynPool[dynUsed];
+    if (!b) b = dynPool[dynUsed] = gl.createBuffer();
+    dynUsed++;
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, pose(m, d.ph, d), gl.DYNAMIC_DRAW);
+    d._frame = frameNo; d._mesh = m; d._buf = b; stats.dynPoses++;
+    return b;
+  }
+  function poseVbo(m, step) {
+    meshGL(m);
     let b = m.gl.vbo[step];
     if (!b) {
       if (vboCount >= VBO_MAX) evictVbos();
@@ -396,7 +712,29 @@ const AetherLife = (() => {
   // ---------- frame / atlas ----------
   function begin() {
     frameNo++; stats.frames++;
-    cx = 0; cy = 0; rowH = 0; needClear = true;
+    cx = 0; cy = 0; rowH = 0; needClear = true; dynUsed = 0; frameScale = 1;
+  }
+  const tileOf = R => { R = Math.max(24, Math.min(320, Math.round(R))); return R + Math.ceil(R * PAD) * 2; };
+  // BUDGET: given the art sizes (device px) this frame will ask for, in draw
+  // order, find the largest scale at which every tile fits the atlas, and
+  // apply it to the frame. Nothing is ever dropped to a still picture just
+  // because the flock is large or the screen is dense.
+  let frameScale = 1;
+  function fit(sizes) {
+    frameScale = 1;
+    if (!sizes || !sizes.length) return 1;
+    for (let k = 1; k > 0.3; k *= 0.93) {
+      let x = 0, y = 0, row = 0, ok = true;
+      for (let i = 0; i < sizes.length; i++) {
+        const T = tileOf(sizes[i] * k);
+        if (x + T > AW) { x = 0; y += row; row = 0; }
+        if (y + T > AH) { ok = false; break; }
+        x += T; if (T > row) row = T;
+      }
+      if (ok) { frameScale = k; return k; }
+    }
+    frameScale = 0.3;
+    return frameScale;
   }
 
   function alloc(T) {
@@ -421,8 +759,12 @@ const AetherLife = (() => {
   // `R` is the art square's device-pixel size. Returns a slot or null.
   function render(img, id, R, t, opts = {}) {
     if (!ready(img, id, opts.trusted) || !initGL()) return null;
-    R = Math.max(24, Math.min(320, Math.round(R)));
-    const mesh = meshFor(id, img, R >= LO_R);
+    const dyn = opts.dyn || null;
+    // the lattice follows the size the actor is SHOWN at, not this pass's
+    // tile (a half-resolution shadow pass must reuse the body's pose)
+    const showR = Math.max(24, Math.min(320, Math.round(opts.meshR || R)));
+    R = Math.max(24, Math.min(320, Math.round(R * frameScale)));
+    const mesh = dyn ? meshFor(id, img, showR < LO_R ? GRID_LO : showR < HI_R ? GRID_MID : GRID) : meshFor(id, img, showR >= LO_R);
     if (!mesh || !mesh.idx.length) return null;
     const pad = Math.ceil(R * PAD), T = R + pad * 2;
     const slot = alloc(T);
@@ -432,10 +774,12 @@ const AetherLife = (() => {
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       needClear = false;
     }
-    const tl = ((t / mesh.period) % 1 + 1) % 1;
-    const step = Math.floor(tl * STEPS) % STEPS;
     gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, poseVbo(mesh, step));
+    if (dyn) gl.bindBuffer(gl.ARRAY_BUFFER, dynVbo(mesh, dyn));
+    else {
+      const tl = ((t / mesh.period) % 1 + 1) % 1;
+      gl.bindBuffer(gl.ARRAY_BUFFER, poseVbo(mesh, Math.floor(tl * STEPS) % STEPS));
+    }
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.gl.uv);
@@ -493,7 +837,8 @@ const AetherLife = (() => {
 
   return {
     begin, ready, render, blit, drawCentered, deviceScale, rigFor, enabled,
-    pose, meshFor, stats,
+    pose, probe, meshFor, stats, fit, actor, drive, rigMeta, classify, LIMIT, DEG,
+    get scale() { return frameScale; },
     setEnabled(v) { enabledOverride = v; },
     reset() { for (const m of meshCache.values()) dropMesh(m); meshCache.clear(); },
     tint(hex) { const n = parseInt(String(hex).slice(1, 7), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; },
