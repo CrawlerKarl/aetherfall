@@ -255,7 +255,7 @@ function menuLayout() {
   const botInset = (typeof SAFE_B !== 'undefined' ? SAFE_B : 0) + (stacked ? (tight ? 10 : 14) : short ? 6 : 16);
   const hasSkin = typeof skinToggleAvailable === 'function' && skinToggleAvailable();
   const brand = (typeof SKIN !== 'undefined' && SKIN.brand) || GAME_TITLE;
-  let titleSize, titleY, skin = null, headerY, headerH, dex, adv, zoneTop;
+  let titleSize, titleY, skin = null, headerY, headerH, dex, adv, vault, zoneTop;
   const footerH = tapH;
   let footerY = H - botInset - footerH;
   if (stacked) {
@@ -269,77 +269,100 @@ function menuLayout() {
       hb = skin.y + skin.h;
     }
     zoneTop = hb + (tight ? 8 : 14);
-    // phones keep the two utilities as one row at the bottom
-    const uw = (W - pad * 2 - gap) / 2;
+    // phones keep the utilities as one row at the bottom; the quiet square at
+    // its end is the door to the other two games (the vault)
+    const uw = (W - pad * 2 - gap * 2 - tapH) / 2;
     dex = { x: pad, y: footerY, w: uw, h: footerH };
     adv = { x: pad + uw + gap, y: footerY, w: uw, h: footerH };
+    vault = { x: W - pad - tapH, y: footerY, w: tapH, h: footerH };
   } else {
     // one header row: wordmark (+ pill) left, the two utilities right
     headerY = top; headerH = tapH;
     titleSize = short ? Math.min(24, W / 22) : Math.min(36, W / 26);
     titleY = headerY + headerH / 2;
-    const utilityW = short ? 128 : 140;
-    dex = { x: W - pad - utilityW * 2 - gap * 0.75, y: headerY, w: utilityW, h: tapH };
-    adv = { x: W - pad - utilityW, y: headerY, w: utilityW, h: tapH };
+    const utilityW = short ? 112 : 140;
+    vault = { x: W - pad - tapH, y: headerY, w: tapH, h: tapH };
+    adv = { x: vault.x - gap * 0.75 - utilityW, y: headerY, w: utilityW, h: tapH };
+    dex = { x: adv.x - gap * 0.75 - utilityW, y: headerY, w: utilityW, h: tapH };
     if (hasSkin) {
       let bw = brand.length * titleSize * 0.82;
       if (typeof ctx !== 'undefined' && ctx && ctx.measureText) {
         const f0 = ctx.font; ctx.font = `900 ${titleSize}px Orbitron, sans-serif`;
         bw = ctx.measureText(brand).width; ctx.font = f0;
       }
-      const sw = Math.max(120, Math.min(196, dex.x - (pad + bw + 18) - 12));
+      const sw = Math.max(96, Math.min(196, dex.x - (pad + bw + 18) - 12));
       skin = { x: pad + bw + 18, y: headerY + (headerH - (touch ? tapH : 32)) / 2, w: sw, h: touch ? tapH : 32 };
     }
     zoneTop = headerY + headerH + gap;
   }
-  // the CONTINUE band: the screen's primary action whenever a checkpoint exists
-  const resumeH = hasCkpt ? (tight || short ? tapH : 52) : 0;
-  const resume = hasCkpt ? { x: pad, y: zoneTop, w: W - pad * 2, h: resumeH } : null;
-  if (hasCkpt) zoneTop += resumeH + gap;
-  // desktop keeps one calm journey line under the cards
-  const progress = (!narrow && !short) ? { x: pad, y: footerY, w: Math.max(280, W - pad * 2), h: footerH } : null;
-  const zoneBot = stacked || progress ? footerY - gap : H - botInset;
-  const zone = { x: pad, y: zoneTop, w: W - pad * 2, h: Math.max(60, zoneBot - zoneTop) };
-  const cardW = stacked ? zone.w : (zone.w - gap * 2) / 3;
-  const cardH = stacked ? (zone.h - gap * 2) / 3 : zone.h;
-  const card = i => stacked
-    ? { x: zone.x, y: zone.y + i * (cardH + gap), w: cardW, h: cardH }
-    : { x: zone.x + i * (cardW + gap), y: zone.y, w: cardW, h: cardH };
-  const ins = stacked ? 6 : 8;
-  const parts = i => {
-    const c = card(i);
-    let dio, text;
-    if (stacked) {
-      const dw = Math.min(c.w * 0.5, (c.h - ins * 2) * 1.2);
-      dio = { x: c.x + ins, y: c.y + ins, w: dw, h: c.h - ins * 2 };
-      text = { x: dio.x + dio.w + 14, y: c.y + 12, w: c.x + c.w - (dio.x + dio.w + 14) - 12, h: c.h - 24 };
-    } else {
-      // the copy needs ~170px; the diorama takes everything else (no dead band)
-      const dh = Math.max(60, short ? (c.h - ins * 2) * 0.52 : Math.max((c.h - ins * 2) * 0.6, c.h - ins - 160));
-      dio = { x: c.x + ins, y: c.y + ins, w: c.w - ins * 2, h: dh };
-      text = { x: c.x + 16, y: dio.y + dio.h + 10, w: c.w - 32, h: c.y + c.h - (dio.y + dio.h + 10) - 12 };
-    }
-    const ph = Math.min(tight || short ? 34 : 40, Math.max(28, text.h * 0.32));
-    const pw = stacked ? Math.min(text.w, 150) : Math.min(text.w, 220);
-    const play = stacked ? { x: text.x, y: text.y + text.h - ph, w: pw, h: ph }
-      : { x: c.x + c.w / 2 - pw / 2, y: text.y + text.h - ph, w: pw, h: ph };
-    return { card: c, dio, text, play };
-  };
-  const selIdx = Math.max(0, MODES.findIndex(m => m.key === SETTINGS.mode));
-  // the daily chip rides the Breaker card's diorama corner (it IS a Breaker
-  // run); its rect is a full touch target, the pill draws inside it
-  const bp = parts(Math.max(0, MODES.findIndex(m => m.key === 'classic')));
-  const dailyH = touch ? tapH : 34;
-  const dailyW = Math.min(bp.dio.w - 8, 156);
-  const daily = { x: bp.dio.x + 4, y: bp.dio.y + 2, w: dailyW, h: Math.min(dailyH, bp.dio.h * 0.5) };
+  // ONE GAME (owner, 2026-12-11): the home screen is the flight game alone.
+  // The whole content zone is its HERO card — a large live diorama, one
+  // recipe line, the journey strip, and the action row (CONTINUE + NEW when
+  // a journey is saved, else one PLAY). BREAKER, BLASTER and the daily run
+  // live behind the vault door (vaultLayout).
+  const zoneBot = stacked ? footerY - gap : H - botInset;
+  const hero = { x: pad, y: zoneTop, w: W - pad * 2, h: Math.max(120, zoneBot - zoneTop) };
+  const ins = stacked ? 8 : 10;
+  let dio, text;
+  if (stacked) {
+    const textH = tight ? 138 : Math.min(214, Math.max(180, hero.h * 0.33));
+    dio = { x: hero.x + ins, y: hero.y + ins, w: hero.w - ins * 2, h: Math.max(60, hero.h - ins * 2 - textH) };
+    text = { x: hero.x + 16, y: dio.y + dio.h + 12, w: hero.w - 32, h: hero.y + hero.h - (dio.y + dio.h + 12) - 14 };
+  } else {
+    const tw = Math.max(230, Math.min(430, hero.w * 0.36));
+    dio = { x: hero.x + ins, y: hero.y + ins, w: hero.w - ins * 2 - tw - 6, h: hero.h - ins * 2 };
+    text = { x: dio.x + dio.w + 22, y: hero.y + (short ? 12 : 22), w: hero.x + hero.w - (dio.x + dio.w + 22) - 20,
+      h: hero.h - (short ? 24 : 44) };
+  }
+  const bh = tight || short ? tapH : 54;
+  const by = text.y + text.h - bh;
+  let play, resume = null;
+  if (hasCkpt) {
+    const nw = Math.max(92, Math.min(150, text.w * 0.34));
+    resume = { x: text.x, y: by, w: text.w - nw - gap, h: bh };
+    play = { x: text.x + text.w - nw, y: by, w: nw, h: bh };
+  } else play = { x: text.x, y: by, w: text.w, h: bh };
   return {
     s: Math.max(0.72, Math.min(1, H / 760)), short, narrow, stacked, tight,
     pad, gap, headerY, headerH, titleY, titleSize, brand,
-    hero: zone, preview: zone, copy: zone, modeY: zone.y,
-    card, parts,
-    quick: card(selIdx),
-    daily, skin, resume, progress, dex, adv,
+    hero, dio, text, play, resume, vault, skin, dex, adv,
+    preview: dio, quick: play,
   };
+}
+// THE VAULT: the two games retired from the home screen (owner, 2026-12-11)
+// and the daily run (it IS a Breaker run). One sheet: a card per game with
+// its own diorama and PLAY, the daily button under them. Render and input
+// share this geometry.
+let vaultOpen = false;
+const VAULT_MODES = ['classic', 'blaster'];
+function vaultLayout() {
+  const st = typeof SAFE_T !== 'undefined' ? SAFE_T : 0, sb = typeof SAFE_B !== 'undefined' ? SAFE_B : 0;
+  const pad = W < 360 ? 10 : 16, gap = W < 360 ? 8 : 12;
+  const wide = W >= 640 && W > H * 1.15;
+  const availH = H - st - sb - pad * 2;
+  const headH = availH < 420 ? 46 : 62, dailyH = 44, inset = availH < 420 ? 10 : 16;
+  const pw = Math.min(W - pad * 2, wide ? 820 : 560);
+  const room = availH - headH - dailyH - gap - inset;
+  const cardH = Math.max(84, Math.min(wide ? 250 : 196, wide ? room : (room - gap) / 2));
+  const ph = headH + (wide ? cardH : cardH * 2 + gap) + gap + dailyH + inset;
+  const px = (W - pw) / 2, py = Math.max(st + pad, st + pad + (availH - ph) / 2);
+  const cw = wide ? (pw - inset * 2 - gap) / 2 : pw - inset * 2;
+  const card = i => wide
+    ? { x: px + inset + i * (cw + gap), y: py + headH, w: cw, h: cardH }
+    : { x: px + inset, y: py + headH + i * (cardH + gap), w: cw, h: cardH };
+  const parts = i => {
+    const c = card(i), k = 6;
+    const dw = Math.min(c.w * 0.48, (c.h - k * 2) * 1.25);
+    const dio = { x: c.x + k, y: c.y + k, w: dw, h: c.h - k * 2 };
+    const text = { x: dio.x + dio.w + 12, y: c.y + 10, w: c.x + c.w - (dio.x + dio.w + 12) - 10, h: c.h - 20 };
+    const bh = Math.min(40, Math.max(30, text.h * 0.32));
+    const play = { x: text.x, y: text.y + text.h - bh, w: Math.min(text.w, 160), h: bh };
+    return { card: c, dio, text, play };
+  };
+  return { panel: { x: px, y: py, w: pw, h: ph }, headH, wide, inset,
+    close: { x: px + pw - 50, y: py + Math.max(2, (headH - 44) / 2), w: 44, h: 44 },
+    card, parts, modes: VAULT_MODES,
+    daily: { x: px + inset, y: py + ph - inset - dailyH, w: pw - inset * 2, h: dailyH } };
 }
 // PAGE 2 — a two-step setup wizard (vessel → challenge), rebuilt on the
 // deep-stage UI kit (AFT-029, 2026-11-13). One frame for both steps:

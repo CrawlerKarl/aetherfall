@@ -485,6 +485,7 @@ window.addEventListener('keydown', e => {
     }
     else if (trialOpen) trialOpen = false;
     else if (advOpen) { advOpen = false; saveSettings(); }
+    else if (vaultOpen) vaultOpen = false;
     else if (cheatOpen) cheatOpen = false;
     else if (G.state === 'menu' && menuPage === 'setup') {
       if (setupStep === 'difficulty') setupStep = 'pilot';
@@ -1404,6 +1405,21 @@ async function shareDailyResult() {
     G.shareToast = 2.2;
   } catch (e) { /* cancelled share sheet: keep the summary open */ }
 }
+// Choose a game and walk straight into its vessel selection (the home hero
+// for the flight game, a vault card for the other two).
+function openSetupFor(modeKey) {
+  vaultOpen = false;
+  SETTINGS.mode = modeKey; saveSettings();
+  setupStep = 'pilot'; menuPage = 'setup'; SFX.power();
+  // AFT-023: a brand-new player lands on the guided archetype view with the
+  // recommended vessel pre-selected — CONTINUE works immediately; every
+  // choice stays one tap away
+  pilotBrowseAll = false;
+  if (pilotFreshSession() && (!SETTINGS.starter || SETTINGS.starter === 'none')) {
+    SETTINGS.starter = (PILOT_ARCHETYPES.find(a => a.recommended) || PILOT_ARCHETYPES[0]).key;
+    saveSettings();
+  }
+}
 function onPress(x, y) {
   audio();
   uiPressAt(x, y); // UI motion: records which control went down (presentation only)
@@ -1728,35 +1744,29 @@ function onPress(x, y) {
       }
       return;
     }
-    // PAGE 1 — select a game in the compact rail, then use the single hero
-    // action to enter setup. Keeping selection and launch separate prevents a
-    // stray tap from dropping players into a setup flow they did not expect.
+    // PAGE 1 — THE HOME SCREEN IS ONE GAME (2026-12-11). The hero card (and
+    // its PLAY) opens the flight game's setup; CONTINUE resumes a saved
+    // journey; the quiet square opens THE VAULT, where BREAKER, BLASTER and
+    // the daily run live.
     const L = menuLayout();
+    if (vaultOpen) { // the vault sheet is modal
+      const V = vaultLayout();
+      if (inRect(x, y, V.close) || !inRect(x, y, V.panel)) { vaultOpen = false; SFX.wall(); return; }
+      if (inRect(x, y, V.daily)) { vaultOpen = false; startDailyRun(); return; }
+      for (let i = 0; i < V.modes.length; i++) {
+        if (inRect(x, y, V.card(i))) { openSetupFor(V.modes[i]); return; }
+      }
+      return;
+    }
     // CONTINUE outranks the skin pill: a return-player tap in any overlap
     // zone must resume the journey, never silently flip skins + reload
     if (L.resume && inRect(x, y, L.resume)) { resumeRun(); return; }
     if (skinPillRect && inRect(x, y, skinPillRect)) { SFX.power(); toggleSkin(); return; }
-    // the daily badge overlaps the Breaker card — test it first
-    if (inRect(x, y, L.daily)) { startDailyRun(); return; }
-    // THE THREE DOORS: tapping a game card selects it AND walks straight
-    // into partner selection — one tap, one decision, Back to change it
-    for (let i = 0; i < MODES.length; i++) {
-      if (inRect(x, y, L.card(i))) {
-        SETTINGS.mode = MODES[i].key; saveSettings();
-        setupStep = 'pilot'; menuPage = 'setup'; SFX.power();
-        // AFT-023: a brand-new player lands on the guided archetype view
-        // with the recommended vessel pre-selected — CONTINUE works
-        // immediately; every choice stays one tap away
-        pilotBrowseAll = false;
-        if (pilotFreshSession() && (!SETTINGS.starter || SETTINGS.starter === 'none')) {
-          SETTINGS.starter = (PILOT_ARCHETYPES.find(a => a.recommended) || PILOT_ARCHETYPES[0]).key;
-          saveSettings();
-        }
-        return;
-      }
-    }
+    if (inRect(x, y, L.vault)) { vaultOpen = true; SFX.wall(); return; }
     if (inRect(x, y, dexBtnGeom())) { G.state = 'dex'; dexScroll = 0; dexTab = 'grid'; dossierDetail = null; return; }
     if (inRect(x, y, L.adv)) { advOpen = true; return; }
+    // the whole hero card is one door: one tap, one decision, Back to change it
+    if (inRect(x, y, L.hero)) { openSetupFor('junkie'); return; }
     return;
   }
   if (paused) { // pause screen is modal: cheats, quit, else click resumes
@@ -2080,7 +2090,7 @@ function primaryAction() {
   audio();
   // keyboard walks the two menu pages: mode select → setup → start
   if (G.state === 'menu') {
-    if (!advOpen && !trialOpen) {
+    if (!advOpen && !trialOpen && !vaultOpen) {
       if (menuPage === 'setup') {
         if (setupStep === 'pilot') setupStep = 'difficulty';
         else resetRun();

@@ -7808,8 +7808,28 @@ function homeSprite(id, x, y, s, alpha) {
 }
 // STARFIGHTER: the flown deep sky — stars streaming past, one formation
 // gliding as a unit, the vessel weaving low, typed bolts up, pellets down
-function drawDioStarfighter(mode, r, t) {
+// the creatures a home scene flies against: the first realm's own roster in
+// the active skin (the small cards' fixed ids predate skins)
+function homeFoeIds() {
+  const k = 'homefoes_' + SKIN.id;
+  if (fxCache[k]) return fxCache[k];
+  let ids = [];
+  try { ids = regionRoster(SKIN.gens[0]).slice(0, 9); } catch (e) { ids = []; }
+  if (ids.length < 5) ids = HOME_ENEMY_IDS.slice();
+  return (fxCache[k] = ids);
+}
+function drawDioStarfighter(mode, r, t, hero) {
   const cx = r.x + r.w / 2;
+  if (hero) {
+    // THE HERO SCENE: the realm's Sovereign looms far behind the formation —
+    // a presence, not an actor (low alpha, slow breath, under everything)
+    const boss = SKIN.gens[0] && SKIN.gens[0].boss, bs = Math.min(r.w * 0.86, r.h * 0.74);
+    const br = SETTINGS.reduceFlash ? 1 : 1 + 0.018 * Math.sin(t * 0.7);
+    if (boss) homeSprite(boss.id, cx, r.y + r.h * 0.3, bs * br, 0.17);
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(uiGlowDisc(mode.accent), cx - r.w * 0.6, r.y + r.h * 0.62, r.w * 1.2, r.h * 0.7);
+    ctx.globalAlpha = 1;
+  }
   ctx.fillStyle = '#dfe6ff';
   for (let i = 0; i < 30; i++) {
     const z = 0.25 + ((i * 37) % 75) / 100;
@@ -7820,13 +7840,14 @@ function drawDioStarfighter(mode, r, t) {
     ctx.fillRect(sx, sy, z > 0.7 ? 1.5 : 1, 1.5 + z * z * 8);
   }
   ctx.globalAlpha = 1;
-  const es = Math.max(14, Math.min(34, r.w * 0.12, r.h * 0.13));
-  const fy = r.y + r.h * 0.2;
+  const es = hero ? Math.max(26, Math.min(50, r.w * 0.125, r.h * 0.13)) : Math.max(14, Math.min(34, r.w * 0.12, r.h * 0.13));
+  const fy = r.y + r.h * (hero ? 0.27 : 0.2);
+  const foes = hero ? homeFoeIds() : HOME_ENEMY_IDS;
   const ePos = (i, tt) => ({
     x: cx + Math.sin(tt * 0.55) * r.w * 0.12 + (i - 2) * es * 1.32,
     y: fy + Math.abs(i - 2) * es * 0.34,
   });
-  const ps = Math.max(34, Math.min(112, r.w * 0.3, r.h * 0.3));
+  const ps = hero ? Math.max(56, Math.min(184, r.w * 0.44, r.h * 0.34)) : Math.max(34, Math.min(112, r.w * 0.3, r.h * 0.3));
   const sy0 = r.y + r.h * 0.8;
   const shipX = tt => cx + Math.sin(tt * 0.9) * r.w * 0.24 + Math.sin(tt * 2.1) * r.w * 0.03;
   const starter = SKIN.starterMon[SETTINGS.starter] ? SETTINGS.starter : null;
@@ -7851,8 +7872,14 @@ function drawDioStarfighter(mode, r, t) {
     }
   }
   // the formation — ONE rigid glide, riders upright (the owner's crisp motion)
+  if (hero) { // a second rank holds station behind the first, on the same glide
+    for (let i = 0; i < 4; i++) {
+      const a = ePos(i, t), b = ePos(i + 1, t);
+      homeSprite(foes[5 + (i % Math.max(1, foes.length - 5))] || foes[i], (a.x + b.x) / 2, fy - es * 1.02, es * 0.86, 0.82);
+    }
+  }
   for (let i = 0; i < 5; i++) {
-    const p = ePos(i, t), id = HOME_ENEMY_IDS[i];
+    const p = ePos(i, t), id = foes[i];
     if (!homeSprite(id, p.x, p.y, es)) {
       ctx.fillStyle = '#ff8a80'; ctx.beginPath(); ctx.arc(p.x, p.y, es * 0.25, 0, Math.PI * 2); ctx.fill();
     } else if (flash[i] > 0.05) {
@@ -8030,58 +8057,154 @@ function drawDioBlaster(mode, r, t) {
   }
   drawHomePaddle(px, padY, padW, mode.accent);
 }
-function drawHomePreview(mode, r) {
+function drawHomePreview(mode, r, hero) {
   const t = SETTINGS.reduceFlash ? (mode.key === 'junkie' ? 2.2 : 1.9) : G.time;
   const rad = Math.min(12, r.h * 0.08);
   ctx.save();
   roundRect(r.x, r.y, r.w, r.h, rad); ctx.clip();
   ctx.drawImage(homeDioBg(mode, r.w, r.h), r.x, r.y, r.w, r.h);
-  if (mode.key === 'junkie') drawDioStarfighter(mode, r, t);
+  if (mode.key === 'junkie') drawDioStarfighter(mode, r, t, hero);
   else if (mode.key === 'classic') drawDioBreaker(mode, r, t);
   else drawDioBlaster(mode, r, t);
   ctx.restore();
   roundRect(r.x, r.y, r.w, r.h, rad);
   ctx.lineWidth = 1; ctx.strokeStyle = UI.lineSoft; ctx.stroke();
 }
-// One game, one door: the live diorama, the mode name, ONE recipe line, a
-// sentence, and the play affordance. The card the player last chose wears
-// the screen's single PRIMARY slab (unless CONTINUE owns it).
-function drawHomeGameCard(mode, i, L, primary, enter) {
-  const P = L.parts(i), r = P.card, T = P.text;
+// A game card inside the vault sheet: its live diorama, ONE recipe line, the
+// name, a sentence, and the play affordance. P = vaultLayout().parts(i).
+function drawVaultCard(mode, P) {
+  const r = P.card, T = P.text;
   const hov = !IS_TOUCH && inRect(mouseX, lastMouseY, r);
-  const sel = mode.key === SETTINGS.mode;
-  const a0 = ctx.globalAlpha;
-  ctx.globalAlpha = a0 * enter.a;
-  ctx.save(); ctx.translate(0, enter.dy);
-  const cr = L.stacked ? 16 : 18, cp = uiHit(r, cr);
-  uiPanel(r.x, r.y, r.w, r.h, { accent: mode.accent, sel: sel || hov, lift: hov, r: cr });
+  const cp = uiHit(r, 16);
+  uiPanel(r.x, r.y, r.w, r.h, { accent: mode.accent, sel: hov, lift: hov, r: 16 });
   drawHomePreview(mode, P.dio);
   uiInset(P.dio, 12);
+  uiSheen(r, 16);
+  uiPressGlow(r, 16, cp);
+  const copy = HOME_COPY[mode.key] || { recipe: mode.mechanic, line: '' };
+  ctx.textBaseline = 'middle';
+  const small = T.h < 100;
+  let y = T.y + (small ? 6 : 8);
+  fitLabel(lex(copy.recipe), T.x, y, { size: small ? 9 : 10, min: 8, weight: 800, color: mode.accent, maxW: T.w, align: 'left' });
+  y += small ? 16 : 22;
+  fitLabel(mode.label, T.x, y, { size: Math.min(small ? 16 : 21, T.w / (mode.label.length * 0.78)), min: 12, weight: 900, color: UI.ink, maxW: T.w, align: 'left' });
+  y += small ? 16 : 24;
+  const lineRoom = P.play.y - 8 - (y - 6);
+  if (lineRoom >= 24) {
+    fitLabelWrap(lex(copy.line), T.x, y, { size: 11, min: 10, weight: 500, family: "Verdana, 'Segoe UI', system-ui, sans-serif",
+      color: UI.sub, maxW: T.w, align: 'left', maxLines: Math.max(1, Math.min(3, Math.floor(lineRoom / 15))) });
+  }
+  uiButton(P.play, 'PLAY  ▶', { accent: mode.accent, size: 12 });
+}
+// THE VAULT (owner, 2026-12-11): the two games retired from the home screen,
+// and the daily run. A sheet over the title; render and input share
+// vaultLayout().
+function drawVault() {
+  const V = vaultLayout(), P = V.panel;
+  dim(0.7);
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  uiPanel(P.x, P.y, P.w, P.h, { r: 18, fill: 'rgba(16,21,44,0.97)' });
+  const compact = V.headH < 56;
+  fitLabel('THE VAULT', P.x + P.w / 2, P.y + (compact ? V.headH / 2 : 24), { size: compact ? 15 : 18, min: 12, weight: 900, color: UI.ink, maxW: P.w - 120 });
+  if (!compact) fitLabel('TWO MORE WAYS TO PLAY THIS WORLD', P.x + P.w / 2, P.y + 45, { size: 9.5, min: 8, weight: 800, color: UI.mute, maxW: P.w - 110 });
+  uiClose(V.close);
+  for (let i = 0; i < V.modes.length; i++) {
+    const mode = MODES.find(m => m.key === V.modes[i]);
+    if (mode) drawVaultCard(mode, V.parts(i));
+  }
+  const best = dailyBest();
+  uiButton(V.daily, '★  DAILY CHALLENGE', { accent: UI.gold, size: 12,
+    sub: V.daily.h >= 44 ? (best ? 'BEST ' + best + '  ·  A BREAKER RUN' : 'A BREAKER RUN  ·  NEW EVERY DAY') : null });
+  ctx.restore();
+}
+// THE HOME SCREEN IS ONE GAME (owner, 2026-12-11: "do away with the other
+// two games for the moment — retire them to a hidden button and redesign
+// the home screen for just our main game"). The wordmark, then a single
+// HERO card: the flight game's live diorama as large as the screen allows,
+// its recipe line, the journey strip, and the action row. The utilities sit
+// in one quiet row; the unlabelled square at its end opens the vault.
+function drawHomeHero(L, mode, st) {
+  const r = L.hero, T = L.text, en = uiEnter(st - 0.06, 0.34);
+  const a0 = ctx.globalAlpha;
+  ctx.save();
+  ctx.globalAlpha = a0 * en.a; ctx.translate(0, en.dy);
+  const cr = L.stacked ? 18 : 20, cp = uiHit(r, cr);
+  uiPanel(r.x, r.y, r.w, r.h, { accent: mode.accent, sel: true, lift: true, r: cr });
+  drawHomePreview(mode, L.dio, true);
+  uiInset(L.dio, 12);
   uiSheen(r, cr);
   uiPressGlow(r, cr, cp);
   const copy = HOME_COPY[mode.key] || { recipe: mode.mechanic, line: '' };
-  const left = L.stacked, ax = left ? T.x : T.x + T.w / 2, al = left ? 'left' : 'center';
+  const left = L.stacked, ax = T.x, lvl = RUN_CKPT ? RUN_CKPT.lvl : 1, ri = regionIdx(lvl);
+  const rw = (SKIN.strings && SKIN.strings.regionWord) || 'REGION';
   ctx.textBaseline = 'middle';
-  const roomy = T.h >= (left ? 118 : 104);
-  let y = T.y + (left ? 8 : 6);
-  fitLabel(lex(copy.recipe), ax, y, { size: L.tight || L.short ? 9 : 10, min: 8, weight: 800, color: mode.accent, maxW: T.w, align: al });
-  y += L.tight || L.short ? 17 : 22;
-  fitLabel(mode.label, ax, y, { size: Math.min(L.short ? 18 : 22, T.w / (mode.label.length * 0.78)), min: 12, weight: 900, color: UI.ink, maxW: T.w, align: al });
-  y += L.tight || L.short ? 18 : 24;
-  const lineRoom = P.play.y - 8 - (y - 6);
-  if (roomy && lineRoom >= 24) {
-    const maxLines = Math.max(1, Math.min(3, Math.floor(lineRoom / 15)));
-    fitLabelWrap(lex(copy.line), ax, y, { size: 11, min: 10, weight: 500, family: "Verdana, 'Segoe UI', system-ui, sans-serif",
-      color: UI.sub, maxW: T.w, align: al, maxLines });
+  let y = T.y + 7;
+  const btnTop = (L.resume || L.play).y;
+  fitLabel(lex(copy.recipe), ax, y, { size: L.tight || L.short ? 10 : 11.5, min: 8.5, weight: 800, color: mode.accent, maxW: T.w, align: 'left' });
+  y += L.tight || L.short ? 16 : 22;
+  // the mode's own name only when it is not already the wordmark above
+  if (mode.label !== L.brand && btnTop - y > 96) {
+    fitLabel(mode.label, ax, y + 4, { size: Math.min(26, T.w / (mode.label.length * 0.78)), min: 13, weight: 900, color: UI.ink, maxW: T.w, align: 'left' });
+    y += 30;
   }
-  uiButton(P.play, 'PLAY  ▶', { primary, accent: mode.accent, size: 12 });
+  // the journey strip sits just above the action row; the sentence takes
+  // whatever room is left between the recipe and the strip
+  const stripH = 34, stripY = btnTop - 10 - stripH, hasStrip = stripY - y >= 4;
+  const lineRoom = (hasStrip ? stripY : btnTop - 8) - (y - 6);
+  if (lineRoom >= 22) {
+    fitLabelWrap(lex(copy.line), ax, y + 2, { size: left ? 12 : 14, min: 10.5, weight: 500, family: "Verdana, 'Segoe UI', system-ui, sans-serif",
+      color: UI.sub, maxW: T.w, align: 'left', maxLines: Math.max(1, Math.min(2, Math.floor(lineRoom / 16))) });
+  }
+  // a wide screen has a column to fill: three plain lines on how it plays
+  if (!left && hasStrip) {
+    const pw2 = (SKIN.strings && SKIN.strings.partnerWord) || 'PARTNER';
+    const rows = [
+      IS_TOUCH ? 'DRAG TO FLY  ·  TAP TO FIRE' : 'MOVE TO FLY  ·  CLICK TO FIRE',
+      'HOLD TO CHARGE A PIERCING SHOT',
+      lex('YOUR ' + String(pw2).toUpperCase() + ' IS THE SHIP'),
+      lex('NINE ' + rw + 'S  ·  A LEGENDARY GUARDS EACH'),
+    ];
+    const top = y + 52, rh = 30, n = Math.min(rows.length, Math.floor((stripY - 14 - top) / rh));
+    for (let i = 0; i < n; i++) {
+      const ry2 = top + i * rh + rh / 2;
+      ctx.save(); ctx.translate(ax + 6, ry2); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = mode.accent; ctx.fillRect(-3.2, -3.2, 6.4, 6.4); ctx.restore();
+      fitLabel(rows[i], ax + 22, ry2 + 1, { size: 11, min: 8.5, weight: 800, color: UI.ink, maxW: T.w - 24, align: 'left' });
+    }
+  }
+  if (hasStrip) {
+    fitLabel(RUN_CKPT ? genFor(lvl).name + '  ·  WAVE ' + lvl + ' OF 27' : 'NINE ' + rw + 'S  ·  27 STAGES', ax, stripY + 8,
+      { size: 9.5, min: 8, weight: 800, color: RUN_CKPT ? UI.ink : UI.mute, maxW: T.w, align: 'left' });
+    // the nine realms as one route: travelled, current (breathing), ahead
+    const ry = stripY + 26, step = Math.min(30, (T.w - 10) / 8);
+    ctx.strokeStyle = UI.line; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(ax + 5, ry); ctx.lineTo(ax + 5 + step * 8, ry); ctx.stroke();
+    if (RUN_CKPT && ri > 0) {
+      ctx.strokeStyle = mode.accent; ctx.beginPath(); ctx.moveTo(ax + 5, ry); ctx.lineTo(ax + 5 + step * ri, ry); ctx.stroke();
+    }
+    const breathe = SETTINGS.reduceFlash ? 0 : 1.2 * Math.sin(UIM.now * 2.6);
+    for (let i = 0; i < 9; i++) {
+      const here = i === ri, done = RUN_CKPT ? i < ri : false;
+      ctx.beginPath(); ctx.arc(ax + 5 + i * step, ry, here ? 5.5 + breathe : 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = here || done ? SKIN.gens[i].accent : '#2a3552'; ctx.fill();
+      if (here) { ctx.lineWidth = 1.5; ctx.strokeStyle = UI.ink; ctx.stroke(); }
+    }
+  }
+  if (L.resume && RUN_CKPT) {
+    const rmode = (MODES.find(m => m.key === RUN_CKPT.mode) || MODES[0]).label;
+    uiButton(L.resume, '▶  CONTINUE', { primary: true, accent: mode.accent, size: L.resume.h >= 50 ? 15 : 13,
+      sub: L.resume.h >= 50 ? genFor(lvl).name + '  ·  ' + rmode : null });
+    uiButton(L.play, 'NEW', { accent: mode.accent, size: 12, sub: L.play.h >= 50 ? 'JOURNEY' : null });
+  } else {
+    uiButton(L.play, 'PLAY  ▶', { primary: true, accent: mode.accent, size: L.play.h >= 50 ? 16 : 14 });
+  }
   ctx.restore();
   ctx.globalAlpha = a0;
 }
 function drawMenuRedesign() {
   const L = menuLayout();
-  const activeIndex = Math.max(0, MODES.findIndex(m => m.key === SETTINGS.mode));
-  const mode = MODES[activeIndex];
+  const mode = MODES.find(m => m.key === 'junkie') || MODES[0];
   const st = uiSurfaceT('title');
   uiStage(mode.accent);
   drawMenuStars(1);
@@ -8108,58 +8231,23 @@ function drawMenuRedesign() {
       color: hovSkin ? UI.ink : mode.accent, fill: hovSkin ? UI.panelLift : UI.panelSoft });
   } else skinPillRect = null;
   // utilities: two quiet secondary buttons (header row on wide screens,
-  // the bottom row on phones)
+  // the bottom row on phones) and the vault door — a small unlabelled key
   uiButton(L.dex, SKIN.strings.dexChar + ' ' + SKIN.strings.dexName + ' ' + DEX.size + '/' + dexTotal(), { accent: UI.sub, size: L.dex.w < 150 ? 10 : 11 });
   uiButton(L.adv, '⚙  SETTINGS', { accent: UI.sub, size: 11 });
-  ctx.globalAlpha = 1;
-  // ---- CONTINUE: the primary action whenever a journey is saved ----
-  if (L.resume && RUN_CKPT) {
-    const en = uiEnter(st - 0.05, 0.3);
-    ctx.globalAlpha = en.a;
-    const rmode = (MODES.find(m => m.key === RUN_CKPT.mode) || MODES[0]).label;
-    uiButton({ ...L.resume, y: L.resume.y + en.dy }, '▶  CONTINUE YOUR JOURNEY', { primary: true, accent: UI.player,
-      sub: genFor(RUN_CKPT.lvl).name + '  ·  WAVE ' + RUN_CKPT.lvl + '  ·  ' + rmode });
-    ctx.globalAlpha = 1;
-  }
-  // ---- THE THREE DOORS ----
-  for (let i = 0; i < MODES.length; i++) {
-    drawHomeGameCard(MODES[i], i, L, !L.resume && i === activeIndex, uiEnter(st - 0.06 - i * 0.06, 0.32));
-  }
-  // the daily chip rides the Breaker card's diorama (it IS a Breaker run)
   {
-    const d = L.daily, best = dailyBest(), hovD = !IS_TOUCH && inRect(mouseX, lastMouseY, d);
-    ctx.globalAlpha = uiEnter(st - 0.2, 0.3).a;
-    ctx.font = '800 9.5px Orbitron, sans-serif';
-    let txt = best ? '★ DAILY · BEST ' + best : '★ DAILY CHALLENGE';
-    if (ctx.measureText(txt).width + 20 > d.w) txt = best ? '★ BEST ' + best : '★ DAILY';
-    uiChip(d.x + 2, d.y + Math.min(d.h / 2, 17), txt, { h: 24, size: 9.5, color: UI.gold,
-      fill: hovD ? 'rgba(40,32,8,0.94)' : 'rgba(6,9,22,0.86)' });
-    ctx.globalAlpha = 1;
+    const v = L.vault, hv = !IS_TOUCH && inRect(mouseX, lastMouseY, v);
+    ctx.globalAlpha = head.a * (hv || vaultOpen ? 1 : 0.62);
+    uiButton(v, '', { accent: UI.mute, r: 12 });
+    // four small plates: "more games" without a word
+    const cx = v.x + v.w / 2, cy = v.y + v.h / 2, q = 4.5;
+    ctx.fillStyle = hv ? UI.ink : UI.sub;
+    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { roundRect(cx + dx * q - 3, cy + dy * q - 3, 6, 6, 1.5); ctx.fill(); }
+    ctx.globalAlpha = head.a;
   }
-  // desktop: one calm journey line under the cards
-  if (L.progress) {
-    const p = L.progress, next = nextDexReward(), lvl = RUN_CKPT ? RUN_CKPT.lvl : 1;
-    uiPanel(p.x, p.y, p.w, p.h, { soft: true, r: 12 });
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.font = '800 9.5px Orbitron, sans-serif'; ctx.fillStyle = UI.mute;
-    ctx.fillText('JOURNEY', p.x + 18, p.y + p.h / 2);
-    ctx.font = bodyFont(12, 600); ctx.fillStyle = UI.ink;
-    ctx.fillText(genFor(lvl).name + '  ·  WAVE ' + lvl + ' OF 27', p.x + 96, p.y + p.h / 2, p.w * 0.26);
-    const rx = p.x + Math.min(380, p.w * 0.36);
-    ctx.font = '800 9.5px Orbitron, sans-serif'; ctx.fillStyle = UI.mute;
-    ctx.fillText('RESEARCH  ' + DEX.size + '/' + dexTotal(), rx, p.y + p.h / 2);
-    ctx.font = bodyFont(12, 600); ctx.fillStyle = UI.ink;
-    ctx.fillText(next ? next.name + '  ·  ' + Math.max(0, next.at - DEX.size) + ' TO GO' : 'ALL REWARDS UNLOCKED', rx + 150, p.y + p.h / 2, p.w * 0.28);
-    if (p.w > 900) {
-      const routeX = p.x + p.w - 250, routeY = p.y + p.h / 2;
-      ctx.strokeStyle = UI.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(routeX, routeY); ctx.lineTo(routeX + 218, routeY); ctx.stroke();
-      for (let i = 0; i < 9; i++) {
-        ctx.fillStyle = i <= regionIdx(lvl) ? SKIN.gens[i].accent : '#263248';
-        ctx.beginPath(); ctx.arc(routeX + i * 27.25, routeY, i === regionIdx(lvl) ? 5 : 3.5, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-  }
+  ctx.globalAlpha = 1;
+  drawHomeHero(L, mode, st);
   ctx.textAlign = 'center';
+  if (vaultOpen) uiSheet('vault', drawVault);
   if (advOpen) drawAdvanced();
   if (trialOpen) uiSheet('trial', drawTrial);
 }
@@ -8167,151 +8255,6 @@ function drawMenu() {
   warmSetupArt(); // roster art decodes while the player reads the title
   if (menuPage === 'setup') { drawSetup(); return; }
   drawMenuRedesign();
-  return;
-  const L = menuLayout();
-  drawMenuAdventureBackdrop(L);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.save(); ctx.shadowColor = 'rgba(6,38,55,0.7)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
-  title(GAME_TITLE, L.titleY, L.titleSize, '#fff2a8'); ctx.restore();
-  // the SKIN is an edition stamp under the brand — the active skin
-  // (js/skin.js) re-themes it without touching the game's name
-  {
-    // short viewports have no room for pill + tagline — the pill takes the
-    // tagline's slot and the tagline is skipped below
-    const py = L.short ? L.tagY : L.titleY + L.titleSize * 1.05;
-    ctx.font = `700 ${Math.max(9, L.titleSize * 0.24)}px Orbitron, sans-serif`;
-    const tw = ctx.measureText('◓ ' + SKIN.edition).width + 26;
-    const th = Math.max(16, L.titleSize * 0.44);
-    roundRect(W / 2 - tw / 2, py - th / 2, tw, th, th / 2);
-    ctx.fillStyle = 'rgba(9,61,75,0.68)'; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,242,168,0.7)'; ctx.stroke();
-    ctx.fillStyle = '#fff2a8';
-    ctx.fillText('◓ ' + SKIN.edition, W / 2, py + 0.5);
-  }
-  const maxW = W * 0.92;
-  // Lead with the actual verbs. The first screen should explain the three
-  // different games before asking the player to recognise their names.
-  if (!L.short) fitText(W < 560 ? 'FLY · BOUNCE · BLAST'
-    : 'THREE DIFFERENT GAMES · FLY, BOUNCE, OR BLAST',
-    L.tagY, 12 * Math.max(0.85, L.s), '700', '#f7ffff', maxW, "Verdana, system-ui, sans-serif");
-  {
-    const q = L.quick, hovQ = inRect(mouseX, lastMouseY, q);
-    ctx.save();
-    ctx.shadowColor = '#ffd54f'; ctx.shadowBlur = hovQ ? 26 : 14;
-    roundRect(q.x, q.y, q.w, q.h, 12);
-    const qg = ctx.createLinearGradient(0, q.y, 0, q.y + q.h);
-    qg.addColorStop(0, hovQ ? '#fff4a8' : '#ffe27a');
-    qg.addColorStop(1, hovQ ? '#ffbd45' : '#f3a93c');
-    ctx.fillStyle = qg; ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#173c3b';
-    ctx.font = `900 ${L.short ? 11 : 14}px Orbitron, sans-serif`;
-    ctx.fillText(lex('▶ START STARFIGHTER'), q.x + q.w / 2, q.y + q.h * (L.short ? 0.5 : 0.38));
-    if (!L.short) {
-      ctx.font = bodyFont(9.5, 700);
-      ctx.fillStyle = '#315540';
-      ctx.fillText(SKIN.strings.quickHint, q.x + q.w / 2, q.y + q.h * 0.72, q.w - 18);
-    }
-    ctx.restore();
-  }
-  {
-    const d = L.daily, hovD = inRect(mouseX, lastMouseY, d);
-    const best = dailyBest(), streak = dailyStreak();
-    ctx.save();
-    ctx.shadowColor = '#80d8ff'; ctx.shadowBlur = hovD ? 20 : 8;
-    roundRect(d.x, d.y, d.w, d.h, 12);
-    ctx.fillStyle = hovD ? 'rgba(8,69,92,0.92)' : 'rgba(8,58,80,0.8)'; ctx.fill();
-    ctx.shadowBlur = 0; ctx.strokeStyle = '#80d8ff'; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.font = `900 ${L.short ? 10 : 12}px Orbitron, sans-serif`; ctx.fillStyle = '#f4fdff';
-    ctx.fillText('★ DAILY BREAKER · ' + dailyShortDate(), d.x + d.w / 2, d.y + d.h * (L.short ? 0.5 : 0.36), d.w - 10);
-    if (!L.short) {
-      ctx.font = bodyFont(9.5, 700); ctx.fillStyle = '#80d8ff';
-      ctx.fillText(best ? '✓ DONE · BEST ' + best + (streak ? ' · STREAK ' + streak : '')
-        : 'NEW TODAY' + (streak ? ' · STREAK ' + streak : '') + ' · RESETS TOMORROW',
-        d.x + d.w / 2, d.y + d.h * 0.72, d.w - 12);
-    }
-    ctx.restore();
-  }
-  // STARFIGHTER owns the large feature slot; the two alternate arcade modes
-  // share the compact rail. Every card still demonstrates its mechanic.
-  const hoverMode = MODES.findIndex((m, i) => inRect(mouseX, lastMouseY, L.card(i)));
-  const focusMode = SETTINGS.reduceFlash ? -1 : hoverMode >= 0 ? hoverMode : 0;
-  for (let i = 0; i < MODES.length; i++) drawModeCard(MODES[i], L.card(i), L, focusMode === i);
-  // CONTINUE — a saved journey resumes right where its region began
-  if (L.resume && typeof RUN_CKPT !== 'undefined' && RUN_CKPT) {
-    const rb = L.resume, hovR = inRect(mouseX, lastMouseY, rb);
-    const modeLabel = (MODES.find(m => m.key === RUN_CKPT.mode) || MODES[0]).label;
-    ctx.save();
-    ctx.shadowColor = '#80d8ff'; ctx.shadowBlur = hovR ? 24 : 12;
-    roundRect(rb.x, rb.y, rb.w, rb.h, 12);
-    ctx.fillStyle = hovR ? 'rgba(128,216,255,0.28)' : 'rgba(128,216,255,0.16)';
-    ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = '#80d8ff'; ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `900 ${L.short ? 12 : 15}px Orbitron, sans-serif`;
-    ctx.fillStyle = '#e0f7ff';
-    ctx.fillText('▶ CONTINUE', rb.x + rb.w / 2, rb.y + rb.h * (L.short ? 0.5 : 0.36));
-    if (!L.short) {
-      ctx.font = bodyFont(9.5, 600);
-      ctx.fillStyle = '#80d8ff';
-      ctx.fillText(genFor(RUN_CKPT.lvl).name + ' · WAVE ' + RUN_CKPT.lvl + ' · ' + modeLabel + ' · ' + RUN_CKPT.score + ' PTS',
-        rb.x + rb.w / 2, rb.y + rb.h * 0.72, rb.w - 20);
-    }
-    ctx.restore();
-  }
-  // Persistent dashboard strip: the next meaningful goal is visible before
-  // the player commits to a mode. It turns the title screen into a return hub.
-  {
-    const p = L.progress, next = nextDexReward(), best = dailyBest(), streak = dailyStreak();
-    const journeyLevel = RUN_CKPT ? RUN_CKPT.lvl : 1;
-    const journey = (RUN_CKPT ? 'CONTINUE ' : '') + genFor(journeyLevel).name + ' · WAVE ' + journeyLevel + '/27';
-    const research = next ? next.name + ' · ' + Math.max(0, next.at - DEX.size) + ' TO GO' : 'ALL REWARDS UNLOCKED';
-    const daily = best ? 'DONE · BEST ' + best + (streak ? ' · ×' + streak : '') : 'READY' + (streak ? ' · ×' + streak : '');
-    const cells = [
-      { icon: 'swift', label: 'JOURNEY', value: journey, color: '#80d8ff' },
-      { icon: next ? next.icon : 'star', label: 'RESEARCH · ' + DEX.size + '/' + dexTotal(), value: research, color: next ? next.color : '#ffd54f' },
-      { icon: 'star', label: 'DAILY · ' + dailyShortDate(), value: daily, color: '#b39ddb' },
-    ];
-    roundRect(p.x, p.y, p.w, p.h, 12);
-    ctx.fillStyle = 'rgba(8,48,65,0.84)'; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.stroke();
-    const cw = p.w / cells.length;
-    cells.forEach((cell, i) => {
-      const cx = p.x + cw * (i + 0.5);
-      if (i) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.11)';
-        ctx.beginPath(); ctx.moveTo(p.x + cw * i, p.y + 6); ctx.lineTo(p.x + cw * i, p.y + p.h - 6); ctx.stroke();
-      }
-      if (L.short) {
-        ctx.font = '800 7.5px Orbitron, sans-serif'; ctx.fillStyle = cell.color;
-        ctx.fillText(cell.label + ' · ' + cell.value, cx, p.y + p.h / 2 + 0.5, cw - 10);
-      } else {
-        drawGlyph(ctx, cell.icon, cx - Math.min(46, cw * 0.31), p.y + 13, 5, cell.color);
-        ctx.font = '800 8px Orbitron, sans-serif'; ctx.fillStyle = cell.color;
-        ctx.fillText(cell.label, cx + 4, p.y + 13, cw - 22);
-        ctx.font = bodyFont(10, 700); ctx.fillStyle = '#dce6f1';
-        ctx.fillText(cell.value, cx, p.y + 30, cw - 12);
-      }
-    });
-  }
-  const db = dexBtnGeom();
-  ctx.textAlign = 'center';
-  const rowFont = `700 ${L.short ? 11 : 12}px Orbitron, sans-serif`;
-  for (const [g, label, colBase] of [
-    [db, SKIN.strings.dexChar + ' ' + SKIN.strings.dexName + ' ' + DEX.size + '/' + dexTotal(), '#90a4ae'],
-    [L.adv, '⚙ SETTINGS', '#78909c'],
-  ]) {
-    const hov = inRect(mouseX, lastMouseY, g);
-    roundRect(g.x + 3, g.y + 3, g.w - 6, g.h - 6, Math.max(8, (g.h - 6) / 2));
-    ctx.fillStyle = hov ? 'rgba(10,63,78,0.88)' : 'rgba(9,51,65,0.7)'; ctx.fill();
-    ctx.strokeStyle = hov ? '#fff2a8' : 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.font = rowFont;
-    ctx.fillStyle = hov ? '#fff2a8' : mixHex(colBase, '#ffffff', 0.58);
-    ctx.fillText(label, g.x + g.w / 2, g.y + g.h / 2, g.w - 6);
-  }
-  if (advOpen) drawAdvanced();
-  if (trialOpen) uiSheet('trial', drawTrial);
 }
 // A mode card is a playable idea, not a mascot poster. BREAKER and BLASTER
 // keep recognizable arcade mascots; STARFIGHTER builds a custom flight rig
@@ -8376,339 +8319,6 @@ function drawMenuStarfighterRig(cx, cy, size, t, accent, hov) {
   }
   ctx.restore();
   return pilot;
-}
-function drawModeCard(m, cg, L, active = false) {
-  const hov = inRect(mouseX, lastMouseY, cg);
-  const junk = m.key === 'junkie';
-  const lift = hov ? 4 : active ? 1.5 : 0;
-  const stillT = m.key === 'classic' ? 0.45 : m.key === 'blaster' ? 1.35 : 2.2;
-  const x = cg.x, y = cg.y - lift, w = cg.w, h = cg.h, t = active ? G.time : stillT;
-  ctx.save();
-  // extrusion: a dark slab under the face makes the panel sit UP off the page
-  roundRect(x + 5, y + 8 + lift, w, h, 18);
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fill();
-  roundRect(x, y, w, h, 18);
-  ctx.save();
-  ctx.clip();
-  // sky — each game is its own world
-  const g = ctx.createLinearGradient(0, y, 0, y + h);
-  if (junk) { g.addColorStop(0, '#263e8f'); g.addColorStop(0.53, '#6d56ae'); g.addColorStop(1, '#d08287'); }
-  else if (m.key === 'blaster') { g.addColorStop(0, '#0c5470'); g.addColorStop(0.55, '#168a92'); g.addColorStop(1, '#55b99e'); }
-  else { g.addColorStop(0, '#3678a8'); g.addColorStop(0.55, '#4f9e89'); g.addColorStop(1, '#83bd68'); }
-  ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
-  // A flight tunnel for STARFIGHTER; a grounded arcade floor for the two wall
-  // games. Sharing one floor was pretty but made the flying game read like a
-  // mascot standing in another brick-breaker arena.
-  const horizon = y + h * 0.68, vpx = x + w / 2;
-  ctx.strokeStyle = junk ? 'rgba(236,207,255,0.42)'
-    : m.key === 'blaster' ? 'rgba(77,208,225,0.3)' : 'rgba(102,187,106,0.32)';
-  ctx.lineWidth = 1;
-  if (junk) {
-    const tunnelY = y + h * 0.3;
-    for (let i = -7; i <= 7; i++) {
-      ctx.globalAlpha = 0.25 + 0.3 * (1 - Math.abs(i) / 8);
-      ctx.beginPath(); ctx.moveTo(vpx + i * w * 0.008, tunnelY);
-      ctx.lineTo(vpx + i * w * 0.11, y + h * 0.82); ctx.stroke();
-    }
-    for (let i = 1; i <= 4; i++) {
-      const rr = i / 4;
-      ctx.globalAlpha = 0.34 - rr * 0.16;
-      ctx.beginPath(); ctx.ellipse(vpx, tunnelY, w * 0.08 + w * 0.48 * rr,
-        h * 0.035 + h * 0.39 * rr, 0, 0, Math.PI * 2); ctx.stroke();
-    }
-  } else {
-    for (let i = -5; i <= 5; i++) {
-      ctx.beginPath();
-      ctx.moveTo(vpx + i * w * 0.022, horizon);
-      ctx.lineTo(vpx + i * w * 0.24, y + h);
-      ctx.stroke();
-    }
-    for (let i = 0; i < 5; i++) {
-      const tt = i / 4.2, gy = horizon + (y + h - horizon) * tt * tt;
-      ctx.globalAlpha = 0.55 - tt * 0.35;
-      ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke();
-    }
-  }
-  ctx.globalAlpha = 1;
-  // glowing horizon line
-  ctx.strokeStyle = junk ? 'rgba(255,226,180,0.7)'
-    : m.key === 'blaster' ? 'rgba(128,222,234,0.5)' : 'rgba(126,224,138,0.5)';
-  ctx.lineWidth = 1.6;
-  if (junk) {
-    ctx.beginPath(); ctx.ellipse(vpx, y + h * 0.3, w * 0.09, h * 0.055, 0, 0, Math.PI * 2); ctx.stroke();
-  } else {
-    ctx.beginPath(); ctx.moveTo(x, horizon); ctx.lineTo(x + w, horizon); ctx.stroke();
-  }
-  const bandH = L.short || h < 165 ? Math.max(40, h * 0.24) : Math.max(52, h * 0.27);
-  if (junk) {
-    // twinkling starfield + a distant ringed planet
-    for (let i = 0; i < 26; i++) {
-      const sx2 = x + ((i * 73.7 + 11) % w), sy2 = y + ((i * 41.3 + 7) % (horizon - y - 8));
-      const tw = 0.5 + 0.5 * Math.sin(t * 2 + i * 1.7);
-      ctx.fillStyle = `rgba(255,255,255,${0.12 + tw * 0.3})`;
-      ctx.fillRect(sx2, sy2, 2, 2);
-    }
-    const px2 = x + w * 0.84, py2 = y + h * 0.14, pr = Math.min(w, h) * 0.06;
-    ctx.fillStyle = 'rgba(255,190,135,0.82)';
-    ctx.beginPath(); ctx.arc(px2, py2, pr, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,240,205,0.72)'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.ellipse(px2, py2, pr * 1.7, pr * 0.5, -0.3, 0, Math.PI * 2); ctx.stroke();
-  }
-  // walled modes share the brick arch the demos play against
-  const bw2 = Math.min(52, w * 0.15), bh2 = bw2 * 0.42;
-  const arc = [[-1.6, -0.1], [-0.55, -0.32], [0.55, -0.32], [1.6, -0.1]];
-  const brickX = i => x + w / 2 + arc[i][0] * bw2 * 1.25;
-  const brickY = i => y + h * 0.22 + arc[i][1] * h * 0.26;
-  const padY = y + h - bandH - Math.max(10, h * 0.045);
-  const brickFlash = new Array(4).fill(0); // set by each demo, drawn below
-  let ballDemo = null, boltDemos = [];
-  if (m.key === 'classic') {
-    // LIVE DEMO — a rally: the ball ping-pongs paddle ↔ wall, cycling
-    // through the bricks; the struck brick flashes, the paddle meets it
-    const T = 1.05; // seconds per leg (up or down)
-    const leg = t / T;
-    const pp = 1 - Math.abs((leg % 2) - 1); // 0 at the paddle … 1 at the wall
-    const idx = Math.floor(leg / 2) % 4;    // target brick, fixed per rally
-    const padX = x + w / 2 + Math.sin(t * 0.6) * w * 0.16;
-    const bx = padX + (brickX(idx) - padX) * pp;
-    const by = padY - 8 + (brickY(idx) + bh2 + 4 - (padY - 8)) * pp;
-    brickFlash[idx] = Math.max(0, 1 - (1 - pp) * 5);
-    ballDemo = { bx, by, padX, catchF: Math.max(0, 1 - pp * 5) };
-  } else if (m.key === 'blaster') {
-    // LIVE DEMO — the charge loop: the turret winds up (ring fills), looses
-    // a fat piercing bolt, and sprays quick volleys in between
-    const padX = x + w / 2;
-    const c = (t % 4.2) / 4.2;
-    const charge = Math.min(1, c / 0.55);
-    for (let k = 0; k < 3; k++) { // rapid volley fan, three staggered bolts
-      const u = (t * 1.5 + k / 3) % 1;
-      const spread = (k - 1) * w * 0.11;
-      const bx = padX + spread * u, by = padY - 10 + (brickY(1) + bh2 + 6 - (padY - 10)) * u;
-      boltDemos.push({ bx, by, big: false, u });
-      if (u > 0.86) { // flash the brick nearest where this bolt lands
-        let best = 0, bd = 1e9;
-        for (let i = 0; i < 4; i++) { const d = Math.abs(brickX(i) - bx); if (d < bd) { bd = d; best = i; } }
-        brickFlash[best] = Math.max(brickFlash[best], (u - 0.86) / 0.14);
-      }
-    }
-    if (c >= 0.55 && c < 0.72) { // the charged shot — big, glowing, center lane
-      const u = (c - 0.55) / 0.17;
-      boltDemos.push({ bx: padX, by: padY - 10 + (brickY(1) + bh2 + 6 - (padY - 10)) * u, big: true, u });
-    }
-    const impact = Math.max(0, 1 - Math.abs(c - 0.72) * 14); // wall-wide slam
-    for (let i = 0; i < 4; i++) brickFlash[i] = Math.max(brickFlash[i], impact);
-    ballDemo = { padX, charge: c < 0.55 ? charge : 0 };
-  }
-  if (m.key !== 'junkie') {
-    // the wall, with per-brick hit flashes
-    for (let i = 0; i < arc.length; i++) {
-      const bx2 = brickX(i) - bw2 / 2, by2 = brickY(i);
-      const f = brickFlash[i];
-      if (f > 0.02) { ctx.shadowColor = '#fff'; ctx.shadowBlur = 14 * f; }
-      roundRect(bx2, by2, bw2, bh2, 4);
-      ctx.fillStyle = ['#ef9a9a', '#90caf9', '#ffe082', '#a5d6a7'][i] + (f > 0.3 ? 'ff' : 'cc');
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = `rgba(255,255,255,${0.3 + f * 0.55})`;
-      ctx.fillRect(bx2 + 2, by2 + 2, bw2 - 4, bh2 * 0.3);
-    }
-  }
-  // The wall games retain a large character anchor. STARFIGHTER uses an
-  // actual partner inside a purpose-built flight rig and shows both incoming
-  // and outgoing fire, turning the diorama into a one-glance control lesson.
-  const ms = Math.min(w, h) * (junk ? 0.39 : 0.5);
-  const bob = Math.sin(t * (junk ? 1.3 : 2.1) + (junk ? 1 : 0)) * h * 0.016;
-  const mx = x + w / 2 + (junk ? Math.sin(t * 0.72) * w * 0.14 : 0);
-  const my = y + h * (junk ? 0.49 : 0.44) + bob;
-  if (!junk) {
-    ctx.fillStyle = 'rgba(0,0,0,0.42)';
-    ctx.beginPath();
-    ctx.ellipse(mx, horizon + h * 0.05, Math.max(10, ms * 0.32 - bob * 2.5), ms * 0.075, 0, 0, Math.PI * 2);
-    ctx.fill();
-    const img = getSprite(MODE_MASCOTS[m.key]);
-    if (img.complete && img.naturalWidth) {
-      ctx.save();
-      const sil = getSilhouette(MODE_MASCOTS[m.key], '#04060e');
-      if (sil) { ctx.globalAlpha = 0.5; ctx.drawImage(sil, mx - ms / 2 + ms * 0.05, my - ms / 2 + ms * 0.07, ms, ms); ctx.globalAlpha = 1; }
-      if (hov) {
-        const rim = getSilhouette(MODE_MASCOTS[m.key], m.accent);
-        if (rim) { ctx.globalAlpha = 0.5; ctx.drawImage(rim, mx - ms / 2 - 2, my - ms / 2 - 2, ms + 4, ms + 4); ctx.globalAlpha = 1; }
-      }
-      ctx.drawImage(img, mx - ms / 2, my - ms / 2, ms, ms);
-      ctx.restore();
-    }
-  }
-  if (junk) {
-    const enemyY = y + h * 0.17, enemyIds = [41, 16, 10, 19, 92];
-    const erx = Math.min(w * 0.31, 260), es = Math.max(15, Math.min(32, h * 0.075, w * 0.052));
-    for (let i = 0; i < enemyIds.length; i++) {
-      const a = Math.PI + (i / (enemyIds.length - 1)) * Math.PI;
-      const ex = vpx + Math.cos(a) * erx, ey = enemyY + Math.sin(a) * h * 0.055 + Math.sin(t * 2 + i) * 2;
-      const ei = getSprite(enemyIds[i]);
-      ctx.save(); ctx.globalAlpha = 0.72 + 0.18 * Math.sin(t * 1.8 + i);
-      if (ei.complete && ei.naturalWidth) ctx.drawImage(ei, ex - es / 2, ey - es / 2, es, es);
-      else { ctx.fillStyle = i % 2 ? '#ff8a80' : '#ce93d8'; ctx.beginPath(); ctx.arc(ex, ey, es * 0.22, 0, Math.PI * 2); ctx.fill(); }
-      ctx.restore();
-    }
-    // Incoming red fire occupies side lanes; its aim trails the moving pilot,
-    // visually explaining why movement is survival.
-    for (let i = 0; i < 3; i++) {
-      const u = (t * 0.42 + i * 0.34) % 1;
-      const side = i === 1 ? 1 : -1;
-      const sx3 = vpx + side * erx * (0.42 + i * 0.13);
-      const tx3 = mx + side * w * (i === 1 ? -0.08 : 0.12);
-      const ex = sx3 + (tx3 - sx3) * u, ey = enemyY + es * 0.5 + (my - enemyY) * u;
-      ctx.fillStyle = i === 1 ? '#ffd180' : '#ff8a80'; ctx.shadowColor = '#ff5252'; ctx.shadowBlur = 9;
-      ctx.beginPath(); ctx.arc(ex, ey, i === 1 ? 4.5 : 2.8, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
-      if (i === 1 && u < 0.34) {
-        ctx.globalAlpha = 0.35; ctx.setLineDash([5, 7]); ctx.strokeStyle = '#ff8a80';
-        ctx.beginPath(); ctx.moveTo(sx3, enemyY); ctx.lineTo(tx3, my); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-      }
-    }
-    // Twin basic attacks and a periodic wide charged lance travel FROM the
-    // player toward the squad. The source/target relationship is unmistakable.
-    for (let k = 0; k < 2; k++) {
-      const u = (t * 1.15 + k * 0.52) % 1;
-      const bx4 = mx + (k ? 7 : -7) * (1 - u), by4 = my - ms * 0.24 + (enemyY - my + ms * 0.24) * u;
-      ctx.fillStyle = '#f3e5f5'; ctx.shadowColor = m.accent; ctx.shadowBlur = 10;
-      roundRect(bx4 - 2.5, by4 - 9, 5, 18, 2.5); ctx.fill(); ctx.shadowBlur = 0;
-      if (u > 0.9) {
-        const q = (u - 0.9) / 0.1; ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 1 - q;
-        ctx.beginPath(); ctx.arc(bx4, by4, 5 + q * 15, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
-      }
-    }
-    const chargeCycle = (t % 4.4) / 4.4;
-    if (chargeCycle > 0.64 && chargeCycle < 0.84) {
-      const u = (chargeCycle - 0.64) / 0.2;
-      const cy4 = my - ms * 0.28 + (enemyY - my + ms * 0.28) * u;
-      ctx.fillStyle = '#ffffff'; ctx.shadowColor = '#d780ff'; ctx.shadowBlur = 22;
-      roundRect(mx - 6, cy4 - 18, 12, 36, 6); ctx.fill(); ctx.shadowBlur = 0;
-    }
-    // Dodge chevrons follow the strafe, while the rig itself contains the
-    // selected (or rotating example) partner.
-    ctx.globalAlpha = 0.55 + 0.25 * Math.sin(t * 5); ctx.strokeStyle = '#80d8ff'; ctx.lineWidth = 2;
-    for (const side of [-1, 1]) {
-      const ax = mx + side * ms * 0.64;
-      ctx.beginPath(); ctx.moveTo(ax - side * 8, my - 7); ctx.lineTo(ax, my); ctx.lineTo(ax - side * 8, my + 7); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    const pilot = drawMenuStarfighterRig(mx, my, ms, t, m.accent, hov);
-    if (h >= 175) {
-      ctx.font = `800 ${Math.max(7.5, Math.min(9, w / 65))}px Orbitron, sans-serif`;
-      const pilotText = 'YOU PILOT ' + pilot.name;
-      const pw3 = Math.min(w - 26, ctx.measureText(pilotText).width + 18);
-      roundRect(mx - pw3 / 2, my + ms * 0.43, pw3, 18, 9);
-      ctx.fillStyle = 'rgba(8,10,26,0.82)'; ctx.fill(); ctx.strokeStyle = '#e1bee788'; ctx.stroke();
-      ctx.fillStyle = '#f3e5f5'; ctx.textAlign = 'center'; ctx.fillText(pilotText, mx, my + ms * 0.43 + 9.5, pw3 - 8);
-    }
-  } else if (ballDemo) {
-    // the paddle/turret at the bottom of the diorama
-    const padW = Math.max(34, w * 0.16), padX2 = ballDemo.padX;
-    ctx.shadowColor = m.accent; ctx.shadowBlur = ballDemo.catchF ? 6 + ballDemo.catchF * 12 : 6;
-    roundRect(padX2 - padW / 2, padY, padW, Math.max(6, h * 0.03), 5);
-    ctx.fillStyle = m.accent; ctx.fill();
-    ctx.shadowBlur = 0;
-    if (m.key === 'classic') {
-      // the ball, with two motion ghosts so the rally reads at a glance
-      for (let gi = 2; gi >= 0; gi--) {
-        const lag = gi * 0.055;
-        // clamp: a negative leg on the very first frames would floor to
-        // brick index -1 (arc[-1][0] crashes the first render after load)
-        const leg2 = Math.max(0, t / 1.05 - lag);
-        const pp2 = 1 - Math.abs((leg2 % 2) - 1);
-        const idx2 = Math.floor(leg2 / 2) % 4;
-        const px3 = x + w / 2 + Math.sin((t - lag * 1.05) * 0.6) * w * 0.16;
-        const bx3 = px3 + (brickX(idx2) - px3) * pp2;
-        const by3 = padY - 8 + (brickY(idx2) + bh2 + 4 - (padY - 8)) * pp2;
-        ctx.globalAlpha = gi ? 0.18 * (3 - gi) : 1;
-        ctx.fillStyle = '#e3f2fd';
-        ctx.shadowColor = '#90caf9'; ctx.shadowBlur = gi ? 0 : 10;
-        ctx.beginPath(); ctx.arc(bx3, by3, Math.max(3.5, w * 0.014), 0, Math.PI * 2); ctx.fill();
-        ctx.shadowBlur = 0;
-      }
-      ctx.globalAlpha = 1;
-    } else {
-      // charge ring winding up on the muzzle — the HOLD TO CHARGE demo
-      if (ballDemo.charge > 0.03) {
-        ctx.beginPath();
-        ctx.arc(padX2, padY - 9, 9, -Math.PI / 2, -Math.PI / 2 + ballDemo.charge * Math.PI * 2);
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = ballDemo.charge >= 1 ? '#e0ffff' : '#4dd0e1';
-        ctx.shadowColor = '#4dd0e1'; ctx.shadowBlur = ballDemo.charge >= 1 ? 12 : 5;
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-      }
-      for (const b of boltDemos) {
-        ctx.fillStyle = b.big ? '#e0ffff' : '#80deea';
-        ctx.shadowColor = '#4dd0e1'; ctx.shadowBlur = b.big ? 16 : 6;
-        roundRect(b.bx - (b.big ? 4 : 2), b.by - (b.big ? 12 : 7), b.big ? 8 : 4, b.big ? 24 : 14, b.big ? 4 : 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-      }
-    }
-  }
-  // glass gloss sweep
-  const gl = ctx.createLinearGradient(x, y, x + w * 0.55, y + h * 0.55);
-  gl.addColorStop(0, 'rgba(255,255,255,0.1)');
-  gl.addColorStop(0.45, 'rgba(255,255,255,0.02)');
-  gl.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = gl;
-  ctx.fillRect(x, y, w, h);
-  // corner chip — what KIND of game this is, at a glance
-  {
-    ctx.font = '800 9px Orbitron, sans-serif';
-    const showMechanic = w >= 330 && h >= 135;
-    ctx.font = '800 7.5px Orbitron, sans-serif';
-    const mw = showMechanic ? Math.min(w * 0.36, ctx.measureText(m.mechanic).width + 16) : 0;
-    ctx.font = '800 9px Orbitron, sans-serif';
-    const dw = Math.min(w - 20 - (showMechanic ? mw + 7 : 0), ctx.measureText(m.desc).width + 16);
-    roundRect(x + 10, y + 10, dw, 18, 9);
-    ctx.fillStyle = m.accent + '26'; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = m.accent + '88'; ctx.stroke();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = m.accent;
-    ctx.fillText(m.desc, x + 10 + dw / 2, y + 19.5, dw - 8);
-    if (showMechanic) {
-      roundRect(x + w - 10 - mw, y + 10, mw, 18, 9);
-      ctx.fillStyle = 'rgba(5,9,22,0.74)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.stroke();
-      ctx.font = '800 7.5px Orbitron, sans-serif'; ctx.fillStyle = '#f4f7fb';
-      ctx.fillText(m.mechanic, x + w - 10 - mw / 2, y + 19.5, mw - 8);
-    }
-  }
-  // label band along the bottom
-  const bg2 = ctx.createLinearGradient(0, y + h - bandH, 0, y + h);
-  bg2.addColorStop(0, 'rgba(4,7,16,0)');
-  bg2.addColorStop(0.45, 'rgba(4,7,16,0.8)');
-  bg2.addColorStop(1, 'rgba(4,7,16,0.94)');
-  ctx.fillStyle = bg2;
-  ctx.fillRect(x, y + h - bandH, w, bandH);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const twoRows = bandH >= 52; // roomy cards explain on two lines
-  ctx.font = `900 ${Math.min(24, w / 11)}px Orbitron, sans-serif`;
-  ctx.fillStyle = hov ? '#fff' : m.accent;
-  ctx.fillText(m.label, x + w / 2, y + h - bandH * (twoRows ? 0.68 : 0.58), w - 20);
-  ctx.fillStyle = hov ? '#e3f2fd' : '#90a4ae';
-  if (twoRows) {
-    ctx.font = bodyFont(Math.max(11, Math.min(12, w / 28)), 650);
-    ctx.fillText(m.lines[0], x + w / 2, y + h - bandH * 0.36, w - 24);
-    ctx.fillText(m.lines[1], x + w / 2, y + h - bandH * 0.15, w - 24);
-  } else {
-    const compactCopy = m.key === 'classic' ? 'BOUNCE BALL · MOVE PADDLE'
-      : m.key === 'blaster' ? 'NO BALL · SHOOT THE WALL' : 'FLY + DODGE · HOLD TO CHARGE';
-    ctx.font = bodyFont(Math.max(11.5, Math.min(12.5, w / 27)), 700);
-    ctx.fillText(compactCopy, x + w / 2, y + h - bandH * 0.22, w - 24);
-  }
-  ctx.restore(); // unclip
-  ctx.shadowColor = m.accent; ctx.shadowBlur = hov ? 30 : active ? 20 : 8;
-  roundRect(x, y, w, h, 18);
-  ctx.lineWidth = hov ? 3 : active ? 2.5 : 1.5;
-  ctx.strokeStyle = hov || active ? m.accent : m.accent + '88';
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.restore();
 }
 // ---- THE SETUP WIZARD (AFT-029 rebuild): header row + step bar, one HERO
 // surface carrying all the reading, a choices column, and ONE bottom bar
