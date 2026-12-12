@@ -2728,6 +2728,7 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
   G.celT = false; G.celS = false; G.celE = false; G.celCD = 0; G.regenLockT = 0;
   G.webSeen = {}; G.lastOfferKeys = [];
   G.procSeen = {}; // LIGHT CUES: which upgrade procs have named themselves this run
+  G.effTaught = {}; // which matchup notices have taught this realm (effTeach)
   G.lastDraftForm = 1; // re-baselined below once starterLvl is known
   G.secret = freshSecretState();
   G.bonusPicks = 0;
@@ -3475,6 +3476,48 @@ function tickFx(x, y, color) {
 function cueActor(br, color, dur = 0.42) {
   if (!br) return;
   br.cueT = G.time; br.cueC = color; br.cueD = dur;
+}
+// EFFECTIVENESS MARKS (owner, 2026-12-12: "can the graphic be more obvious
+// when the hit is super effective or weak"). Every matchup hit marks the
+// creature it struck: SUPER flashes it in the attack's colour, bursts a gold
+// star at the impact and floats two gold up-chevrons over it; WEAK snaps a
+// grey shield hexagon round it with one down-chevron and the shot glancing
+// off. Render reads br.effFxT/effFxK/effFxC/effFxX/effFxY against G.time
+// (drawEffMarks); a per-creature 0.14s gate stops auto-fire strobing it.
+// Presentation only: Math.random sparks, nothing the sim reads.
+function effMark(br, kind, color, x, y) {
+  if (!br || br.dead) return;
+  const cx = br.bx + G.fx, cy = br.by + G.fy;
+  if (x == null || y == null || !isFinite(x) || !isFinite(y)) { x = cx; y = cy; }
+  const fresh = br.effFxT == null || br.effFxK !== kind || G.time - br.effFxT > 0.14;
+  if (!fresh) return;
+  br.effFxT = G.time; br.effFxK = kind; br.effFxC = color;
+  br.effFxX = x - cx; br.effFxY = y - cy;
+  if (kind === 'super') {
+    cueActor(br, '#ffcf4a', 0.32); // the whole creature flashes GOLD: a hit that lands hard
+    ringFx(x, y, '#fff3c4', 4, 30, 3, 0.22);
+    ringFx(x, y, color, 8, 48, 2.2, 0.34);
+    for (let i = 0; i < 6; i++) {
+      if (G.particles.length > 450) break;
+      const a = Math.random() * Math.PI * 2, s = 160 + Math.random() * 160;
+      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+        life: 0.22 + Math.random() * 0.14, maxLife: 0.36, color: i < 3 ? '#ffe082' : color, r: 1.8 + Math.random() * 1.6 });
+    }
+  } else if (kind === 'weak') {
+    cueActor(br, '#a9b8c9', 0.26);
+    glanceFx(x, y);
+  } else {
+    cueActor(br, color, 0.26);
+    ringFx(x, y, color, 4, 26, 2, 0.22);
+  }
+}
+// the matchup WORDS teach once a realm; after that the mark speaks alone
+function effTeach(key) {
+  const k = key + ':' + Math.floor(((G.level || 1) - 1) / 3);
+  if (!G.effTaught) G.effTaught = {};
+  if (G.effTaught[k]) return false;
+  G.effTaught[k] = true;
+  return true;
 }
 function crackFx(br, x, y, color = '#ffd54f') {
   burst(x, y, color, 10, 220, 0.42);

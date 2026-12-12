@@ -1825,7 +1825,7 @@ function lifePrepass() {
       const cueA = actorCueA(br); // LIGHT CUES: the flash uniform, recoloured
       slot = AetherLife.render(img, br.poke.id, s * ds, 0, { dyn: lifeDrive(br, s),
         tex: lifeTex(img, L, side), sheen: lifeSheenAt(L, lifeSheenT(br.wobble)),
-        flash: cueA > hitF ? cueA : hitF, tint: cueA > hitF ? cueTint(cueCol) : null });
+        flash: Math.max(cueA, hitF), tint: cueA ? cueTint(cueCol) : null }); // a cue owns the colour of the flash it rides (2026-12-12)
     } else if (bare === 2) slot = AetherLife.render(img, br.poke.id, s * ds, 0, { dyn: lifeDrive(br, s, true) });
     else slot = AetherLife.render(img, br.poke.id, s * ds, lifeClock(br), {});
     if (slot) lifePreMap.set(br, slot);
@@ -1842,7 +1842,7 @@ function lifePrepass() {
     const glow = br.flash > 0.3 ? Math.min(1, (br.flash - 0.3) * 0.9) : 0;
     const cueA = actorCueA(br) * 0.8; // LIGHT CUES on a Sovereign: a touch softer
     const body = AetherLife.render(img, id, R, 0, { dyn, tex: lifeTex(img, L, 0), sheen: lifeSheenAt(L, lifeSheenT(br.wobble, 4.2)),
-      flash: cueA > glow ? cueA : glow, tint: cueA > glow ? cueTint(cueCol) : null });
+      flash: Math.max(cueA, glow), tint: cueA ? cueTint(cueCol) : null });
     if (!body) continue;
     lifeBossPre.set(br, { body,
       shadow: AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: [0.02, 0.04, 0.09] }),
@@ -5371,66 +5371,171 @@ function drawProjectiles() {
 // The plate is BAKED once per (colour, glyph) — a boss fight drops several of
 // these mid-combat, and the old path set shadowBlur twice per drop per frame.
 // The pulse survives as a cheap additive breath over the baked art.
-function relicPlateSprite(col, glyphKey) {
-  const ck = 'relicPlate_' + col + '_' + glyphKey;
-  if (fxCache[ck]) return fxCache[ck];
-  const R = 17, S = 88;
-  const cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const c = cv.getContext('2d');
-  c.translate(S / 2, S / 2);
-  c.shadowColor = col; c.shadowBlur = 13; // the mid-pulse halo, baked
-  // brass octagon frame
+// DEPTH (owner, 2026-12-12: "make the falling objects look less flat"):
+// a relic is a struck brass MEDALLION with thickness — a chamfered bevel lit
+// from the top-left, a recessed glass core glowing in the power's colour,
+// the rune embossed into it, a specular glint on the glass. In the air it
+// tilts on its axis so its brass EDGE shows (relicEdgeSprite drawn offset
+// behind the face), casts a soft shadow on the sky below and trails a
+// streak of its own light as it falls (dropDepthUnder). Every gradient
+// and blur is BAKED once per (colour, glyph); per frame is drawImage only.
+function relicOctPath(c, R) {
   c.beginPath();
   for (let i = 0; i < 8; i++) {
     const a = i * Math.PI / 4 + Math.PI / 8;
     c[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R, Math.sin(a) * R);
   }
   c.closePath();
-  c.fillStyle = '#3a2f1c'; c.fill();          // recessed brass shadow
-  c.lineWidth = 2.4; c.strokeStyle = '#c9a44c'; c.stroke();  // antique brass
-  c.shadowBlur = 0;
-  // weathered steel core
+}
+function relicHexPath(c, R) {
   c.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4 + Math.PI / 8;
-    c[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R * 0.74, Math.sin(a) * R * 0.74);
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3 - Math.PI / 2;
+    c[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R, Math.sin(a) * R);
   }
   c.closePath();
-  c.fillStyle = '#141a26'; c.fill();
-  c.lineWidth = 1; c.strokeStyle = '#6b7687'; c.stroke();
-  // top-left key light on the brass (the style-lock signature)
-  c.globalAlpha = 0.5;
-  c.lineWidth = 1.6; c.strokeStyle = '#f0dfa8';
-  c.beginPath(); c.arc(0, 0, R * 0.9, Math.PI * 1.06, Math.PI * 1.5); c.stroke();
-  c.globalAlpha = 1;
-  // the rune core: the power's colour, glowing from within the plate
-  c.shadowColor = col; c.shadowBlur = 10;
-  drawGlyph(c, glyphKey, 0, 0, 9, col);
+}
+function relicEdgeSprite(shape) {
+  const ck = 'relicEdge_' + shape;
+  if (fxCache[ck]) return fxCache[ck];
+  const S = 88, R = shape === 'hex' ? 15 : 17;
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  c.translate(S / 2, S / 2);
+  (shape === 'hex' ? relicHexPath : relicOctPath)(c, R);
+  c.fillStyle = '#3d2d11'; c.fill();
+  c.lineWidth = 1.4; c.strokeStyle = '#9a7631'; c.stroke();
+  fxCache[ck] = cv;
+  return cv;
+}
+function relicPlateSprite(col, glyphKey) {
+  const ck = 'relicPlate4_' + col + '_' + glyphKey;
+  if (fxCache[ck]) return fxCache[ck];
+  const R = 17, S = 88;
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  c.translate(S / 2, S / 2);
+  // the outer brass: lit top-left, falling into shadow bottom-right
+  c.shadowColor = col; c.shadowBlur = 12; // the mid-pulse halo, baked
+  relicOctPath(c, R);
+  let g = c.createLinearGradient(-R, -R, R, R);
+  g.addColorStop(0, '#fbeab0'); g.addColorStop(0.42, '#c9a44c'); g.addColorStop(1, '#5c4419');
+  c.fillStyle = g; c.fill();
   c.shadowBlur = 0;
-  // four brass rivets
-  c.fillStyle = '#c9a44c';
+  c.lineWidth = 1; c.strokeStyle = '#2e220c'; c.stroke();
+  // the chamfer: an inner ring lit the OTHER way, so the rim reads raised
+  relicOctPath(c, R * 0.82);
+  g = c.createLinearGradient(-R, -R, R, R);
+  g.addColorStop(0, '#4e3a15'); g.addColorStop(1, '#efd88f');
+  c.fillStyle = g; c.fill();
+  // the recessed glass core, glowing from within in the power's colour
+  relicOctPath(c, R * 0.68);
+  // dark at the heart so the rune always reads; the colour lights the rim
+  g = c.createRadialGradient(-1, -1.5, 1, 0, 0, R * 0.72);
+  g.addColorStop(0, '#141c2e'); g.addColorStop(0.55, '#101828'); g.addColorStop(0.82, col + '77'); g.addColorStop(1, col + 'dd');
+  c.fillStyle = g; c.fill();
+  c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,0.6)'; c.stroke();
+  // the rune: a dark under-cut, then lit in its colour with a hot core
+  drawGlyph(c, glyphKey, 0.8, 1.2, 8.6, 'rgba(0,0,0,0.8)');
+  c.shadowColor = col; c.shadowBlur = 9;
+  drawGlyph(c, glyphKey, 0, 0, 8.6, col);
+  c.shadowBlur = 0;
+  c.globalAlpha = 0.45;
+  drawGlyph(c, glyphKey, 0, 0, 8.6, '#ffffff');
+  c.globalAlpha = 1;
+  // the glint on the glass
+  c.globalAlpha = 0.4; c.fillStyle = '#ffffff';
+  c.beginPath(); c.ellipse(-4.2, -6, 5.5, 2.2, -0.55, 0, Math.PI * 2); c.fill();
+  c.globalAlpha = 1;
+  // four domed rivets
   for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2 + Math.PI / 4;
-    c.beginPath(); c.arc(Math.cos(a) * R * 0.86, Math.sin(a) * R * 0.86, 1.5, 0, Math.PI * 2); c.fill();
+    const a = i * Math.PI / 2 + Math.PI / 4, rx = Math.cos(a) * R * 0.9, ry = Math.sin(a) * R * 0.9;
+    c.fillStyle = '#5c4419'; c.beginPath(); c.arc(rx + 0.4, ry + 0.5, 1.7, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#e8cf86'; c.beginPath(); c.arc(rx, ry, 1.4, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fffbe8'; c.beginPath(); c.arc(rx - 0.5, ry - 0.5, 0.6, 0, Math.PI * 2); c.fill();
   }
   fxCache[ck] = cv;
   return cv;
 }
-function drawRelicPlate(col, glyphKey, pulse) {
-  const cv = relicPlateSprite(col, glyphKey);
-  ctx.drawImage(cv, -cv.width / 2, -cv.height / 2);
+// the TILT: the face turns on its vertical axis and its brass edge shows
+// behind it on the side it turns away from. Rocks, never flips — the rune
+// is always readable (face width never under 62%).
+function relicTilt(pu) {
+  const a = G.time * 2.1 + (pu.rot || 0) * 0.7 + (pu.x || 0) * 0.013;
+  return { sx: 0.62 + 0.38 * Math.abs(Math.cos(a)), ex: Math.sin(a) * 3.6 };
+}
+function drawRelicTilted(face, edge, pu) {
+  const T = relicTilt(pu);
+  ctx.save();
+  ctx.scale(T.sx, 1);
+  const k = 1 / T.sx;
+  ctx.drawImage(edge, -edge.width / 2 + T.ex * k, -edge.height / 2 + 1.2);
+  ctx.drawImage(edge, -edge.width / 2 + T.ex * 0.5 * k, -edge.height / 2 + 0.6);
+  ctx.drawImage(face, -face.width / 2, -face.height / 2);
+  ctx.restore();
+}
+// under every falling relic: a soft shadow cast on the sky below-right, and
+// a streak of its own light trailing above (it is FALLING, not floating)
+function dropDepthUnder(col, pu) {
+  ctx.globalAlpha = 0.42;
+  ctx.drawImage(glowDisc('#000000'), 3, 6, 26, 20);
+  const fall = Math.min(1, (pu.vy || 100) / 130);
   ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 0.08 + 0.2 * pulse;
+  ctx.globalAlpha = 0.34 * fall;
+  ctx.drawImage(glowDisc(col), -6, -44, 12, 40);
+  ctx.globalAlpha = 0.22 * fall;
+  ctx.drawImage(glowDisc('#ffffff'), -2, -34, 4, 26);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+function drawRelicPlate(col, glyphKey, pulse, pu) {
+  const cv = relicPlateSprite(col, glyphKey);
+  if (pu) drawRelicTilted(cv, relicEdgeSprite('oct'), pu);
+  else ctx.drawImage(cv, -cv.width / 2, -cv.height / 2);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 0.06 + 0.16 * pulse;
   ctx.drawImage(glowDisc(col), -24, -24, 48, 48);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
+}
+// the attunement ORB as a glass sphere: lit top-left, the aspect's colour
+// deep inside, its rune floating in it, a brass collar round it — baked
+function elementOrbSprite(t) {
+  const col = TYPE_COLORS[t] || '#ffffff';
+  const ck = 'elemOrb3_' + t;
+  if (fxCache[ck]) return fxCache[ck];
+  const S = 72, R = 13;
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  c.translate(S / 2, S / 2);
+  c.shadowColor = col; c.shadowBlur = 14;
+  c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2);
+  const g = c.createRadialGradient(-4, -5, 1, 0, 0, R);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.22, col); g.addColorStop(0.75, col + '66'); g.addColorStop(1, '#0a0e1c');
+  c.fillStyle = g; c.fill();
+  c.shadowBlur = 0;
+  c.lineWidth = 1.8; c.strokeStyle = col; c.stroke();
+  drawGlyph(c, t, 0.7, 1.1, 7, 'rgba(0,0,0,0.6)');
+  drawGlyph(c, t, 0, 0, 7, '#ffffff');
+  c.globalAlpha = 0.55; c.fillStyle = '#ffffff';
+  c.beginPath(); c.ellipse(-4.5, -6, 4.5, 2.2, -0.6, 0, Math.PI * 2); c.fill();
+  c.globalAlpha = 1;
+  // the brass collar: two lit arcs
+  c.lineWidth = 2.2; c.strokeStyle = '#5c4419';
+  c.beginPath(); c.arc(0.5, 0.8, 15.5, Math.PI * 0.15, Math.PI * 0.85); c.stroke();
+  c.beginPath(); c.arc(0.5, 0.8, 15.5, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+  c.lineWidth = 1.6; c.strokeStyle = '#e2c372';
+  c.beginPath(); c.arc(0, 0, 15.5, Math.PI * 0.15, Math.PI * 0.85); c.stroke();
+  c.beginPath(); c.arc(0, 0, 15.5, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+  fxCache[ck] = cv;
+  return cv;
 }
 // the catch item as a BINDING SIGIL relic: brass hex ring, dark core, a
 // crystal eye that turns gold when the quarry is radiant
 // Baked once per shiny-state (same rationale as the relic plate); the eye's
 // pulse rides a live additive breath + a tiny unshadowed fill.
 function bindingSigilSprite(shiny) {
-  const ck = 'bindSigil_' + (shiny ? 's' : 'n');
+  const ck = 'bindSigil3_' + (shiny ? 's' : 'n');
   if (fxCache[ck]) return fxCache[ck];
   const core = shiny ? '#ffd700' : '#8fd6ff';
   const R = 15, S = 84;
@@ -5445,7 +5550,9 @@ function bindingSigilSprite(shiny) {
   }
   c.closePath();
   c.fillStyle = '#181322'; c.fill();
-  c.lineWidth = 2.4; c.strokeStyle = '#c9a44c'; c.stroke();
+  { const g = c.createLinearGradient(-R, -R, R, R); // lit brass, top-left to shadow
+    g.addColorStop(0, '#fbeab0'); g.addColorStop(0.45, '#c9a44c'); g.addColorStop(1, '#5c4419');
+    c.lineWidth = 3; c.strokeStyle = g; c.stroke(); }
   c.shadowBlur = 0;
   // binding runes on three alternating faces
   c.lineWidth = 1.3; c.strokeStyle = '#e6cf8e'; c.globalAlpha = 0.85;
@@ -5465,10 +5572,12 @@ function bindingSigilSprite(shiny) {
   fxCache[ck] = cv;
   return cv;
 }
-function drawBindingSigil(shiny, pulse) {
+function drawBindingSigil(shiny, pulse, pu) {
   const core = shiny ? '#ffd700' : '#8fd6ff';
   const cv = bindingSigilSprite(shiny);
-  ctx.drawImage(cv, -cv.width / 2, -cv.height / 2);
+  let T = null;
+  if (pu) { T = relicTilt(pu); drawRelicTilted(cv, relicEdgeSprite('hex'), pu); ctx.save(); ctx.scale(T.sx, 1); }
+  else ctx.drawImage(cv, -cv.width / 2, -cv.height / 2);
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 0.1 + 0.22 * pulse;
   ctx.drawImage(glowDisc(core), -20, -20, 40, 40);
@@ -5478,12 +5587,18 @@ function drawBindingSigil(shiny, pulse) {
   ctx.fillStyle = core; ctx.fill();
   ctx.beginPath(); ctx.arc(-1.4, -1.6, 1.7, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.8; ctx.fill(); ctx.globalAlpha = 1;
+  if (T) ctx.restore();
 }
 function drawPowerups() {
   for (const pu of G.powerups) {
     ctx.save();
     // gentle bob + slight tilt — calmer than the old spin
     ctx.translate(pu.x, pu.y + Math.sin(pu.rot * 1.6) * 2);
+    // 2026-12-12: a falling relic has a shadow and a trail of its own light
+    if (SKIN.relicDrops && pu.p.key !== 'riftShard') {
+      dropDepthUnder(pu.p.key === 'element' ? (TYPE_COLORS[pu.p.t] || '#ffffff')
+        : pu.p.key === 'pokeball' ? (pu.shiny ? '#ffd700' : '#8fd6ff') : (pu.p.color || '#ffd54f'), pu);
+    }
     ctx.rotate(Math.sin(pu.rot) * 0.1);
     // AFT-023: HIGH-CONTRAST PROJECTILES rings pickups too — a catchable
     // thing must read at a glance against any sky (strokes only)
@@ -5548,6 +5663,9 @@ function drawPowerups() {
       ctx.fillStyle = '#ffd54f'; ctx.fill();
       ctx.lineWidth = 1.4; ctx.strokeStyle = '#e8f5e9';
       ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.stroke();
+    } else if (pu.p.key === 'element' && SKIN.relicDrops) {
+      const cv = elementOrbSprite(pu.p.t);
+      ctx.drawImage(cv, -cv.width / 2, -cv.height / 2);
     } else if (pu.p.key === 'element') {
       // element orb: small glassy sphere holding a type symbol
       const col = TYPE_COLORS[pu.p.t];
@@ -5563,7 +5681,7 @@ function drawPowerups() {
       }
       drawGlyph(ctx, pu.p.t, 0, 0, 7.5, col);
     } else if (pu.p.key === 'pokeball' && SKIN.relicDrops) {
-      drawBindingSigil(!!pu.shiny, 0.5 + 0.5 * Math.sin(G.time * 5 + pu.rot));
+      drawBindingSigil(!!pu.shiny, 0.5 + 0.5 * Math.sin(G.time * 5 + pu.rot), pu);
     } else if (pu.p.key === 'pokeball') {
       ctx.shadowColor = pu.shiny ? '#ffd700' : '#ef5350'; ctx.shadowBlur = pu.shiny ? 20 : 14;
       ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
@@ -5637,7 +5755,7 @@ function drawPowerups() {
     } else if (SKIN.relicDrops) {
       const col = pu.p.color;
       const pulse = 0.5 + 0.5 * Math.sin(G.time * 4 + pu.rot);
-      drawRelicPlate(col, pu.p.icon, pulse);
+      drawRelicPlate(col, pu.p.icon, pulse, pu);
     } else {
       // Power-up capsule: layered halo, gradient body, glass highlight, white
       // glyph, and orbiting sparks. The icon now feels like an active device
@@ -5693,6 +5811,80 @@ function drawPowerups() {
   }
 }
 
+// EFFECTIVENESS MARKS (state.js effMark): SUPER = a gold impact star + two
+// gold up-chevrons rising over the creature; WEAK = a grey shield hexagon
+// snapping round it + one grey down-chevron sinking. Shapes, not words, so
+// they read at a glance at play size. Every stroke is laid over a dark
+// under-stroke so it holds on bright and dark skies. Reads only; strokes
+// and fills, no gradients, no blur.
+function effChevron(x, y, w, up, col, a) {
+  const h = w * 0.5, d = up ? 1 : -1;
+  ctx.globalAlpha = a;
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, y + h / 2 * d); ctx.lineTo(x, y - h / 2 * d); ctx.lineTo(x + w / 2, y + h / 2 * d);
+  ctx.strokeStyle = 'rgba(6,10,22,0.85)'; ctx.lineWidth = 6.5; ctx.stroke();
+  ctx.strokeStyle = col; ctx.lineWidth = 3.6; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
+}
+function drawEffMarks() {
+  const now = G.time;
+  let any = false;
+  for (const br of G.bricks) {
+    if (br.effFxT == null) continue;
+    const age = now - br.effFxT;
+    if (age < 0 || age > 0.62) continue;
+    if (!any) { any = true; ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; }
+    const cx = br.bx + G.fx, cy = br.by + G.fy;
+    const half = Math.max(14, Math.min(46, Math.max(br.w || 30, br.h || 30) * 0.5));
+    const top = cy - half;
+    const k = age / 0.62, fade = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+    if (br.effFxK === 'super') {
+      // the impact star: eight spikes, bright core, punches out then fades
+      if (!br.dead && age < 0.3) {
+        const hx = cx + (br.effFxX || 0), hy = cy + (br.effFxY || 0);
+        const g = age / 0.3, R = 9 + 17 * (1 - Math.pow(1 - g, 3)), r = R * 0.32;
+        ctx.globalAlpha = 1 - g;
+        ctx.beginPath();
+        for (let i = 0; i < 16; i++) {
+          const a = i * Math.PI / 8 + 0.2, rr = i % 2 ? r : R;
+          ctx[i ? 'lineTo' : 'moveTo'](hx + Math.cos(a) * rr, hy + Math.sin(a) * rr);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#ffe9a6'; ctx.fill();
+        ctx.strokeStyle = br.effFxC || '#ffd54f'; ctx.lineWidth = 1.6; ctx.stroke();
+      }
+      // two gold chevrons rise over the creature: "this lands hard"
+      const rise = 16 * (1 - Math.pow(1 - Math.min(1, age / 0.45), 2));
+      const w = Math.max(13, Math.min(20, half * 0.62));
+      effChevron(cx, top - 6 - rise, w, true, '#ffd54f', fade);
+      effChevron(cx, top - 6 - rise - w * 0.5, w, true, '#ffd54f', fade * 0.9);
+    } else if (br.effFxK === 'weak') {
+      // the shield snaps shut round it: a hexagon that settles inward
+      if (!br.dead && age < 0.42) {
+        const g = age / 0.42, R = half * (1.22 - 0.12 * g) + 4;
+        ctx.globalAlpha = (1 - g) * 0.95;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3 - Math.PI / 2;
+          ctx[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(170,190,215,0.16)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(6,10,22,0.7)'; ctx.lineWidth = 5; ctx.stroke();
+        ctx.strokeStyle = '#d5e0ee'; ctx.lineWidth = 2.2; ctx.stroke();
+      }
+      // one grey chevron sinks: "this barely scratches"
+      const sink = 10 * Math.min(1, age / 0.45);
+      const w = Math.max(12, Math.min(18, half * 0.55));
+      effChevron(cx, top - 10 + sink, w, false, '#9fb0c6', fade);
+    } else if (br.effFxK === 'pierce' && !br.dead && age < 0.3) {
+      ctx.globalAlpha = 1 - age / 0.3;
+      ctx.strokeStyle = br.effFxC || '#b39ddb'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(cx, cy, half * 1.1, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+  if (any) ctx.restore();
+}
 // additive shockwave rings — the modern kill pop, drawn before particles
 function drawRings() {
   if (!G.rings.length) return;
@@ -5850,7 +6042,9 @@ function drawAnnounce() {
   // everything but a hero announcement (boss-round reveals) renders as a
   // compact strip tucked under the HUD, sliding in from the top. The centre
   // card remains for serve/menu/draft states and boss drama.
-  const compact = G.state === 'play' && !a.hero;
+  // 2026-12-12: serve joins play — the docked toast is the one in-game card;
+  // the centre card is for hero drama and the screens between fights
+  const compact = (G.state === 'play' || G.state === 'serve') && !a.hero;
   if (compact) { drawAnnounceStrip(a); return; }
   const fadeOut = a.max - a.t < 0.3 ? (a.max - a.t) / 0.3 : 1;
   const alpha = Math.min(fadeOut, a.t < 0.5 ? a.t / 0.5 : 1);
@@ -5963,89 +6157,158 @@ function uiTopLaneY() {
   if (!IS_TOUCH || H < 560) return null;
   return SAFE_T + (W < 560 ? 154 : 112);
 }
-function drawAnnounceStrip(a) {
-  const fadeOut = a.max - a.t < 0.3 ? (a.max - a.t) / 0.3 : 1;
-  const alpha = Math.min(fadeOut, a.t < 0.4 ? a.t / 0.4 : 1);
-  const enter = Math.min(1, (a.max - a.t) / 0.22);
-  // below the full left HUD column (type/rift/build rows) and the corner
-  // buttons on phones; wide screens tuck it right under the wave title.
-  // SHORT viewports (landscape phones) have no free band under the HUD —
-  // the flocks fly there — so the strip uses the mid-screen gap between
-  // the flock band and the ship's lane instead
-  // SHOOTER modes (2026-07-21): the top band is where squads ENTER and
-  // bosses live — the strip was landing on the characters. It now rides the
-  // LOW BAND between the formation floor and the ship's lane. Classic keeps
-  // the under-HUD strip (its wall starts lower and the paddle owns the floor).
-  // AFT-001: on SHORT viewports (375-tall landscape) the low-band formula
-  // wraps back into the top band and lands on the objective pill and the
-  // left HUD rows (combo/element/build end ~y116) — floor it below the whole
-  // banner cluster. Tall screens keep the original low-band placement.
-  // UNDER THE THUMB (owner, 2026-12-12): on a tall TOUCH screen that low
-  // band is exactly where the steering hand is — "things that appear in the
-  // middle of the screen, your finger is on top of". Touch now takes the
-  // lane right under the HUD in every mode (uiTopLaneY); the strip is brief
-  // and near-opaque, and a formation passing behind it is the lesser cost.
-  // Mouse play and short landscape keep the placements above.
-  const y = uiTopLaneY() != null ? uiTopLaneY() : Math.max(SAFE_T + 120, G.mode !== 'classic'
+// THE TOAST (owner, 2026-12-12: "a less intrusive, more informative way for
+// the pop up info boxes to appear"). In live combat a card no longer spans
+// the screen over the flock: it slides in from the LEFT EDGE as a compact
+// glass card under the HUD — a lit medallion carrying the card's own icon
+// (or the creature's portrait), the name, up to three wrapped lines of
+// detail, and a hairline timer that drains so the player knows how long it
+// stays. It leaves the way it came. A card about something on the field
+// POINTS AT IT: while it is up, each subject (TOAST_MARKS — the armoured
+// ones, the veiled spirits, the sentinels, the courier) wears a pulsing
+// ring in the card's colour, and a dotted leader runs from the medallion to
+// the nearest one. Render-only: reads G, writes nothing back.
+const TOAST_MARKS = {
+  'SHELL ARMOR!': b => b.shellArmor,
+  'SPECTRAL VEIL': b => b.specVeil,
+  'SENTINELS GUARD': b => b.subBoss,
+  'A RIFT COURIER!': b => b.courier,
+};
+function toastTop(h) {
+  const lane = uiTopLaneY();
+  if (lane != null) return lane - 27;
+  // mouse play and short landscape keep the old bands (see drawAnnounceStrip)
+  const yc = Math.max(SAFE_T + 120, G.mode !== 'classic'
     ? (G.mode === 'junkie' ? PADDLE_Y() - SHIP_BAND : PADDLE_Y()) - 78
     : H < 560 ? H * 0.42 : SAFE_T + (W < 560 ? 150 : 88));
+  return yc - h / 2;
+}
+// slide in from the left edge (cubic ease), slide back out over the last 0.3s
+function toastSlide(t, max, w, x0) {
+  // settled wherever UI motion is dormant (suite, ?dev, reduce-flash, the
+  // screenshot freeze, the system's reduce-motion)
+  if (!uiMotionLive()) return { dx: 0, k: 1 };
+  const life = max - t;
+  const inK = Math.min(1, life / 0.26), outK = t < 0.3 ? Math.max(0, t / 0.3) : 1;
+  const k = Math.min(1 - Math.pow(1 - inK, 3), outK * outK * (3 - 2 * outK));
+  return { dx: -(w + x0 + 12) * (1 - k), k };
+}
+function drawAnnounceStrip(a) {
+  const phone = W < 560;
+  const x0 = SAFE_L + (phone ? 8 : 14);
+  const medR = phone ? 15 : 17, pad = 10;
+  const textX0 = pad + medR * 2 + 10;           // text column, relative to the card
+  const maxW = Math.min(W - x0 - SAFE_R - 8, phone ? W * 0.8 : 430); // the right side stays open sky
+  const textMaxW = maxW - textX0 - pad - 4;
+  const tSize = phone ? 14 : 15;
   ctx.save();
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.translate(0, -14 * (1 - enter) * (1 - enter));
-  const isGlyph = a.icon && /^[a-z]+$/.test(a.icon);
-  const gR = 8;
-  const sprR = a.spriteId ? 15 : 0;
-  let nameSize = Math.min(15.5, W / 27);
-  ctx.font = `900 ${nameSize}px Orbitron, sans-serif`;
-  const maxTextW = Math.min(W - 70, 470);
-  let nameW = ctx.measureText(a.name).width;
-  if (nameW > maxTextW) {
-    nameSize = Math.max(10, nameSize * maxTextW / nameW);
-    ctx.font = `900 ${nameSize}px Orbitron, sans-serif`;
-    nameW = ctx.measureText(a.name).width;
-  }
-  ctx.font = bodyFont(11, 700);
-  const descW = Math.min(ctx.measureText(a.desc).width, maxTextW);
-  // the sprite medallion owns the strip's LEFT END and the two text lines
-  // centre in what remains (it used to sit inline with the name while the
-  // description centred across the whole strip — straight through it)
-  const sprLead = sprR ? sprR * 2 + 12 : 0;
-  const lead = isGlyph ? gR * 2 + 8 : 0;
-  const pillW = Math.min(W - 12, Math.max(nameW + lead, descW) + sprLead + 44);
-  const tcx = W / 2 + sprLead / 2;
-  const pillH = a.desc ? 54 : 34;
-  claimSurface('announceStrip', W / 2 - pillW / 2, y - pillH / 2, pillW, pillH);
-  stripRectLive = { x: W / 2 - pillW / 2, y: y - pillH / 2, w: pillW, h: pillH }; stripRectAt = performance.now();
-  // AFT-030: the strip is a kit panel — hairline edged in the card's colour
-  // with ONE accent bar, the same language as every HUD plate
-  ctx.globalAlpha = alpha;
-  uiPanel(W / 2 - pillW / 2, y - pillH / 2, pillW, pillH, { r: 12, accent: a.color, bar: 'left' });
-  const nameY = a.desc ? y - 11 : y;
-  ctx.font = `900 ${nameSize}px Orbitron, sans-serif`;
-  ctx.fillStyle = a.color;
-  const half = (nameW + lead) / 2;
-  let lx = tcx - half;
-  if (sprR) {
-    const spr = getSprite(a.spriteId, a.spriteShiny);
-    const sx0 = W / 2 - pillW / 2 + 12;
-    if (spr.complete && spr.naturalWidth) {
-      ctx.save();
-      ctx.beginPath(); ctx.arc(sx0 + sprR, y, sprR - 1, 0, Math.PI * 2); ctx.clip();
-      ctx.drawImage(spr, sx0, y - sprR, sprR * 2, sprR * 2);
-      ctx.restore();
-      ctx.beginPath(); ctx.arc(sx0 + sprR, y, sprR, 0, Math.PI * 2);
-      ctx.strokeStyle = a.color; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${tSize}px Orbitron, sans-serif`;
+  const nameW = Math.min(textMaxW, ctx.measureText(a.name).width);
+  ctx.font = bodyFont(11.5, 700);
+  let lines = a.desc ? wrapText(a.desc, textMaxW) : [];
+  if (lines.length > 3) lines = lines.slice(0, 3);
+  let descW = 0;
+  for (const l of lines) descW = Math.max(descW, Math.min(textMaxW, ctx.measureText(l).width));
+  const w = Math.min(maxW, textX0 + Math.max(nameW, descW) + pad + 8);
+  const h = lines.length ? 30 + lines.length * 15 : 36;
+  const top = toastTop(h);
+  const S = toastSlide(a.t, a.max, w, x0);
+  const x = x0 + S.dx;
+  claimSurface('announceStrip', x0, top, w, h);
+  stripRectLive = { x: x0, y: top, w, h }; stripRectAt = performance.now();
+  const mx = x + pad + medR, my = top + Math.min(h / 2, 8 + medR + 2);
+  // drawn UNDER the card, so a ring never crosses its words
+  // POINT AT IT: the card's subjects wear its colour while it is up
+  const pred = TOAST_MARKS[a.name];
+  if (pred && S.k > 0.6 && G.state === 'play') {
+    const subs = G.bricks.filter(b => !b.dead && pred(b));
+    if (subs.length) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+      const fadeM = Math.min(1, a.t / 0.5);
+      let near = null, nd = 1e9;
+      ctx.lineWidth = 2;
+      for (const b of subs.slice(0, 10)) {
+        const cx = b.bx + G.fx, cy = b.by + G.fy;
+        if (cx > x0 - 4 && cx < x0 + w + 4 && cy > top - 4 && cy < top + h + 4) continue; // behind the card: the card already names it
+        const r = Math.max(16, Math.max(b.w || 30, b.h || 30) * 0.62) + pulse * 4;
+        ctx.globalAlpha = (0.5 + 0.4 * pulse) * fadeM;
+        ctx.strokeStyle = 'rgba(6,10,22,0.7)'; ctx.lineWidth = 4.5;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = a.color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+        const d = Math.hypot(cx - mx, cy - my);
+        if (d < nd) { nd = d; near = { cx, cy, r }; }
+      }
+      // the leader leaves the card's lower edge under the medallion
+      const sx = mx, sy = near.cy > top + h ? top + h + 3 : top - 3;
+      const L = Math.hypot(near.cx - sx, near.cy - sy);
+      if (near && L > near.r + 14) {
+        const ux = (near.cx - sx) / L, uy = (near.cy - sy) / L;
+        ctx.globalAlpha = 0.55 * fadeM;
+        ctx.setLineDash([3, 5]); ctx.lineDashOffset = -performance.now() / 40;
+        ctx.strokeStyle = a.color; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(near.cx - ux * near.r, near.cy - uy * near.r); ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
   }
-  if (isGlyph) { drawGlyph(ctx, a.icon, lx + gR, nameY, gR, a.color); lx += gR * 2 + 8; }
-  ctx.textAlign = 'left';
-  ctx.fillText(a.name, lx, nameY);
-  if (a.desc) {
-    ctx.textAlign = 'center';
-    ctx.font = bodyFont(11, 700);
+  ctx.globalAlpha = 1;
+  // the card: smoked glass, one accent bar in the card's colour
+  ctx.globalAlpha = 0.92;
+  uiPanel(x, top, w, h, { r: 12, accent: a.color, bar: 'left' });
+  // the drain line: how long the card stays
+  const left = Math.max(0, Math.min(1, a.t / a.max));
+  ctx.globalAlpha = 0.6;
+  ctx.fillStyle = a.color;
+  ctx.fillRect(x + 12, top + h - 3, (w - 24) * left, 1.5);
+  // the medallion: a lit disc holding the icon or the portrait
+  const pop = 0.7 + 0.3 * Math.min(1, S.k * 1.15);
+  const mr = medR * pop;
+  ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.arc(mx, my + 1.5, mr, 0, Math.PI * 2); ctx.fillStyle = UI_LIP; ctx.fill();
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(10,15,32,0.96)'; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = a.color; ctx.stroke();
+  ctx.globalAlpha = 0.35; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(mx, my, mr - 2.5, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke();
+  ctx.globalAlpha = 1;
+  let drewArt = false;
+  if (a.spriteId) {
+    const spr = getSprite(a.spriteId, a.spriteShiny);
+    if (spr.complete && spr.naturalWidth) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(mx, my, mr - 2, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(spr, mx - mr, my - mr, mr * 2, mr * 2);
+      ctx.restore();
+      drewArt = true;
+    }
+  }
+  if (!drewArt) {
+    if (a.icon && /^[a-z]+$/.test(a.icon)) drawGlyph(ctx, a.icon, mx, my, mr * 0.6, a.color);
+    else if (a.icon) {
+      ctx.textAlign = 'center'; ctx.fillStyle = a.color;
+      ctx.font = `900 ${Math.round(mr)}px Orbitron, sans-serif`;
+      ctx.fillText(a.icon, mx, my + 1);
+    } else {
+      ctx.fillStyle = a.color;
+      ctx.beginPath(); ctx.moveTo(mx, my - mr * 0.45); ctx.lineTo(mx + mr * 0.45, my);
+      ctx.lineTo(mx, my + mr * 0.45); ctx.lineTo(mx - mr * 0.45, my); ctx.closePath(); ctx.fill();
+    }
+  }
+  // the words
+  const tx = x + textX0;
+  const nameY = lines.length ? top + 15 : top + h / 2;
+  fitLabel(a.name, tx, nameY, { size: tSize, min: 9, weight: 900, color: a.color, maxW: textMaxW, align: 'left', clamp: false });
+  if (lines.length) {
+    ctx.font = bodyFont(11.5, 700);
     ctx.fillStyle = UI.ink;
-    ctx.globalAlpha = alpha;
-    ctx.fillText(a.desc, tcx, y + 13, Math.min(maxTextW, pillW - sprLead - 28));
+    ctx.textAlign = 'left';
+    lines.forEach((l, i) => {
+      if (i === 2 && a.desc && wrapText(a.desc, textMaxW).length > 3) {
+        fitLabel(l + '…', tx, top + 32 + i * 15, { size: 11.5, min: 9, weight: 700, color: UI.ink, maxW: textMaxW,
+          align: 'left', clamp: false, family: "Verdana, 'Segoe UI', system-ui, sans-serif" });
+      } else ctx.fillText(l, tx, top + 32 + i * 15, textMaxW);
+    });
   }
   ctx.restore();
 }
@@ -6874,21 +7137,33 @@ function drawCombatNotice() {
   // screen the combat notice waits its turn (its clock pauses in update),
   // so two banners can never stack in the same band.
   if (announceLive()) return;
-  // shooters: ride the LOW BAND under the announce strip, never the flock
-  // zone; classic: the first free band under the status row
-  const y = G.mode !== 'classic'
-    ? (G.mode === 'junkie' ? PADDLE_Y() - SHIP_BAND : PADDLE_Y()) - 42
-    : SAFE_T + HUD_BAR_H + HUD_ROW_H + 8;
-  const alpha = Math.min(1, n.t / Math.min(0.25, n.max));
-  const size = W < 560 ? UI.small : UI.label;
+  // 2026-12-12: the notice is a one-line TOAST in the same left-docked slot
+  // as the announcement card (they never share a moment), sliding in from
+  // the edge. Touch play keeps it in the top lane, clear of the thumb — it
+  // used to sit right above the ship. Mouse play keeps the old bands.
+  const phone = W < 560;
+  const size = phone ? UI.small : UI.label;
+  const x0 = SAFE_L + (phone ? 8 : 14);
+  const h = 30;
+  const lane = uiTopLaneY();
+  const y = lane != null ? lane - 27
+    : G.mode !== 'classic' ? (G.mode === 'junkie' ? PADDLE_Y() - SHIP_BAND : PADDLE_Y()) - 42
+      : SAFE_T + HUD_BAR_H + HUD_ROW_H + 8;
   ctx.save();
-  ctx.globalAlpha = alpha;
   ctx.font = `900 ${size}px Orbitron, sans-serif`;
-  const w = Math.min(W * 0.86, ctx.measureText(n.text).width + 40);
-  claimSurface('combatNotice', W / 2 - w / 2, y, w, 28);
-  uiPanel(W / 2 - w / 2, y, w, 28, { r: 10, accent: n.color, bar: 'left' });
+  const w = Math.min(W - x0 - SAFE_R - 8, ctx.measureText(n.text).width + 46);
+  const S = toastSlide(n.t, n.max, w, x0);
+  const x = x0 + S.dx;
+  claimSurface('combatNotice', x0, y, w, h);
+  ctx.globalAlpha = 0.94;
+  uiPanel(x, y, w, h, { r: 10, accent: n.color, bar: 'left' });
+  // a small lit diamond in the notice's colour: its icon
+  const dx = x + 16, dy = y + h / 2;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = n.color;
+  ctx.beginPath(); ctx.moveTo(dx, dy - 5); ctx.lineTo(dx + 5, dy); ctx.lineTo(dx, dy + 5); ctx.lineTo(dx - 5, dy); ctx.closePath(); ctx.fill();
   ctx.textBaseline = 'middle';
-  fitLabel(n.text, W / 2 + 2, y + 14.5, { size, min: 8.5, weight: 900, color: n.color, maxW: w - 26, zone: 'banner' });
+  fitLabel(n.text, x + 28, y + h / 2 + 0.5, { size, min: 8.5, weight: 900, color: n.color, maxW: w - 38, align: 'left', clamp: false, zone: 'banner' });
   ctx.restore();
 }
 // ── the CONTROL DOCK ────────────────────────────────────────────────────────
@@ -12032,6 +12307,7 @@ function render() {
     drawRiteFx();      // AFT-020: totem rites + the moon + the thief's charge
     drawChaseFx();     // AFT-020: the charge band + the pair's chains
     drawBricks();
+    drawEffMarks();
     drawFragments();
     drawShield();
     drawPowerups();

@@ -698,27 +698,34 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
         G.surgeFlash = Math.max(G.surgeFlash || 0, 0.4);
       }
       if (element === G.ballElement) G.resistStreak = 0;
+      // the hit SHOWS it on the creature every time (owner, 2026-12-12: make
+      // super effective / weak obvious) — the words only teach, once a realm
+      effMark(br, 'super', TYPE_COLORS[element] || '#ffd54f', sx, sy);
       if (G.seCD <= 0) {
         // PRISM AMPLIFY proc: the notice itself reports the boosted multiplier
-        setCombatNotice(upgN('amplify') ? 'SUPER EFFECTIVE · AMPLIFIED 2.6×' : 'SUPER EFFECTIVE · 2× DAMAGE',
-          upgN('amplify') ? '#80e8ff' : '#ffd54f');
+        if (effTeach(upgN('amplify') ? 'amp' : 'super')) {
+          setCombatNotice(upgN('amplify') ? 'SUPER EFFECTIVE · AMPLIFIED 2.6×' : 'SUPER EFFECTIVE · 2× DAMAGE',
+            upgN('amplify') ? '#80e8ff' : '#ffd54f');
+        }
         SFX.superFx();
         G.seCD = 0.45;
       }
     } else if ((RESIST[element] || []).includes(br.poke.t) && (upgN('prismX') || G.secretUpg.lens)) {
       // OMNI LENS proc: this hit WOULD have been resisted — say the capstone
       // just pierced it, so the upgrade never feels like a silent no-op
+      effMark(br, 'pierce', '#b39ddb', sx, sy);
       if (G.seCD <= 0) {
-        setCombatNotice('OMNI LENS · RESIST PIERCED', '#b39ddb', 1.1);
+        if (effTeach('lens')) setCombatNotice('OMNI LENS · RESIST PIERCED', '#b39ddb', 1.1);
         G.seCD = 0.45;
       }
     } else if ((RESIST[element] || []).includes(br.poke.t)) {
       // resisted hits barely scratch — gentler on Easy, brutal beyond
       dmg *= SETTINGS.preset === 'easy' ? 0.5 : 0.25;
+      effMark(br, 'weak', '#c9d6e6', sx, sy);
       if (G.seCD <= 0) {
         // AFT-023: the advice must be actionable IN THIS MODE — the shooter
         // modes have no ball; their answer is an element pickup
-        setCombatNotice(G.mode === 'classic' ? 'RESISTED · CHANGE BALL TYPE'
+        if (effTeach('weak')) setCombatNotice(G.mode === 'classic' ? 'RESISTED · CHANGE BALL TYPE'
           : 'RESISTED · CATCH AN ELEMENT PICKUP', '#b0bec5');
         tone(180, 0.1, 'sine', 0.04, -60);
         G.seCD = 0.45;
