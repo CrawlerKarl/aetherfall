@@ -11957,6 +11957,22 @@ function hintPill(text, y, color = '#a9d4ff') {
   ctx.restore();
 }
 
+// `?fps` on the URL: a small frame-rate readout in the top-left corner, so a
+// player can report what their phone is doing (FPS · work ms · effects rung).
+const FPS_READOUT = (() => { try { return new URLSearchParams(location.search).has('fps'); } catch (e) { return false; } })();
+function drawFpsReadout() {
+  const cad = PERF.cadenceRecent(30), fps = cad > 0 ? 1000 / cad : 0;
+  const txt = Math.round(fps) + ' FPS · ' + PERF.recent(30).toFixed(1) + ' MS · FX ' + effectsLevel()
+    + (typeof PACE !== 'undefined' && PACE.high ? ' · 60 CAP' : '');
+  ctx.save();
+  ctx.font = '700 10px Orbitron, sans-serif';
+  const w = ctx.measureText(txt).width + 14;
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(SAFE_L + 4, SAFE_T + 2, w, 18);
+  ctx.fillStyle = fps >= 55 ? '#7ee0a0' : fps >= 40 ? '#ffd54f' : '#ff8a80';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(txt, SAFE_L + 11, SAFE_T + 11.5);
+  ctx.restore();
+}
 function drawCursor() {
   if (IS_TOUCH) return; // a cursor ring under a finger just looks misaligned
   if (G.state === 'play' || G.state === 'serve') return;
@@ -12040,6 +12056,7 @@ function render() {
   drawAetherArtLoading();
   drawBossReveal(); // AFT-002: modal, above HUD and overlays
   uiFlushRings(); // travelling selection highlights
+  if (FPS_READOUT) drawFpsReadout();
   uiDrawTransition(); // the outgoing screen leaves over everything
   drawCursor();
 }

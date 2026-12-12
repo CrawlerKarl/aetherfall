@@ -1435,12 +1435,12 @@ function fsAdvance(fs, lift) {
 }
 // draw the realm's flightscape at `lift` (0 grounded … 1 airborne).
 // opts.still: the frozen rung-3 plate (scroll 0, every layer, no events).
-// The strips fade in over the LATER part of the take-off (lift 0.45 → 1):
+// The strips fade in over the LATER part of the take-off (lift 0.7 → 1):
 // the landmarks are still sinking early on, and the two stacks overlapping
 // for the whole climb would double the backdrop's painted area on exactly
 // the frames a boss entrance is busiest. Airborne, it is cost-neutral.
 function fsLiftAlpha(lift) {
-  const u = Math.max(0, Math.min(1, (lift - 0.45) / 0.55));
+  const u = Math.max(0, Math.min(1, (lift - 0.7) / 0.3)); // 2026-12-12: a shorter overlap with the sinking landmarks (the take-off peak was ~4 screens)
   return u * u * (3 - 2 * u);
 }
 function drawFlightscape(c, fs, lift, par, opts) {
