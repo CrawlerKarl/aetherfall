@@ -11444,26 +11444,20 @@ function drawAetherArtLoading() {
   // covers the gap, so a healthy stream stays silent while you play; only a
   // FAILED one speaks up there
   if (!s.failed && (G.state === 'play' || G.state === 'serve' || G.state === 'resolve')) return;
-  const compact = G.state !== 'menu';
-  const w = Math.min(W - 24 - SAFE_L - SAFE_R, compact ? 292 : 356);
-  const h = compact ? 44 : 62;
-  const x = SAFE_L + (W - SAFE_L - SAFE_R - w) / 2;
-  const y = H - SAFE_B - h - (IS_TOUCH ? 12 : 18);
+  // 2026-12-12: this used to be a two-line plate parked on the bottom action
+  // row ("PLAYABLE NOW · PROCEDURAL ART IS ACTIVE DURING THE STREAM") — words
+  // nobody needs, on top of the buttons they do. A healthy stream is now one
+  // thin progress line along the top edge; only a FAILED one gets words.
   ctx.save();
-  uiSlab(x, y, w, h, 10, 'rgba(16,21,44,0.95)', s.failed ? '#ff8a80' : '#80d8ff', 1.5);
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.font = '800 9px Orbitron, sans-serif'; ctx.fillStyle = '#f4f8ff';
-  const label = s.pending ? s.label + ' · ' + s.settled + '/' + s.requested
-    : 'PRODUCTION ART FALLBACK · ' + s.failed + ' UNAVAILABLE';
-  ctx.fillText(label, x + 12, y + 15, w - 24);
   if (s.pending) {
-    const p = s.requested ? s.settled / s.requested : 1;
-    roundRect(x + 12, y + 27, w - 24, 5, 2.5); ctx.fillStyle = '#17243b'; ctx.fill();
-    roundRect(x + 12, y + 27, (w - 24) * p, 5, 2.5); ctx.fillStyle = '#5affc3'; ctx.fill();
-  }
-  if (!compact) {
-    ctx.font = bodyFont(9, 700); ctx.fillStyle = '#b9c8d8';
-    ctx.fillText('PLAYABLE NOW · PROCEDURAL ART IS ACTIVE DURING THE STREAM', x + 12, y + 47, w - 24);
+    const p = s.requested ? s.settled / s.requested : 1, y0 = SAFE_T;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(0, y0, W, 3);
+    ctx.fillStyle = '#5affc3'; ctx.fillRect(0, y0, W * Math.max(0.04, p), 3);
+  } else {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = Math.min(W - 24 - SAFE_L - SAFE_R, 300), x = SAFE_L + (W - SAFE_L - SAFE_R - w) / 2, y = SAFE_T + 6;
+    uiSlab(x, y, w, 30, 10, 'rgba(16,21,44,0.95)', '#ff8a80', 1.5);
+    fitLabel('SOME ART DID NOT LOAD · USING BUILT-IN ART', x + w / 2, y + 15, { size: 9.5, min: 8, weight: 800, color: UI.ink, maxW: w - 20 });
   }
   ctx.restore();
 }
