@@ -163,8 +163,8 @@ const TOGGLES = [
   // depending on the mood that I'm in"): cycles SETTINGS.menuSong through
   // every title song. The list and the names live in audio.js (TITLE_SONGS
   // / titleSongName), which parses after this file — hence the getters.
-  { key: 'menuSong', label: 'TITLE MUSIC', get cycle() { return TITLE_SONGS; },
-    fmt: v => titleSongName(v), color: '#80d8ff' },
+  { key: 'menuSong', label: 'TITLE MUSIC', get cycle() { return titleSongCycle(); },
+    fmt: () => titleSongName(titleSongKey()), color: '#80d8ff' }, // unset = the default song
   // AFT-018: a cycle, not a boolean — AUTO degrades decorative work
   // when the moving frame average exceeds budget; FULL never degrades;
   // REDUCED always runs lean; MINIMAL (AFT-025) pins the deepest rung —

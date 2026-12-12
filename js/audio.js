@@ -581,7 +581,7 @@ const TITLE_SONGS = Object.freeze(['menu', 'menuHeroic', 'menuDark', 'menuTide',
   'menuTideWarm', 'menuHearthSong', 'menuEmber', 'menuLantern', 'menuSkyhall']);
 // The DEFAULT title song, and the fallback for an unknown stored value:
 // 'menu' (OVERTURE), 'menuHeroic' (IGNITION), 'menuDark' (DEAD ORBIT)…
-const MUSIC_MENU = 'menuDark'; // DEAD ORBIT — the owner's pick, 2026-12-12
+const MUSIC_MENU = 'menuEmber'; // EMBERWAKE — the owner's pick, 2026-12-12 ("emberwake works well"); DEAD ORBIT before it
 // the song the title screen plays now — a stored value that names no title
 // song (a typo, a removed song, a corrupt save) falls back to the default
 function titleSongKey() {
@@ -589,7 +589,26 @@ function titleSongKey() {
   return TITLE_SONGS.includes(k) && MUSIC_SONGS[k] ? k : MUSIC_MENU;
 }
 function titleSongName(k) { const S = MUSIC_SONGS[k]; return S ? (S.theme ? S.theme.title : S.title) : '?'; }
-if (typeof SETTINGS !== 'undefined') SETTINGS.menuSong = titleSongKey(); // normalise once at boot
+// SETTINGS.menuSong is stored ONLY when the player picks a song, so moving
+// the default (DEAD ORBIT → EMBERWAKE) reaches everyone who never chose.
+// The first build wrote its default ('menuDark') into every save at boot —
+// a stored 'menuDark' without the v2 marker is that, not a choice, and is
+// dropped once; from v2 on, a stored value always means the player chose it.
+function migrateMenuSong(st) {
+  if (!st) return st;
+  if (st.menuSongV !== 2 && st.menuSong === 'menuDark') delete st.menuSong;
+  if (st.menuSong != null && !TITLE_SONGS.includes(st.menuSong)) delete st.menuSong;
+  st.menuSongV = 2;
+  return st;
+}
+if (typeof SETTINGS !== 'undefined') migrateMenuSong(SETTINGS);
+// the TITLE MUSIC row's cycle: with nothing chosen yet the next tap must go
+// to the song AFTER the default (the row cycles from what is playing)
+function titleSongCycle() {
+  if (typeof SETTINGS !== 'undefined' && TITLE_SONGS.includes(SETTINGS.menuSong)) return TITLE_SONGS;
+  const i = TITLE_SONGS.indexOf(MUSIC_MENU);
+  return TITLE_SONGS.slice(i + 1).concat(TITLE_SONGS.slice(0, i + 1));
+}
 // per-section mix levels: lead · pad · drums · bass · harp
 const SONG_LEVELS = {
   INTRO: [0.6, 0.8, 0.45, 0.5, 0.95], RISER: [0.6, 0.85, 0.75, 0.85, 0],
@@ -597,6 +616,62 @@ const SONG_LEVELS = {
   B: [1, 1, 1, 1, 0.62], B2: [1.1, 1.15, 1.1, 1.08, 0.68], B3: [1.12, 1.18, 1.14, 1.1, 0.68],
   BRIDGE: [0.62, 0.72, 0.22, 0.5, 0.5], BREAK: [0.58, 0.7, 0.36, 0.56, 0.5],
 };
+// ---- THE WARM SCORE (AETHERFALL, 2026-12-12) -------------------------------
+// The owner picked EMBERWAKE ("emberwake works well") as the basis for the
+// whole soundtrack. AETHERFALL re-voices all nine realm songs in its family
+// — and the nine boss songs on the SKYHALL template — through THIS overlay,
+// keyed by realm index, applied in songSpec() whenever the skin is not the
+// progression, tempo and groove) is untouched, so every realm still differs
+// suite pins its pattern hash). What the overlay sets:
+//   cfg.voice      the realm's FEATURED voice (verse lead + bridge swell) —
+//                  nine different warm voices for nine realms
+//   cfg.kit/tone   the felt kit (9; bosses the felt WAR kit 10) and a dark
+//                  melodic roll-off; bosses ride cfg.toneHeat, which opens
+//                  only to 6.6 kHz at last stand (the old score: 12 kHz)
+//   cfg.heatLayer  heat ≥1 doubles the lead an octave BELOW on a soft horn
+//                  (the old layer: a square sparkle an octave above)
+//   cfg.heatVoice  heat 2's extra harmony voice (the old one: a square pulse)
+//   song.*         the arranger voices (hero/harm/ctr/octv/desc/call), the
+//                  bed (bosses gain a low cello ostinato), the stabs on a
+//                  soft horn, no chimes, the bass drive, levels, and an
+//                  octave drop (leadShift) wherever a realm sang above ~F5
+// Boss heat still escalates through bossMusicHeat(): faster/denser drums,
+// flams, crashes, bass saturation, the low horn layer, the harmony — weight
+// and density, never brighter top notes.
+const AETHER_WARM = ['epiano', 'clarinet', 'cello', 'softhorn', 'choir', 'softarp', 'warmsaw', 'ocarina', 'flute', 'horn', 'strings'];
+const AETHER_SCORE = (() => {
+  // realm order: Greenspell Marches · Belltower Reaches · Drowned Expanse · Foundry Peaks · Chrome Sprawl · Spire of Glass · Rift Atolls · The Crucible · Sundered Cradle
+  const voice = ['epiano', 'flute', 'clarinet', 'cello', 'warmsaw', 'strings', 'ocarina', 'softhorn', 'horn'];
+  const hero = ['cello', 'cello', 'softhorn', 'softhorn', 'cello', 'choir', 'cello', 'horn', 'strings'];
+  const harm = ['softhorn', 'softhorn', 'cello', 'choir', 'softhorn', 'cello', 'softhorn', 'cello', 'softhorn'];
+  const ctr = ['clarinet', 'clarinet', 'flute', 'clarinet', 'epiano', 'clarinet', 'flute', 'clarinet', 'cello'];
+  const calm = [false, true, false, false, false, true, true, false, false]; // the calmest realms take HEARTHSONG's slow piano bed
+  const drive = [true, false, true, false, true, false, false, true, true];  // the EMBERWAKE bass eighths
+  const shift = [-12, -12, -12, -12, 0, 0, -12, -12, -12];                     // keep every summit near A5
+  // loudness match (measured with audio-lab --mix against the title songs): an overall trim and the bed level per realm
+  const rLv = [1, 0.93, 0.95, 1, 1, 0.85, 0.95, 1, 1], rBed = [0.75, 0.6, 0.4, 0.75, 1, 0.5, 0.35, 0.6, 0.75];
+  const rLead = [1, 1, 0.86, 1, 1, 1, 0.88, 1, 1]; // the clarinet and ocarina verses sit forward — trim the lead only
+  const bVoice = ['horn', 'cello', 'softhorn', 'clarinet', 'warmsaw', 'strings', 'cello', 'horn', 'strings'];
+  const bHero = ['softhorn', 'horn', 'strings', 'softhorn', 'horn', 'softhorn', 'strings', 'softhorn', 'horn'];
+  const bLv = [0.95, 1, 0.93, 0.93, 1, 0.97, 1, 0.95, 0.97], bBed = [0.4, 0.55, 0.4, 0.4, 0.55, 0.45, 0.5, 0.4, 0.45];
+  const route = [], boss = [];
+  for (let i = 0; i < 9; i++) {
+    route.push(Object.freeze({
+      cfg: { voice: voice[i], kit: 9, tone: 4600 },
+      song: { hero: hero[i], harm: harm[i], ctr: ctr[i], octv: 'choir', desc: 'choir', call: 'softhorn', glock: false,
+        bed: calm[i] ? 'epiano' : 'softarp', bedSub: calm[i] ? 4 : 2, bedLv: rBed[i], bassA: drive[i] ? 'eighths' : undefined,
+        leadShift: shift[i], levels: [0.93 * rLv[i] * rLead[i], 1.05 * rLv[i], 0.75 * rLv[i], 0.93 * rLv[i], rLv[i]] },
+    }));
+    boss.push(Object.freeze({
+      cfg: { voice: bVoice[i], kit: 10, toneHeat: [5000, 5700, 6600], heatLayer: 'softhorn', heatVoice: 'cello' },
+      song: { hero: bHero[i], harm: bVoice[i] === 'cello' || bHero[i] === 'cello' ? 'softhorn' : 'cello', ctr: 'clarinet', octv: 'choir', desc: 'choir', glock: false,
+        stab: 'softhorn', bossBed: 'cello', bedSub: 2, bedLv: bBed[i], leadShift: shift[i], levels: [bLv[i], bLv[i], 0.9 * bLv[i], bLv[i], bLv[i]] },
+    }));
+  }
+  return Object.freeze({ route: Object.freeze(route), boss: Object.freeze(boss) });
+})();
+// its authored voices bit-for-bit)
+function aetherScoreOn() { return typeof SKIN !== 'undefined' && !!SKIN && !(SKIN.id === 'pokemon'); }
 function songSpec(genIdx, boss, variant) {
   const gi = Math.max(0, Math.min(ADVENTURE_MUSIC.length - 1, genIdx | 0));
   const m = variant ? MUSIC_SONGS[variant] : null;
@@ -606,7 +681,11 @@ function songSpec(genIdx, boss, variant) {
     const cfg = Object.assign(musicTheme(m.of, false), { bpm: m.bpm, title: m.title, menu: true });
     return { cfg, S: Object.assign({}, base, m) };
   }
-  return { cfg: musicTheme(gi, boss), S: (boss ? MUSIC_SONGS.boss : MUSIC_SONGS.route)[gi] };
+  const cfg = musicTheme(gi, boss), S = (boss ? MUSIC_SONGS.boss : MUSIC_SONGS.route)[gi];
+  // AETHERFALL plays the realm songs re-voiced in the EMBERWAKE family (the
+  const O = aetherScoreOn() ? (boss ? AETHER_SCORE.boss : AETHER_SCORE.route)[gi] : null;
+  if (!O) return { cfg, S };
+  return { cfg: Object.assign(cfg, O.cfg), S: Object.assign({}, S, O.song) };
 }
 
 let musicPat = null;
@@ -628,7 +707,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
   const fifthIdx = (() => { let b = 0; for (let i = 0; i < n; i++) if (Math.abs(sc[i] - 7) < Math.abs(sc[b] - 7)) b = i; return b; })();
   const dom = S.dom != null ? S.dom : fifthIdx;
   const near = r => { const x = md(r); return x > n / 2 ? x - n : x; }; // smallest signed transposition
-  const leadBase = cfg.root + (cfg.root >= 66 ? 0 : 12);
+  const leadBase = cfg.root + (cfg.root >= 66 ? 0 : 12) + (S.leadShift || 0); // leadShift: an octave move (the warm score sings lower)
   // ---- form + harmony
   const intro = [boss ? 'RISER' : 'INTRO', boss ? 2 : (S.introBars || 4)]; // a song may ask for a shorter drift-in
   const form = [intro].concat(S.form), secs = [];
@@ -921,7 +1000,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
   }
   // ---- harp: broken chords inside a fixed window (eighths in the verse and
   // chorus, quarters on alternate bridge bars, silent in boss songs)
-  if (!boss) for (const sec of secs) for (let b = 0; b < sec.bars; b++) {
+  if (!boss || S.bossBed) for (const sec of secs) for (let b = 0; b < sec.bars; b++) { // (S.bossBed: a boss song's low ostinato)
     const bar = sec.bar + b, r = chordAt(bar), pool = [];
     for (let d = -2 * n; d <= 3 * n; d++) { const s = semi(d); if (s >= -5 && s <= 14 && isCT(d, r)) pool.push(d); }
     if (!pool.length) continue;
@@ -930,7 +1009,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
     const up = []; for (let i = 0; i < pool.length; i++) up.push(pool[i]); for (let i = pool.length - 2; i > 0; i--) up.push(pool[i]);
     for (let s = 0, i = (b * 3) % up.length; s < 16; s += sub, i++) {
       const d = up[i % up.length];
-      pat.harp[bar * 16 + s] = { n: leadBase - 12 + semi(d), len: sub, v: (s % 8 === 0 ? 1 : 0.8) * (S.bedLv || 1), i: S.bed || 'harp' };
+      pat.harp[bar * 16 + s] = { n: leadBase - 12 + (S.bedLift || 0) + semi(d), len: sub, v: (s % 8 === 0 ? 1 : 0.8) * (S.bedLv || 1), i: (boss && S.bossBed) || S.bed || 'harp' };
     }
   }
   // ---- boss brass stabs: root + fifth on the accents of every chorus and break bar
@@ -939,7 +1018,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
     for (let b = 0; b < sec.bars; b++) {
       const bar = sec.bar + b, r = md(chordAt(bar));
       const hits = sec.kind === 'chorus' ? [0, 6, 10] : sec.kind === 'bridge' ? [0] : (b === sec.bars - 1 ? [12] : []);
-      for (const s of hits) pat.stab[bar * 16 + s] = { n: leadBase - 12 + semi(r), n2: leadBase - 12 + semi(fifthOf(r)), len: 2, v: s ? 0.8 : 1, i: 'brass' };
+      for (const s of hits) pat.stab[bar * 16 + s] = { n: leadBase - 12 + semi(r), n2: leadBase - 12 + semi(fifthOf(r)), len: 2, v: s ? 0.8 : 1, i: S.stab || 'brass' };
     }
   }
   // ---- strings pad: three voices, smooth voice-leading, common tones held
@@ -1084,6 +1163,8 @@ const VOICE_PATCHES = {
   cello:   { lvl: 1.45, w1: 'sawtooth', w2: 'sawtooth', det: 7, cut: 1.6, f0: 0.5, env: 1.25, fa: 0.14, fdec: 0.35, q: 0.7, a: 0.09, d: 0.3, s: 0.9, len: 1.3, vib: true },
   softhorn:{ lvl: 1.6, w1: 'sawtooth', w2: 'triangle', det: 4, mix2: 1, cut: 1.5, f0: 0.4, env: 1.5, fa: 0.1, fdec: 0.35, q: 0.7, a: 0.06, d: 0.3, s: 0.84, len: 1.05, vib: true },
   choir:   { lvl: 2.0, w1: 'triangle', w2: 'sine', det: 6, mul2: 2, mix2: 0.3, cut: 2.2, f0: 0.7, env: 1.2, fa: 0.2, fdec: 0.4, q: 0.6, a: 0.16, d: 0.4, s: 0.92, len: 1.35, vib: true },
+  warmsaw: { lvl: 1.0, w1: 'sawtooth', w2: 'sawtooth', det: 10, cut: 1.5, f0: 0.6, env: 1.4, fa: 0.05, fdec: 0.3, q: 1.0, a: 0.025, d: 0.25, s: 0.8, len: 1, vib: true }, // a soft analog lead (the sci-fi side)
+  ocarina: { lvl: 1.7, w1: 'sine', w2: 'triangle', det: 0, mix2: 0.4, cut: 3, env: 1.2, fdec: 0.2, q: 0.5, a: 0.03, d: 0.2, s: 0.85, len: 1.05, vib: true },
   softarp: { lvl: 1.8, w1: 'triangle', w2: 'sine', det: 2, mix2: 0.5, cut: 2.2, env: 1.5, fdec: 0.12, q: 0.6, a: 0.008, d: 0.16, s: 0.35, len: 1 },
 };
 // Per-region drum kit flavour (index = region): kick pitch/decay, snare body
@@ -1101,6 +1182,9 @@ const MUSIC_KITS = [
   // felt (title songs only): a round, quieter kick with no beater click, dark snare,
   // soft dark hats, a crash at half level (kv/kc/hv/cv: kick/click/hat/crash trims)
   { k: 112, kd: 0.28, sn: 175, shp: 850, sd: 0.15, hhp: 5600, hd: 0.022, kv: 0.6, kc: 0, hv: 0.7, cv: 0.45 },
+  // felt WAR kit (the warm score's boss songs): the felt kit with a fuller kick,
+  // a firmer snare and a little more crash — punch from weight, not brightness
+  { k: 118, kd: 0.3, sn: 190, shp: 1000, sd: 0.15, hhp: 6000, hd: 0.024, kv: 0.85, kc: 0.25, hv: 0.8, cv: 0.6 },
 ];
 // The mix (linear gains at the note). Calibrated with the offline harness:
 // themes land within a few dB of each other, peaks stay well under 1.0.
@@ -1338,7 +1422,8 @@ function musicApplyScene(M, cfg, genIdx, now) {
 function musicApplyHeat(M, cfg, heat, now) {
   try {
     M.bassDrive.gain.setTargetAtTime(heat >= 2 ? 0.55 : heat >= 1 ? 0.3 : cfg.boss ? 0.12 : 0, now, 0.25);
-    M.tone.frequency.setTargetAtTime(heat >= 2 ? 12000 : heat >= 1 || cfg.boss ? 9500 : (cfg.tone || 7200), now, 0.3); // cfg.tone: a song's own warmer roll-off
+    // cfg.tone: a song's own warmer roll-off; cfg.toneHeat [calm, heat 1, heat 2]: the warm score opens a little with the fight, never to the old 9.5–12 kHz
+    M.tone.frequency.setTargetAtTime(cfg.toneHeat ? cfg.toneHeat[heat >= 2 ? 2 : heat >= 1 ? 1 : 0] : heat >= 2 ? 12000 : heat >= 1 || cfg.boss ? 9500 : (cfg.tone || 7200), now, 0.3);
   } catch (e) {}
 }
 function currentMusicScene() {
@@ -1408,7 +1493,9 @@ function musicStep(M, cfg, pat, s, t, stepDur, heat) {
     const dur = Math.min(e.len * stepDur * 0.94, P.s != null && P.s < 0.2 ? 1.3 : 6);
     musicLead(M, P, f, t, dur, X.lead * e.v * lLead * hum(), bright, 'lead', true);
     if (e.o) musicLead(M, VOICE_PATCHES[pat.song.octv] || VOICE_PATCHES.flute, f * 2, t, dur, X.oct * e.v * lLead, 1, 'arp', false);
-    if (heat >= 1) musicLead(M, VOICE_PATCHES.sparkle, f * 2, t, stepDur * 0.66, X.sparkle * Math.min(1, lLead + 0.2), bright, 'arp', false);
+    // heat 1's layer: the octave sparkle — or, in the warm score, a low horn an octave BELOW (weight, never brightness)
+    if (heat >= 1) { if (cfg.heatLayer) musicLead(M, VOICE_PATCHES[cfg.heatLayer], f / 2, t, Math.min(dur, stepDur * 3), X.sparkle * 1.2 * Math.min(1, lLead + 0.2), 1, 'arp', false);
+      else musicLead(M, VOICE_PATCHES.sparkle, f * 2, t, stepDur * 0.66, X.sparkle * Math.min(1, lLead + 0.2), bright, 'arp', false); }
   }
   const hm = pat.harm[s];
   if (hm) {
@@ -1422,7 +1509,7 @@ function musicStep(M, cfg, pat, s, t, stepDur, heat) {
     musicLead(M, P, cf, t, c.len * stepDur * 0.95 + stepDur, X.counter * c.v * lLead, bright, 'counter', false);
     if (heat >= 2) musicLead(M, P, cf * Math.pow(2, 4 / 12), t + stepDur * 0.5, stepDur * 1.1, X.counter * 0.65, bright, 'counter', false);
   }
-  if (heat >= 2 && hm && !c) musicLead(M, VOICE_PATCHES.pulse, midiFreq(hm.n - 12), t + stepDur * 0.5, stepDur * 1.1, X.counter * 0.5, bright, 'counter', false);
+  if (heat >= 2 && hm && !c) musicLead(M, VOICE_PATCHES[cfg.heatVoice] || VOICE_PATCHES.pulse, midiFreq(hm.n - 12), t + stepDur * 0.5, stepDur * 1.1, X.counter * 0.5, bright, 'counter', false);
   // ---- the final chorus's descant + the glock at the chorus peak
   const ds = pat.desc[s];
   if (ds) musicLead(M, VOICE_PATCHES[ds.i] || VOICE_PATCHES.flute, midiFreq(ds.n), t, ds.len * stepDur * 0.95, X.desc * ds.v * lLead, 1, 'arp', false);
@@ -1434,8 +1521,9 @@ function musicStep(M, cfg, pat, s, t, stepDur, heat) {
   // ---- boss brass stabs
   const sb = pat.stab[s];
   if (sb) {
-    musicLead(M, VOICE_PATCHES.brass, midiFreq(sb.n), t, stepDur * 1.6, X.stab * sb.v * lLead, bright, 'counter', false);
-    musicLead(M, VOICE_PATCHES.brass, midiFreq(sb.n2), t, stepDur * 1.6, X.stab * sb.v * lLead * 0.8, bright, 'counter', false);
+    const SP = VOICE_PATCHES[sb.i] || VOICE_PATCHES.brass;
+    musicLead(M, SP, midiFreq(sb.n), t, stepDur * 1.6, X.stab * sb.v * lLead, bright, 'counter', false);
+    musicLead(M, SP, midiFreq(sb.n2), t, stepDur * 1.6, X.stab * sb.v * lLead * 0.8, bright, 'counter', false);
   }
 }
 function musicTick() {
