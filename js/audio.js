@@ -516,11 +516,69 @@ const MUSIC_SONGS = Object.freeze({
     form: [['A', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [3, 4, 2, 5, 3, 1, 4], bridge: [5, 3, 1, 4],
     hero: 'flute', oct: false, harm: 'marimba', ctr: 'pluck', call: 'flute', desc: 'bell', bed: 'harp', bedSub: 2, bedLv: 0.9,
     contrast: ['dot', 'aug', 'frag'], bassA: 'pulse', bassB: 'dotted', color: 'sus2', timp: false, introBars: 2, levels: [1.18, 1.15, 0.55, 0.95, 1.1] },
+  // ---- THE WARM OPTIONS (2026-12-12, the owner on the mood series: "I like
+  // the sound of HEARTHLIGHT. Even better if it weren't so plinky and more
+  // musical. I like the drive of [AETHERTIDE] though. I just don't like how
+  // piercing it is."). The cure, in every one of these: sustained singing
+  // leads (clarinet / cello / soft horn / choir — the WARM patch family)
+  // instead of struck bells, marimba and plucks; NO chime doubling at the
+  // chorus peak (glock: false); a darker melodic roll-off (theme.tone, Hz);
+  // the round FELT kit (kit 9: low kick, dark snare and hats); keys low
+  // enough that the chorus summit stays under about A5; and any octave
+  // doubling sung by a soft choir, never a bell. `revises` marks a warm
+  // re-voicing of an earlier song: same tune, so A/B is fair.
+  // "WARM TIDE" — AETHERTIDE's tune and half-time drive, re-voiced: G lydian
+  // (a fourth lower), clarinet verse, soft-horn chorus over cello harmony,
+  // the clockwork bed redone as a rounded triangle pulse.
+  menuTideWarm: { revises: 'menuTide',
+    theme: { region: 'TITLE', title: 'WARM TIDE', root: 55, bpm: 112, scale: [0,2,4,6,7,9,11], prog: [0,1,5,2],
+      motif: [0,4,3,4,6,4,3,1], rhythm: [0,3,6,8,12,14], bass: [0,10], kick: [0,10], snare: [8], hat: [0,2,4,6,8,10,12,14], voice: 'clarinet', counter: [6,14], echo: 0.402, kit: 9, tone: 4200 },
+    form: [['A', 8], ['A2', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [0, 1, 5, 2, 0, 1, 4], bridge: [5, 2, 1, 4],
+    hero: 'softhorn', oct: true, octv: 'choir', harm: 'cello', ctr: 'flute', call: 'choir', desc: 'choir', glock: false, bed: 'softarp', bedSub: 2, bedLv: 0.38,
+    contrast: ['inv', 'aug', 'dot'], bassA: 'pulse', bassB: 'dotted', color: 'sus2', timp: false, introBars: 2, levels: [0.85, 0.85, 0.65, 0.85, 1] },
+  // "HEARTHSONG" — HEARTHLIGHT's tune (a semitone lower), sung instead of struck: a clarinet
+  // verse, a cello chorus with a soft choir an octave above, a slow
+  // electric-piano bed in place of the harp eighths.
+  menuHearthSong: { revises: 'menuHearth',
+    theme: { region: 'TITLE', title: 'HEARTHSONG', root: 55, bpm: 84, scale: [0,2,4,5,7,9,11], prog: [0,5,3,4],
+      motif: [2,1,0,4,2,0,1,2], rhythm: [0,3,4,7,8,12], bass: [0,8], kick: [0,10], snare: [4,12], hat: [3,7,11,15], voice: 'clarinet', counter: [7,15], echo: 0.357, kit: 9, tone: 4400 },
+    form: [['A', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [3, 4, 2, 5, 3, 1, 4], bridge: [5, 3, 1, 4],
+    hero: 'cello', oct: true, octv: 'choir', harm: 'softhorn', ctr: 'flute', call: 'softhorn', desc: 'choir', glock: false, bed: 'epiano', bedSub: 4, bedLv: 0.65,
+    contrast: ['dot', 'aug', 'frag'], bassA: 'pulse', bassB: 'dotted', color: 'sus2', timp: false, introBars: 2, levels: [0.85, 1, 0.5, 0.85, 1] },
+  // "EMBERWAKE" — the blend the owner described: HEARTHLIGHT's warmth on
+  // AETHERTIDE's momentum. G major at 108, I–vi–ii–V, an electric-
+  // piano verse, a singing cello chorus with choir above, driving bass
+  // eighths and a rounded pulse bed under a soft backbeat.
+  menuEmber: {
+    theme: { region: 'TITLE', title: 'EMBERWAKE', root: 55, bpm: 108, scale: [0,2,4,5,7,9,11], prog: [0,5,1,4],
+      motif: [2,4,3,2,1,2,4,5], rhythm: [0,4,6,8,10,14], bass: [0,8], kick: [0,8], snare: [4,12], hat: [2,6,10,14], voice: 'epiano', counter: [6,14], echo: 0.417, kit: 9, tone: 4600 },
+    form: [['A', 8], ['A2', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [3, 4, 5, 2, 3, 4, 1], bridge: [5, 3, 1, 4],
+    hero: 'cello', oct: true, octv: 'choir', harm: 'softhorn', ctr: 'clarinet', call: 'softhorn', desc: 'choir', glock: false, bed: 'softarp', bedSub: 2, bedLv: 0.75,
+    contrast: ['frag', 'dot', 'aug'], bassA: 'eighths', bassB: 'pump', color: 'sus2', timp: false, introBars: 2, levels: [0.93, 1.05, 0.75, 0.93, 1] },
+  // "LANTERN ROAD" — a traveller's song: G dorian at 100, a clarinet tune
+  // in a 3-3-4 lilt over a pulsing eighth-note bass, a soft-horn chorus
+  // doubled by choir, an electric-piano bed.
+  menuLantern: {
+    theme: { region: 'TITLE', title: 'LANTERN ROAD', root: 55, bpm: 100, scale: [0,2,3,5,7,9,10], prog: [0,3,2,6],
+      motif: [0,3,2,1,0,-1,0,2], rhythm: [0,3,6,10,12], bass: [0,8], kick: [0,10], snare: [4,12], hat: [0,2,4,6,8,10,12,14], voice: 'clarinet', counter: [7,15], echo: 0.45, kit: 9, tone: 4400 },
+    form: [['A', 8], ['B', 8], ['A2', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [2, 6, 3, 0, 2, 6, 4], bridge: [1, 3, 6, 4],
+    hero: 'softhorn', oct: true, octv: 'choir', harm: 'cello', ctr: 'flute', call: 'clarinet', desc: 'choir', glock: false, bed: 'epiano', bedSub: 2, bedLv: 0.45,
+    contrast: ['aug', 'frag', 'dot'], bassA: 'eighths', bassB: 'pump', color: null, timp: false, introBars: 2, levels: [0.85, 1, 0.65, 0.85, 1] },
+  // "SKYHALL" — the cinematic one: A major at 92, broad half-time, a cello
+  // verse over a low string ostinato, horns and choir for the chorus,
+  // timpani and tom fills — fuller, never brighter.
+  menuSkyhall: {
+    theme: { region: 'TITLE', title: 'SKYHALL', root: 57, bpm: 92, scale: [0,2,4,5,7,9,11], prog: [0,4,5,3],
+      motif: [0,4,5,4,2,1,2,4], rhythm: [0,6,8,12], bass: [0,10], kick: [0,10], snare: [8], hat: [4,12], voice: 'cello', counter: [6,14], echo: 0.489, kit: 9, tone: 4000 },
+    form: [['A', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [3, 0, 4, 5, 3, 0, 1], bridge: [5, 3, 1, 4],
+    hero: 'softhorn', oct: true, octv: 'choir', harm: 'cello', ctr: 'clarinet', call: 'softhorn', desc: 'choir', glock: false, bed: 'cello', bedSub: 2, bedLv: 0.7,
+    contrast: ['aug', 'dot', 'frag'], bassA: 'pulse', bassB: 'dotted', color: 'sus2', introBars: 2, levels: [0.9, 1.1, 0.6, 0.95, 1] },
 });
 // The title song is a PLAYER SETTING (2026-12-12): SETTINGS.menuSong holds
 // one of these keys (storage-stable — never rename one). The order is the
 // order the TITLE MUSIC row cycles through.
-const TITLE_SONGS = Object.freeze(['menu', 'menuHeroic', 'menuDark', 'menuTide', 'menuRift', 'menuHearth']);
+const TITLE_SONGS = Object.freeze(['menu', 'menuHeroic', 'menuDark', 'menuTide', 'menuRift', 'menuHearth',
+  'menuTideWarm', 'menuHearthSong', 'menuEmber', 'menuLantern', 'menuSkyhall']);
 // The DEFAULT title song, and the fallback for an unknown stored value:
 // 'menu' (OVERTURE), 'menuHeroic' (IGNITION), 'menuDark' (DEAD ORBIT)…
 const MUSIC_MENU = 'menuDark'; // DEAD ORBIT — the owner's pick, 2026-12-12
@@ -774,8 +832,8 @@ function buildMusicPattern(genIdx, boss = false, variant) {
       pat.harm[(sec.bar + b) * 16 + s] = { n: leadBase + semi(h), d: h, len: e.len, v: e.v * 0.9, i: S.harm || 'strings' };
     }
     // glock doubling at the peak; the final chorus adds a descant above
-    for (let b = 3; b < 6; b++) for (let s = 0; s < 16; s++) {
-      const e = pat.melody[(sec.bar + b) * 16 + s]; if (e) pat.glock[(sec.bar + b) * 16 + s] = { n: e.n + 12, len: Math.min(e.len, 8), v: 1, i: 'bell' };
+    if (S.glock !== false) for (let b = 3; b < 6; b++) for (let s = 0; s < 16; s++) { // (S.glock: false = no chimes; a patch name = a softer doubling)
+      const e = pat.melody[(sec.bar + b) * 16 + s]; if (e) pat.glock[(sec.bar + b) * 16 + s] = { n: e.n + 12, len: Math.min(e.len, 8), v: 1, i: S.glock || 'bell' };
     }
     if (final) {
       // a slow descant above the tune: half notes on chord tones that keep
@@ -1018,6 +1076,15 @@ const VOICE_PATCHES = {
   // chorus, and a soft FM harp for the broken-chord bed
   horn:    { lvl: 1.45, w1: 'sawtooth', w2: 'triangle', det: 5, mix2: 0.8, cut: 2.1, f0: 0.35, env: 1.9, fa: 0.08, fdec: 0.32, q: 0.9, a: 0.035, d: 0.25, s: 0.8, len: 1, vib: true },
   harp:    { lvl: 2.3, fm: 1, idx: 0.85, idxDec: 0.12, w1: 'triangle', a: 0.003, d: 0.32, s: 0.06, len: 1.7 },
+  // the WARM family (title options, 2026-12-12 — the owner: HEARTHLIGHT was
+  // "plinky", AETHERTIDE "piercing"): soft attacks, dark filters, sustain.
+  // Additive — nothing else references these names.
+  epiano:  { lvl: 2.2, fm: 1, idx: 0.55, idxDec: 0.35, w1: 'sine', a: 0.012, d: 0.55, s: 0.38, len: 1.3 },          // a tine-less electric piano
+  clarinet:{ lvl: 1.5, w1: 'square', w2: 'triangle', det: 3, mix2: 0.6, cut: 1.5, f0: 0.6, env: 1.25, fa: 0.07, fdec: 0.3, q: 0.6, a: 0.045, d: 0.3, s: 0.86, len: 1.1, vib: true },
+  cello:   { lvl: 1.45, w1: 'sawtooth', w2: 'sawtooth', det: 7, cut: 1.6, f0: 0.5, env: 1.25, fa: 0.14, fdec: 0.35, q: 0.7, a: 0.09, d: 0.3, s: 0.9, len: 1.3, vib: true },
+  softhorn:{ lvl: 1.6, w1: 'sawtooth', w2: 'triangle', det: 4, mix2: 1, cut: 1.5, f0: 0.4, env: 1.5, fa: 0.1, fdec: 0.35, q: 0.7, a: 0.06, d: 0.3, s: 0.84, len: 1.05, vib: true },
+  choir:   { lvl: 2.0, w1: 'triangle', w2: 'sine', det: 6, mul2: 2, mix2: 0.3, cut: 2.2, f0: 0.7, env: 1.2, fa: 0.2, fdec: 0.4, q: 0.6, a: 0.16, d: 0.4, s: 0.92, len: 1.35, vib: true },
+  softarp: { lvl: 1.8, w1: 'triangle', w2: 'sine', det: 2, mix2: 0.5, cut: 2.2, env: 1.5, fdec: 0.12, q: 0.6, a: 0.008, d: 0.16, s: 0.35, len: 1 },
 };
 // Per-region drum kit flavour (index = region): kick pitch/decay, snare body
 // pitch / noise highpass / decay, hat highpass / decay.
@@ -1031,6 +1098,9 @@ const MUSIC_KITS = [
   { k: 146, kd: 0.25, sn: 262, shp: 1500, sd: 0.09, hhp: 8000, hd: 0.03 },  // rimshot snap
   { k: 122, kd: 0.34, sn: 165, shp: 950, sd: 0.18, hhp: 6500, hd: 0.034 },  // marching
   { k: 154, kd: 0.25, sn: 200, shp: 1300, sd: 0.14, hhp: 7800, hd: 0.03 },  // rock
+  // felt (title songs only): a round, quieter kick with no beater click, dark snare,
+  // soft dark hats, a crash at half level (kv/kc/hv/cv: kick/click/hat/crash trims)
+  { k: 112, kd: 0.28, sn: 175, shp: 850, sd: 0.15, hhp: 5600, hd: 0.022, kv: 0.6, kc: 0, hv: 0.7, cv: 0.45 },
 ];
 // The mix (linear gains at the note). Calibrated with the offline harness:
 // themes land within a few dB of each other, peaks stay well under 1.0.
@@ -1193,14 +1263,14 @@ function musicDuck(M, t, deep) {
   b.setTargetAtTime(deep ? 0.7 : 0.8, t, 0.004); b.setTargetAtTime(1, t + 0.03, 0.06);
 }
 function drumKick(M, kit, t, strong, lvl = 1) {
-  const v = MUSIC_MIX.kick * SETTINGS.music * kit.dv * (strong ? 1 : 0.86) * lvl; if (v <= 0.0003) return;
+  const v = MUSIC_MIX.kick * SETTINGS.music * kit.dv * (kit.kv || 1) * (strong ? 1 : 0.86) * lvl; if (v <= 0.0003) return;
   const ac = M.ac, o = ac.createOscillator(), g = ac.createGain(), end = t + kit.kd * (strong ? 1.12 : 1);
   o.type = 'sine';
   o.frequency.setValueAtTime(kit.k * (strong ? 1.1 : 1), t); o.frequency.exponentialRampToValueAtTime(46, t + 0.075);
   o.frequency.exponentialRampToValueAtTime(40, end);
   envPerc(g.gain, t, 0.003, v, end);
   o.connect(g); g.connect(M.kick); o.start(t); o.stop(end + 0.02);
-  noiseHit(M, M.clickF, t, 0.012, MUSIC_MIX.click * SETTINGS.music * (strong ? 1.2 : 1) * lvl);
+  noiseHit(M, M.clickF, t, 0.012, MUSIC_MIX.click * SETTINGS.music * (strong ? 1.2 : 1) * lvl * (kit.kc == null ? 1 : kit.kc));
   musicDuck(M, t, strong);
 }
 function drumSnare(M, kit, t, vol, flam) {
@@ -1224,7 +1294,7 @@ function drumClap(M, t, vol) {
 }
 function drumHat(M, kit, t, open, vol) {
   const v = vol * SETTINGS.music * (0.88 + Math.random() * 0.24); if (v <= 0.0003) return; // cosmetic humanize
-  noiseHit(M, M.hatF, t, open ? 0.2 : kit.hd, (open ? MUSIC_MIX.openHat : MUSIC_MIX.hat) * v, open ? 0.004 : 0.003);
+  noiseHit(M, M.hatF, t, open ? 0.2 : kit.hd, (open ? MUSIC_MIX.openHat : MUSIC_MIX.hat) * v * (kit.hv || 1), open ? 0.004 : 0.003);
 }
 function drumTom(M, t, f, vol) {
   const v = MUSIC_MIX.tom * vol * SETTINGS.music; if (v <= 0.0003) return;
@@ -1268,7 +1338,7 @@ function musicApplyScene(M, cfg, genIdx, now) {
 function musicApplyHeat(M, cfg, heat, now) {
   try {
     M.bassDrive.gain.setTargetAtTime(heat >= 2 ? 0.55 : heat >= 1 ? 0.3 : cfg.boss ? 0.12 : 0, now, 0.25);
-    M.tone.frequency.setTargetAtTime(heat >= 2 ? 12000 : heat >= 1 || cfg.boss ? 9500 : 7200, now, 0.3);
+    M.tone.frequency.setTargetAtTime(heat >= 2 ? 12000 : heat >= 1 || cfg.boss ? 9500 : (cfg.tone || 7200), now, 0.3); // cfg.tone: a song's own warmer roll-off
   } catch (e) {}
 }
 function currentMusicScene() {
@@ -1324,7 +1394,7 @@ function musicStep(M, cfg, pat, s, t, stepDur, heat) {
   if (pat.roll[s]) noiseHit(M, M.snareF, t, 0.07, X.roll * pat.roll[s] * kit.dv * SETTINGS.music);
   if (pat.swell[s]) cymbalSwell(M, t, pat.swell[s] * stepDur, X.swell * kit.dv);
   const crash = pat.crash[s] || (boss && heat >= 2 && inBar === 0 && bar % 4 === 0 ? 0.8 : 0);
-  if (crash) noiseHit(M, M.crashF, t, 1.1, X.crash * crash * kit.dv * SETTINGS.music * (pat.crash[s] ? 1 : lDr), 0.004);
+  if (crash) noiseHit(M, M.crashF, t, 1.1, X.crash * crash * kit.dv * (kit.cv || 1) * SETTINGS.music * (pat.crash[s] ? 1 : lDr), 0.004);
   // ---- bass
   const b = pat.bass[s];
   if (b) musicBass(M, midiFreq(b.n), t, stepDur * (b.st ? 1.15 : b.len * 0.92), X.bass * b.v * lBass * (boss ? 0.9 : 1), boss);
@@ -1357,7 +1427,7 @@ function musicStep(M, cfg, pat, s, t, stepDur, heat) {
   const ds = pat.desc[s];
   if (ds) musicLead(M, VOICE_PATCHES[ds.i] || VOICE_PATCHES.flute, midiFreq(ds.n), t, ds.len * stepDur * 0.95, X.desc * ds.v * lLead, 1, 'arp', false);
   const gl = pat.glock[s];
-  if (gl) musicLead(M, VOICE_PATCHES.bell, midiFreq(gl.n), t, Math.min(1.2, gl.len * stepDur), X.glock * lLead, 1, 'arp', false);
+  if (gl) musicLead(M, VOICE_PATCHES[gl.i] || VOICE_PATCHES.bell, midiFreq(gl.n), t, Math.min(1.2, gl.len * stepDur), X.glock * lLead, 1, 'arp', false);
   // ---- harp bed
   const hp = pat.harp[s];
   if (hp) musicLead(M, VOICE_PATCHES[hp.i] || VOICE_PATCHES.harp, midiFreq(hp.n), t, hp.len * stepDur * 1.6, X.harp * hp.v * Lv.harp[s] * hum(), 1, 'arp', false);
