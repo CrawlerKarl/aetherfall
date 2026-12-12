@@ -661,6 +661,7 @@ const G = {
   columnStrikes: [],        // Zekrom / Eternatus warned beams
 };
 function setCombatNotice(text, color, duration = 1.15) {
+  duration = Math.max(duration, Math.min(4, 1.2 + 0.3 * String(text).split(/\s+/).length)); // readable, not a flicker
   G.combatNotice = { text, color, t: duration, max: duration };
 }
 function bossPhaseCount(br) { return Math.max(1, br?.phaseCount || 3); }
@@ -1013,6 +1014,111 @@ function setAnnounce(icon, color, name, desc, dur = 2.0, sub = null, spriteId = 
   }
   G.announceQueue.splice(at, 0, next);
   if (G.announceQueue.length > 4) G.announceQueue.pop(); // drop the lowest-priority tail
+}
+// ── THE FIELD GUIDE (owner, 2026-12-12: "the tool tips as things come onto
+// the screen are still too long, too small and show up too briefly to read…
+// consider pausing the game and allowing the user to click through it if
+// they choose the tutorial mode… the default being the tutorial because no
+// one will have played this game before"). The pattern is the first-sight
+// card of Kingdom Rush / Into the Breach / Hades' codex: the FIRST time a
+// teaching card would slide in during play, the game FREEZES instead
+// (update() returns at its top — G.time, timers and gameRand all hold, as
+// under pause), the screen dims round a spotlight on whatever the card is
+// about, and a large card explains it until the player taps. Each card
+// shows once EVER (storeKey('tips')); repeats — and every card with TIPS
+// off — ride the docked toast, now held for a real reading time. Dormant
+// under the suite, ?dev (unless ?tips) and automation, so seeded runs,
+// gate scenes and the baseline never meet a pause they did not ask for.
+function tipsActive() {
+  if (SETTINGS.tips === false) return false;
+  if (typeof window !== 'undefined') {
+    if (window.__SUITE_TIPS) return true;
+    if (window.__SUITE) return false;
+    const q = typeof location !== 'undefined' ? location.search : '';
+    if (/[?&]tips(=|&|$)/.test(q)) return true; // the explicit review flag wins
+    if (/[?&]dev(=|&|$)/.test(q)) return false;
+    if (typeof navigator !== 'undefined' && navigator.webdriver) return false;
+  }
+  return true;
+}
+let TIPS_SEEN = null;
+function tipsSeen() {
+  if (!TIPS_SEEN) {
+    const v = loadStore(storeKey('tips'), '{}');
+    TIPS_SEEN = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  }
+  return TIPS_SEEN;
+}
+function tipSeen(id) { return !!tipsSeen()[id]; }
+function markTipSeen(id) { tipsSeen()[id] = 1; saveStore(storeKey('tips'), tipsSeen()); }
+function resetTipsSeen() { TIPS_SEEN = {}; saveStore(storeKey('tips'), TIPS_SEEN); }
+// cards that are events, not lessons — they never pause the game
+const TIP_SKIP = new Set(['KNOCKED OUT!', 'RUNNING UNSAVED', 'JOURNEY RESUMED', 'TRIAL MODE', 'REINFORCEMENTS!',
+  'RECOVERY', 'FINAL PUSH!', 'THEY BOLT!', 'MIGRATION SURVIVED!', 'THE COURIER ESCAPED', 'THE RIFT CLOSED']);
+function tipEligibleCard(a) {
+  return !!(a && !a.hero && a.kind !== 'boss' && a.kind !== 'trial' && a.desc
+    && !TIP_SKIP.has(a.name) && !tipSeen('card:' + a.name));
+}
+// a lesson that is not an announcement (the first super-effective hit…):
+// queued here, opened by update() at its next frame. Returns true when the
+// lesson will be shown, so the caller can skip its short notice.
+function fieldTip(id, t) {
+  if (!tipsActive() || tipSeen(id)) return false;
+  if (G.tip && G.tip.id === id) return true;
+  if (!G.tipQueue) G.tipQueue = [];
+  if (G.tipQueue.some(q => q.id === id)) return true;
+  G.tipQueue.push(Object.assign({ id }, t));
+  return true;
+}
+function openTip(t) {
+  G.tip = Object.assign({ age: 0 }, t);
+  // a held charge disarms, exactly as the pause does
+  try { chargeHeld = false; chargeTouchId = null; touchFirePendingId = null; } catch (e) { /* input not loaded */ }
+  G.charge = 0; G.chargeFullT = 0;
+}
+function closeTip(turnOff) {
+  const t = G.tip;
+  if (!t) return;
+  markTipSeen(t.id);
+  G.tip = null;
+  if (turnOff) { SETTINGS.tips = false; saveSettings(); G.tipQueue = []; }
+}
+// in update(), before anything ticks: hold the frame while a page is open,
+// or open the next one. Returns true when the frame must not simulate.
+function fieldGuideFrame(dt) {
+  if (G.tip) { G.tip.age += dt; return true; }
+  if (G.state !== 'play' && G.state !== 'serve') return false;
+  const a = G.announce;
+  // READING TIME: an in-game card holds long enough to read (hero and boss
+  // drama keep their authored timing — they ride fire-free windows)
+  if (a && !a.readChecked) {
+    a.readChecked = true;
+    if (!a.hero && a.kind !== 'boss' && a.kind !== 'trial') {
+      const d = readHold(a.name, a.desc, a.max);
+      a.t += d - a.max; a.max = d;
+    }
+  }
+  if (G.reveal || !tipsActive()) return false;
+  if (a && !a.tipChecked) {
+    a.tipChecked = true;
+    if (tipEligibleCard(a)) {
+      G.announce = G.announceQueue.length ? G.announceQueue.shift() : null;
+      // a sub-line that is stage/location detail ("… 2/3 · …") is HUD
+      // news, not part of the lesson; an instruction sub-line stays
+      openTip({ id: 'card:' + a.name, icon: a.icon, color: a.color, name: a.name, desc: a.desc,
+        sub: a.sub && !/\b\d\/3\b/.test(a.sub) ? a.sub : null,
+        spriteId: a.spriteId, spriteShiny: a.spriteShiny, mark: a.name });
+      return true;
+    }
+  }
+  if (G.tipQueue && G.tipQueue.length) { openTip(G.tipQueue.shift()); return true; }
+  return false;
+}
+// READING TIME: a card stays long enough to read — ~0.3s a word on top of
+// a 1.6s glance, never under what its caller asked for, never over 7s.
+function readHold(name, desc, dur) {
+  const words = (String(name || '') + ' ' + String(desc || '')).split(/\s+/).filter(Boolean).length;
+  return Math.max(dur, Math.min(7, 1.6 + 0.3 * words));
 }
 // Launch hygiene (AFT-004): jumping into a trial / gauntlet round / dev
 // launch must not inherit banners from earlier rounds. keepKinds preserves
@@ -2729,6 +2835,7 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
   G.webSeen = {}; G.lastOfferKeys = [];
   G.procSeen = {}; // LIGHT CUES: which upgrade procs have named themselves this run
   G.effTaught = {}; // which matchup notices have taught this realm (effTeach)
+  G.tip = null; G.tipQueue = []; // the Field Guide's open page + queued lessons (presentation)
   G.lastDraftForm = 1; // re-baselined below once starterLvl is known
   G.secret = freshSecretState();
   G.bonusPicks = 0;

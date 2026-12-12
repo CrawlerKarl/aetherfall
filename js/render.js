@@ -1494,6 +1494,343 @@ const ENEMY_SHOT_DRAW_SCALE = Object.freeze({
   needle: 1.28, stinger: 1.34, lance: 1.12, cannon: 1.12,
   feather: 1.14, crescent: 1.12, vine: 1.14, ribbon: 1.14,
 });
+
+// ---- LIT ENEMY FIRE (AETHERFALL, owner 2026-12-12: "the fire from the
+// enemies looks very 2d — quality on par with the rest of the game") ----
+// Every hostile projectile is a lit VOLUME in the same light as the creatures
+// and the relic drops: key light from the top-left in SCREEN space, a white-hot
+// emissive core, a form shade falling away from the light, an energy fresnel
+// rim all round plus a hard key-light rim on the lit side, a specular glint,
+// a soft drop shadow cast down-right on the sky, and a baked halo. Thin kinds
+// (needle/stinger/lance/crystal) are two-facet blades — the lit facet, the
+// shaded facet, the white spine — and heavies/massives are heavy glowing
+// bodies (molten core, plasma swirl, corona). The trail is a baked tapered
+// streak (dark under-band for bright skies + element glow + hot core)
+// stretched along the velocity.
+// Because the light must stay top-left while the silhouette turns with its
+// heading (or spins), each (kind, colour, radius, class) is baked at
+// LIT_SHOT_BUCKETS rotations and drawn with the small residual rotation — the
+// silhouette angle is exact, the light drifts at most half a bucket. All of it
+// is render-only: hitR / r / anything update reads is untouched, and the hot
+// loop is drawImage only (no gradient, no shadowBlur on the main context).
+const LIT_SHOT_BUCKETS = 16;
+const LIT_SHOT_PX_CAP = 14e6; // baked device pixels kept before a full flush
+const litShotCache = new Map();
+let litShotPx = 0;
+const LIT_LIGHT_X = -0.5, LIT_LIGHT_Y = -0.866; // the house key light (screen space)
+// kinds whose teardrop reads as a fireball/drop: round head LEADS, the taper
+// trails into the streak (the silhouette is otherwise the engine's own)
+const LIT_SHOT_TRAILING = Object.freeze({ ember: 1, comet: 1, droplet: 1 });
+function litHex(col) {
+  if (typeof col === 'string' && /^#[0-9a-f]{6}$/i.test(col)) return col;
+  if (typeof col === 'string' && /^#[0-9a-f]{3}$/i.test(col))
+    return '#' + col[1] + col[1] + col[2] + col[2] + col[3] + col[3];
+  return '#ff5252';
+}
+function litShotTier(s) {
+  return s.classKey === 'massive' ? 3 : (s.classKey === 'heavy' || s.heavy) ? 2 : s.classKey === 'micro' ? 0 : 1;
+}
+// The silhouette, origin-centred, pointing UP (local -y = direction of travel).
+// Returns the fill rule; 'stroke' marks the two ribbon kinds that are drawn as
+// a thick lit stroke instead of a filled body.
+function litShotPath(q, kind, r) {
+  const poly = (n, rr, rot, squash = 1) => {
+    q.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = rot + i * Math.PI * 2 / n;
+      q[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr * squash);
+    }
+    q.closePath();
+  };
+  switch (kind) {
+    case 'needle': case 'stinger': case 'lance': case 'cannon': {
+      const half = kind === 'stinger' ? 0.66 : kind === 'needle' ? 0.56 : 0.48;
+      q.beginPath(); q.moveTo(0, -r * 1.62); q.lineTo(r * half, r * 0.56);
+      q.lineTo(0, r * 1.12); q.lineTo(-r * half, r * 0.56); q.closePath();
+      return 'nonzero';
+    }
+    case 'ember': case 'comet': // round head leads, flame tongue trails
+      q.beginPath(); q.moveTo(0, r * 1.45);
+      q.bezierCurveTo(r * 1.0, r * 0.35, r * 0.85, -r * 0.95, 0, -r * 0.95);
+      q.bezierCurveTo(-r * 0.85, -r * 0.95, -r * 1.0, r * 0.35, 0, r * 1.45); q.closePath();
+      return 'nonzero';
+    case 'droplet':
+      q.beginPath(); q.moveTo(0, r * 1.4); q.bezierCurveTo(r * 1.0, r * 0.1, r * 0.8, -r * 0.95, 0, -r * 0.95);
+      q.bezierCurveTo(-r * 0.8, -r * 0.95, -r * 1.0, r * 0.1, 0, r * 1.4); q.closePath();
+      return 'nonzero';
+    case 'seed':
+      q.beginPath(); q.moveTo(0, -r * 1.35); q.bezierCurveTo(r, 0, r * 0.75, r, 0, r);
+      q.bezierCurveTo(-r * 0.75, r, -r, 0, 0, -r * 1.35); q.closePath();
+      return 'nonzero';
+    case 'leaf': case 'tablet':
+      q.beginPath(); q.moveTo(0, -r * 1.25); q.quadraticCurveTo(r, -r * 0.2, 0, r * 1.25);
+      q.quadraticCurveTo(-r, -r * 0.2, 0, -r * 1.25); q.closePath();
+      return 'nonzero';
+    case 'crystal': case 'time': case 'prism': case 'mirage':
+      poly(kind === 'prism' ? 3 : 4, r * (kind === 'time' ? 1.18 : 1.05), -Math.PI / 2, kind === 'time' ? 1.28 : 1);
+      return 'nonzero';
+    case 'boulder': case 'snowball':
+      poly(7, r * 1.08, -0.4, 0.92); return 'nonzero';
+    case 'feather': case 'crescent':
+      q.beginPath(); q.arc(0, 0, r * 1.08, -Math.PI * 0.74, Math.PI * 0.74);
+      q.quadraticCurveTo(-r * 0.12, 0, 0, -r * 1.08); q.closePath();
+      return 'nonzero';
+    case 'wisp':
+      q.beginPath(); q.moveTo(0, -r * 1.25); q.bezierCurveTo(r, -r * 0.35, r * 0.55, r, 0, r * 0.75);
+      q.bezierCurveTo(-r * 0.8, r * 0.35, -r * 0.25, -r * 0.2, 0, -r * 1.25); q.closePath();
+      return 'nonzero';
+    case 'fist': poly(6, r, -Math.PI / 2, 0.9); return 'nonzero';
+    case 'star': case 'sunwheel': {
+      q.beginPath();
+      const pts = kind === 'sunwheel' ? 16 : 10;
+      for (let i = 0; i < pts; i++) {
+        const a = -Math.PI / 2 + i * Math.PI * 2 / pts, rr = i % 2 ? r * 0.56 : r * 1.2;
+        q[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      q.closePath(); return 'nonzero';
+    }
+    case 'hex': case 'plasma': poly(6, r * 1.12, 0); return 'nonzero';
+    case 'aeroring': case 'ring': case 'eclipse':
+      q.beginPath(); q.arc(0, 0, r * 1.12, 0, Math.PI * 2);
+      q.moveTo(r * (kind === 'eclipse' ? 0.42 : 0.6), 0);
+      q.arc(0, 0, r * (kind === 'eclipse' ? 0.42 : 0.6), 0, Math.PI * 2, true);
+      return 'evenodd';
+    case 'shock': { // the arc wave as a filled crescent band
+      const R = r * 1.15, h = r * 0.3, cy = r * 0.35, a0 = Math.PI * 1.12, a1 = Math.PI * 1.88;
+      q.beginPath(); q.arc(0, cy, R + h, a0, a1); q.arc(0, cy, R - h, a1, a0, true); q.closePath();
+      return 'nonzero';
+    }
+    case 'vine': case 'ribbon':
+      q.beginPath(); q.moveTo(0, -r * 1.25); q.bezierCurveTo(r, -r * 0.45, -r, r * 0.35, 0, r * 1.25);
+      return 'stroke';
+    default:
+      q.beginPath(); q.arc(0, 0, r, 0, Math.PI * 2); return 'nonzero';
+  }
+}
+function litShotSprite(kind, col, r, bucket, tier) {
+  const k = DPR >= 1.5 ? (r >= 30 ? 1.5 : 2) : 1;
+  const key = kind + '|' + col + '|' + r + '|' + bucket + '|' + tier + '|' + k;
+  const hit = litShotCache.get(key);
+  if (hit) return hit;
+  const rr = r * (ENEMY_SHOT_DRAW_SCALE[kind] || 1);
+  const pad = Math.max(6, rr * (tier >= 2 ? 0.62 : 0.5)) + 5;
+  const half = Math.ceil(rr * 1.72 + pad);
+  const S = Math.ceil(half * 2 * k);
+  if (litShotPx + S * S > LIT_SHOT_PX_CAP) { litShotCache.clear(); litShotPx = 0; }
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const q = c.getContext('2d');
+  const ang = bucket * Math.PI * 2 / LIT_SHOT_BUCKETS;
+  q.setTransform(k, 0, 0, k, S / 2, S / 2);
+  q.rotate(ang);
+  q.lineJoin = 'round'; q.lineCap = 'round';
+  // the key light, carried into the rotated local frame
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const lx = LIT_LIGHT_X * ca + LIT_LIGHT_Y * sa, ly = -LIT_LIGHT_X * sa + LIT_LIGHT_Y * ca;
+  const lite = mixHex(col, '#ffffff', 0.55), hot = mixHex(col, '#ffffff', 0.78);
+  const deep = mixHex(col, '#060a1c', 0.45), abyss = mixHex(col, '#04060f', 0.7);
+  const rule = litShotPath(q, kind, rr);
+  const ribbon = rule === 'stroke';
+  const rw = Math.max(3, rr * 0.5); // ribbon body width
+  const body = () => { if (ribbon) q.stroke(); else q.fill(rule); };
+  // 1. the soft shadow it casts on the sky, down-right (shadowOffset is device
+  //    space, so it stays screen-aligned whatever the bucket rotation is)
+  q.save();
+  q.shadowColor = 'rgba(0,6,18,0.5)';
+  q.shadowBlur = (2 + rr * 0.14) * k;
+  q.shadowOffsetX = (1.5 + rr * 0.07) * k; q.shadowOffsetY = (3 + rr * 0.12) * k;
+  q.fillStyle = q.strokeStyle = '#000'; q.lineWidth = rw + 3;
+  body();
+  q.restore();
+  // 2. the halo — the shot's own light on the air around it
+  q.save();
+  q.shadowColor = col; q.fillStyle = q.strokeStyle = col; q.lineWidth = rw;
+  q.shadowBlur = rr * (tier >= 2 ? 0.95 : 0.75) * k;
+  body();
+  if (tier >= 2) { q.shadowBlur = rr * 0.4 * k; q.shadowColor = lite; body(); }
+  q.restore();
+  // 3. the dark keyline: reads on pale skies and separates it from player
+  //    fire. Blades keep the engine's near-black outline (readability
+  //    invariant); round bodies take a thinner keyline in their own deep
+  //    shade so they read as lit volumes, not cartoon stickers.
+  const bladeEdge = kind === 'needle' || kind === 'stinger' || kind === 'lance' || kind === 'cannon';
+  q.strokeStyle = bladeEdge || ribbon ? 'rgba(3,6,16,0.94)' : mixHex(col, '#02040c', 0.8) + 'ee';
+  if (ribbon) { q.lineWidth = rw + Math.max(2.6, rr * 0.22); q.stroke(); }
+  else { q.lineWidth = bladeEdge ? Math.max(2.4, rr * 0.22) : Math.max(1.9, rr * 0.14); q.stroke(); }
+  // 4. the volume: lit from the key light, falling into deep colour behind
+  const g = q.createRadialGradient(lx * rr * 0.45, ly * rr * 0.45, rr * 0.04, 0, 0, rr * 1.45);
+  g.addColorStop(0, hot); g.addColorStop(0.1, lite); g.addColorStop(0.36, col);
+  g.addColorStop(0.74, deep); g.addColorStop(1, abyss);
+  q.fillStyle = q.strokeStyle = g; q.lineWidth = rw;
+  body();
+  q.save();
+  // everything below lives INSIDE the body
+  if (ribbon) {
+    // a lit edge riding the light side of the ribbon + its hot core
+    q.translate(lx * rw * 0.22, ly * rw * 0.22);
+    q.strokeStyle = 'rgba(255,255,255,0.55)'; q.lineWidth = rw * 0.34; q.stroke();
+    q.translate(-lx * rw * 0.22, -ly * rw * 0.22);
+    q.strokeStyle = hot; q.lineWidth = Math.max(1, rw * 0.16); q.stroke();
+    q.restore();
+  } else {
+    q.clip(rule);
+    // a. the emissive core: white-hot, bigger and molten on heavy bodies
+    const coreR = rr * (tier >= 3 ? 0.66 : tier === 2 ? 0.5 : 0.42);
+    const cy0 = LIT_SHOT_TRAILING[kind] ? -rr * 0.12 : 0;
+    const cg = q.createRadialGradient(0, cy0, 0, 0, cy0, coreR);
+    if (tier >= 3) {
+      cg.addColorStop(0, 'rgba(255,255,255,1)'); cg.addColorStop(0.22, hot + 'ff');
+      cg.addColorStop(0.5, col + 'cc'); cg.addColorStop(0.72, abyss + '66'); cg.addColorStop(1, abyss + '00');
+    } else {
+      cg.addColorStop(0, 'rgba(255,255,255,0.88)'); cg.addColorStop(0.35, hot + '8c'); cg.addColorStop(1, hot + '00');
+    }
+    q.fillStyle = cg; q.fillRect(-rr * 2, -rr * 2, rr * 4, rr * 4);
+    // b. the form shade, away from the light
+    const sg = q.createLinearGradient(lx * rr * 0.15, ly * rr * 0.15, -lx * rr * 1.15, -ly * rr * 1.15);
+    sg.addColorStop(0, 'rgba(4,6,22,0)'); sg.addColorStop(1, 'rgba(4,6,22,0.62)');
+    q.fillStyle = sg; q.fillRect(-rr * 2, -rr * 2, rr * 4, rr * 4);
+    // c. blade kinds: two facets split down the spine — lit one, shaded one
+    const blade = kind === 'needle' || kind === 'stinger' || kind === 'lance' || kind === 'cannon'
+      || kind === 'crystal' || kind === 'prism' || kind === 'mirage' || kind === 'leaf' || kind === 'tablet';
+    if (blade) {
+      const sgn = lx < 0 ? -1 : 1, f = Math.min(1, Math.abs(lx) * 1.6 + 0.25);
+      q.fillStyle = 'rgba(255,255,255,' + (0.2 * f).toFixed(3) + ')';
+      q.fillRect(sgn < 0 ? -rr * 2 : 0, -rr * 2, rr * 2, rr * 4);
+      q.fillStyle = 'rgba(3,6,20,' + (0.34 * f).toFixed(3) + ')';
+      q.fillRect(sgn < 0 ? 0 : -rr * 2, -rr * 2, rr * 2, rr * 4);
+    }
+    // d. heavy bodies churn: plasma swirl arcs inside the volume
+    if (tier >= 2) {
+      q.strokeStyle = hot + '88'; q.lineWidth = Math.max(1.2, rr * 0.07);
+      const n = tier >= 3 ? 3 : 2;
+      for (let i = 0; i < n; i++) {
+        const a = i * Math.PI * 2 / n + 0.6;
+        q.beginPath(); q.arc(0, 0, rr * (0.5 + 0.12 * i), a, a + 1.5); q.stroke();
+      }
+    }
+    // e. kind detail, lit (identity marks survive inside the volume)
+    if (kind === 'boulder' || kind === 'snowball') {
+      q.strokeStyle = 'rgba(3,6,18,0.4)'; q.lineWidth = Math.max(1, rr * 0.07);
+      q.beginPath(); q.moveTo(-rr * 0.9, -rr * 0.1); q.lineTo(-rr * 0.15, rr * 0.2); q.lineTo(rr * 0.35, -rr * 0.7);
+      q.moveTo(-rr * 0.15, rr * 0.2); q.lineTo(rr * 0.1, rr * 1.0); q.stroke();
+    } else if (kind === 'fist') {
+      q.fillStyle = 'rgba(255,255,255,0.42)';
+      for (let i = -1; i <= 1; i++) { q.beginPath(); q.arc(i * rr * 0.34, -rr * 0.36, rr * 0.19, 0, Math.PI * 2); q.fill(); }
+    } else if (kind === 'hex' || kind === 'plasma') {
+      q.strokeStyle = 'rgba(255,255,255,0.55)'; q.lineWidth = Math.max(1, rr * 0.08);
+      q.beginPath(); q.arc(0, 0, rr * 0.48, 0, Math.PI * 2); q.stroke();
+    } else if (kind === 'toxic' || kind === 'mochi') {
+      q.fillStyle = deep + 'cc';
+      q.beginPath(); q.arc(rr * 0.28, rr * 0.22, rr * 0.2, 0, Math.PI * 2); q.fill();
+      q.beginPath(); q.arc(-rr * 0.18, rr * 0.42, rr * 0.12, 0, Math.PI * 2); q.fill();
+    } else if (kind === 'leaf' || kind === 'tablet') {
+      q.strokeStyle = 'rgba(255,255,255,0.7)'; q.lineWidth = Math.max(1, rr * 0.08);
+      q.beginPath(); q.moveTo(0, -rr); q.lineTo(0, rr); q.stroke();
+    } else if (kind === 'crystal' || kind === 'time' || kind === 'prism' || kind === 'mirage') {
+      q.strokeStyle = 'rgba(255,255,255,0.75)'; q.lineWidth = Math.max(1, rr * 0.07);
+      q.beginPath(); q.moveTo(0, -rr * 0.75); q.lineTo(0, rr * 0.75); q.stroke();
+    }
+    // f. the energy fresnel: the whole edge glows a little (half the stroke is
+    //    clipped away, so it is an INNER band)
+    litShotPath(q, kind, rr);
+    q.strokeStyle = mixHex(col, '#ffffff', 0.25) + '88'; q.lineWidth = Math.max(1.4, rr * 0.2); q.stroke();
+    // g. the key-light rim: a hard bright edge on the lit side only
+    const kg = q.createLinearGradient(lx * rr * 1.1, ly * rr * 1.1, -lx * rr * 0.1, -ly * rr * 0.1);
+    kg.addColorStop(0, 'rgba(255,255,255,0.92)'); kg.addColorStop(0.4, 'rgba(255,255,255,0.3)'); kg.addColorStop(1, 'rgba(255,255,255,0)');
+    q.strokeStyle = kg; q.lineWidth = Math.max(1.3, rr * 0.16); q.stroke();
+    // h. the specular glint on the lit shoulder
+    const gx = lx * rr * 0.5, gy = ly * rr * 0.5;
+    const spg = q.createRadialGradient(gx, gy, 0, gx, gy, rr * 0.24);
+    spg.addColorStop(0, 'rgba(255,255,255,1)'); spg.addColorStop(0.5, 'rgba(255,255,255,0.75)'); spg.addColorStop(1, 'rgba(255,255,255,0)');
+    q.fillStyle = spg;
+    q.beginPath(); q.ellipse(gx, gy, Math.max(1.2, rr * 0.22), Math.max(0.8, rr * 0.11), Math.atan2(ly, lx) + Math.PI / 2, 0, Math.PI * 2); q.fill();
+    q.restore();
+  }
+  // 5. the white spine + barbs stay ON TOP (the readability invariant: the
+  //    Caterpie-family stinger and electric needle keep a white spine and a
+  //    dark outline at every size)
+  if (kind === 'needle' || kind === 'stinger' || kind === 'lance' || kind === 'cannon') {
+    q.strokeStyle = '#ffffffee'; q.lineWidth = Math.max(1.5, rr * 0.12);
+    q.beginPath(); q.moveTo(0, -rr * 1.18); q.lineTo(0, rr * 0.72); q.stroke();
+    if (kind === 'stinger') {
+      q.strokeStyle = 'rgba(2,5,15,0.95)'; q.lineWidth = Math.max(3, rr * 0.28);
+      q.beginPath(); q.moveTo(0, rr * 0.14); q.lineTo(rr * 0.78, rr * 0.48);
+      q.moveTo(0, rr * 0.14); q.lineTo(-rr * 0.78, rr * 0.48); q.stroke();
+      q.strokeStyle = '#ffffffcc'; q.lineWidth = Math.max(1.3, rr * 0.1); q.stroke();
+    } else if (kind === 'lance' || kind === 'cannon') {
+      q.strokeStyle = 'rgba(2,5,15,0.9)'; q.lineWidth = Math.max(2.6, rr * 0.2);
+      q.beginPath(); q.moveTo(-rr * 0.66, rr * 0.48); q.lineTo(rr * 0.66, rr * 0.48); q.stroke();
+      q.strokeStyle = '#ffffffcc'; q.lineWidth = Math.max(1.3, rr * 0.1); q.stroke();
+    }
+  }
+  const rec = { c, h: S / k / 2 };
+  litShotCache.set(key, rec);
+  litShotPx += S * S;
+  return rec;
+}
+// The tapered streak behind a shot: a dark under-band (bright skies), the
+// element glow, and a white-hot core thread. Baked once per colour, drawn
+// stretched along the velocity. Head at the top of the canvas.
+function litTrailSprite(col) {
+  const key = 'litTrail_' + col;
+  if (fxCache[key]) return fxCache[key];
+  const TW = 32, TL = 128;
+  const c = document.createElement('canvas'); c.width = TW; c.height = TL;
+  const q = c.getContext('2d');
+  const m = TW / 2;
+  const taper = (h0, h1, y0, y1) => {
+    q.beginPath(); q.moveTo(m - h0, y0); q.quadraticCurveTo(m - h0 * 0.9, (y0 + y1) * 0.45, m - h1, y1);
+    q.lineTo(m + h1, y1); q.quadraticCurveTo(m + h0 * 0.9, (y0 + y1) * 0.45, m + h0, y0);
+    q.arc(m, y0, h0, 0, Math.PI, true); q.closePath();
+  };
+  let g = q.createLinearGradient(0, 4, 0, TL - 4);
+  g.addColorStop(0, 'rgba(2,5,15,0.8)'); g.addColorStop(0.55, 'rgba(2,5,15,0.4)'); g.addColorStop(1, 'rgba(2,5,15,0)');
+  q.save(); q.shadowColor = 'rgba(2,5,15,0.6)'; q.shadowBlur = 3;
+  taper(9, 1.5, 8, TL - 4); q.fillStyle = g; q.fill(); q.restore();
+  g = q.createLinearGradient(0, 6, 0, TL - 8);
+  g.addColorStop(0, col); g.addColorStop(0.5, col + '99'); g.addColorStop(1, col + '00');
+  q.save(); q.shadowColor = col; q.shadowBlur = 5;
+  taper(6.5, 0.6, 8, TL - 8); q.fillStyle = g; q.fill(); q.restore();
+  g = q.createLinearGradient(0, 6, 0, TL * 0.72);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  taper(2.4, 0.3, 8, TL * 0.72); q.fillStyle = g; q.fill();
+  fxCache[key] = c;
+  return c;
+}
+// Draws one hostile shot in the lit style. The caller has translated to the
+// shot; `heading` turns local -y onto the velocity, `rot` is the body angle
+// (heading + wobble, or the spin for rolling kinds).
+function drawLitEnemyShot(s, kind, col, r, heading, rot) {
+  col = litHex(col);
+  const tier = litShotTier(s);
+  const rr = r * (ENEMY_SHOT_DRAW_SCALE[kind] || 1);
+  // the streak
+  const tail = (s.tail || (s.heavy ? 34 : 24)) * 1.3 + rr * 0.5;
+  const tw = Math.max(13, Math.min(42, rr * 1.3 + 4));
+  const tr = litTrailSprite(col);
+  const ga = ctx.globalAlpha;
+  ctx.rotate(heading);
+  ctx.globalAlpha = ga * (tier === 0 ? 1 : 0.86);
+  ctx.drawImage(tr, -tw / 2, LIT_SHOT_TRAILING[kind] ? rr * 0.55 : rr * 0.1, tw, tail);
+  ctx.globalAlpha = ga;
+  // the body: nearest baked rotation + the exact residual turn
+  const step = Math.PI * 2 / LIT_SHOT_BUCKETS;
+  let b = Math.round(rot / step);
+  const resid = rot - b * step;
+  b = ((b % LIT_SHOT_BUCKETS) + LIT_SHOT_BUCKETS) % LIT_SHOT_BUCKETS;
+  const spr = litShotSprite(kind, col, Math.max(4, Math.round(r)), b, tier);
+  ctx.rotate(resid - heading);
+  ctx.drawImage(spr.c, -spr.h, -spr.h, spr.h * 2, spr.h * 2);
+  // heavy bodies breathe a little extra light (a baked disc, additive) —
+  // decoration, so it yields on the lean effects rungs and to reduce-flash
+  if (tier >= 2 && effectsLevel() < 2 && !SETTINGS.reduceFlash) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = ga * (0.1 + 0.07 * Math.sin(G.time * 6 + s.x * 0.03));
+    const d = rr * 2.6;
+    ctx.drawImage(glowDisc(col), -d / 2, -d / 2, d, d);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = ga;
+  }
+}
 function auraSprite(col) {
   const key = 'aura' + col;
   if (fxCache[key]) return fxCache[key];
@@ -5291,6 +5628,7 @@ function drawProjectiles() {
   // Enemy fire: cached type/species silhouettes. Size communicates threat,
   // shape communicates identity, and the dark outline keeps all of them
   // distinct from the player's bolt and ball.
+  const litFire = livingArtOn(); // AETHERFALL: lit, baked volumes (drawLitEnemyShot)
   for (const s of G.enemyShots) {
     const r = s.visualR || s.r || (s.boss ? 13 : 10);
     const spin = G.time * (s.boss ? 4 : 6) + s.x * 0.05;
@@ -5301,23 +5639,25 @@ function drawProjectiles() {
     const ux = (s.vx || 0) / sp, uy = (s.vy || 1) / sp;
     ctx.save();
     const tail = s.tail || (s.heavy ? 34 : 24);
-    const tailStartX = s.x - ux * Math.min(8, r * 0.3), tailStartY = s.y - uy * Math.min(8, r * 0.3);
-    // Dark under-tracer + bright element tracer: small needles remain visible
-    // over pale route skies, saturated boss arenas, and the player’s own FX.
-    ctx.globalAlpha = s.classKey === 'micro' ? 0.58 : 0.42;
-    ctx.strokeStyle = 'rgba(2,5,15,0.96)';
-    ctx.lineWidth = Math.min(16, Math.max(5, r * 0.34 + 3)); ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(tailStartX, tailStartY);
-    ctx.lineTo(s.x - ux * tail, s.y - uy * tail); ctx.stroke();
-    ctx.globalAlpha = s.classKey === 'micro' ? 0.82 : 0.5;
-    ctx.strokeStyle = col;
-    ctx.lineWidth = Math.min(13, Math.max(s.classKey === 'micro' ? 2.8 : 2, r * 0.34));
-    ctx.beginPath(); ctx.moveTo(s.x - ux * Math.min(8, r * 0.3), s.y - uy * Math.min(8, r * 0.3));
-    ctx.lineTo(s.x - ux * tail, s.y - uy * tail); ctx.stroke();
-    if (s.classKey === 'micro') {
-      ctx.globalAlpha = 0.68; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.15;
+    if (!litFire) {
+      const tailStartX = s.x - ux * Math.min(8, r * 0.3), tailStartY = s.y - uy * Math.min(8, r * 0.3);
+      // Dark under-tracer + bright element tracer: small needles remain visible
+      // over pale route skies, saturated boss arenas, and the player’s own FX.
+      ctx.globalAlpha = s.classKey === 'micro' ? 0.58 : 0.42;
+      ctx.strokeStyle = 'rgba(2,5,15,0.96)';
+      ctx.lineWidth = Math.min(16, Math.max(5, r * 0.34 + 3)); ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(tailStartX, tailStartY);
-      ctx.lineTo(s.x - ux * tail * 0.64, s.y - uy * tail * 0.64); ctx.stroke();
+      ctx.lineTo(s.x - ux * tail, s.y - uy * tail); ctx.stroke();
+      ctx.globalAlpha = s.classKey === 'micro' ? 0.82 : 0.5;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.min(13, Math.max(s.classKey === 'micro' ? 2.8 : 2, r * 0.34));
+      ctx.beginPath(); ctx.moveTo(s.x - ux * Math.min(8, r * 0.3), s.y - uy * Math.min(8, r * 0.3));
+      ctx.lineTo(s.x - ux * tail, s.y - uy * tail); ctx.stroke();
+      if (s.classKey === 'micro') {
+        ctx.globalAlpha = 0.68; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.15;
+        ctx.beginPath(); ctx.moveTo(tailStartX, tailStartY);
+        ctx.lineTo(s.x - ux * tail * 0.64, s.y - uy * tail * 0.64); ctx.stroke();
+      }
     }
     // AFT-023: HIGH-CONTRAST PROJECTILES extends beyond the ball — every
     // hostile shot gains a white keyline over a black backing ring
@@ -5349,9 +5689,15 @@ function drawProjectiles() {
     }
     ctx.translate(s.x, s.y);
     const heading = Math.atan2(s.vy || 1, s.vx || 0) + Math.PI / 2;
-    ctx.rotate(SPINNING_ENEMY_SHOT[kind] ? spin : heading + Math.sin(spin) * 0.05);
-    const drawScale = ENEMY_SHOT_DRAW_SCALE[kind] || 1;
+    const rot = SPINNING_ENEMY_SHOT[kind] ? spin : heading + Math.sin(spin) * 0.05;
     if (s.ghost) ctx.globalAlpha = s.ghost; // AFTERIMAGE (Koraidon): low-alpha ghost render (no gradient)
+    if (litFire) {
+      drawLitEnemyShot(s, kind, col, r, heading, rot);
+      ctx.restore();
+      continue;
+    }
+    ctx.rotate(rot);
+    const drawScale = ENEMY_SHOT_DRAW_SCALE[kind] || 1;
     const relic = aetherRelicForKind(kind);
     if (!drawAetherRelic(relic, 0, 0, r * 3.7 * drawScale, col, s.classKey === 'massive' ? 3 : s.classKey === 'heavy' ? 2 : 1)) {
       const img = enemyShotSprite(kind, col, r);
@@ -6034,6 +6380,7 @@ function drawAnnounce() {
   // AFT-002: the reveal scene owns the frame — its panel IS the boss card;
   // the strip would just bleed through the scrim underneath it.
   if (G.reveal) return;
+  if (G.tip) return; // a Field Guide page owns the frame; the card waits its turn
   // AFT-009R P1: the draft/Forge is a full-screen decision — a stale TRIAL
   // or region card ghosting through the three-card stack is pure noise.
   // The card's timer keeps draining in update, so nothing is hoarded.
@@ -6196,22 +6543,27 @@ function toastSlide(t, max, w, x0) {
 function drawAnnounceStrip(a) {
   const phone = W < 560;
   const x0 = SAFE_L + (phone ? 8 : 14);
-  const medR = phone ? 15 : 17, pad = 10;
+  const medR = phone ? 17 : 18, pad = 10;
   const textX0 = pad + medR * 2 + 10;           // text column, relative to the card
   const maxW = Math.min(W - x0 - SAFE_R - 8, phone ? W * 0.8 : 430); // the right side stays open sky
   const textMaxW = maxW - textX0 - pad - 4;
-  const tSize = phone ? 14 : 15;
+  const tSize = phone ? 16 : 16.5; // 2026-12-12: bigger — "too small"
   ctx.save();
   ctx.textBaseline = 'middle';
   ctx.font = `900 ${tSize}px Orbitron, sans-serif`;
   const nameW = Math.min(textMaxW, ctx.measureText(a.name).width);
-  ctx.font = bodyFont(11.5, 700);
-  let lines = a.desc ? wrapText(a.desc, textMaxW) : [];
+  ctx.font = bodyFont(13, 700);
+  // IN A LIVE BOSS FIGHT the card is ONE line (its name) in the lane above
+  // the boss — the tall-phone boss ceiling (combatSafeRect().bossY0) sits
+  // at its lower edge, so it never covers the Sovereign (owner, 2026-12-12).
+  // The full sentence was read the first time, on the Field Guide page.
+  const bossFight = G.mode !== 'classic' && G.state === 'play' && !!activeCombatActor();
+  let lines = a.desc && !bossFight ? wrapText(a.desc, textMaxW) : [];
   if (lines.length > 3) lines = lines.slice(0, 3);
   let descW = 0;
   for (const l of lines) descW = Math.max(descW, Math.min(textMaxW, ctx.measureText(l).width));
   const w = Math.min(maxW, textX0 + Math.max(nameW, descW) + pad + 8);
-  const h = lines.length ? 30 + lines.length * 15 : 36;
+  const h = lines.length ? 34 + lines.length * 17 : 40;
   const top = toastTop(h);
   const S = toastSlide(a.t, a.max, w, x0);
   const x = x0 + S.dx;
@@ -6297,19 +6649,152 @@ function drawAnnounceStrip(a) {
   }
   // the words
   const tx = x + textX0;
-  const nameY = lines.length ? top + 15 : top + h / 2;
+  const nameY = lines.length ? top + 17 : top + h / 2;
   fitLabel(a.name, tx, nameY, { size: tSize, min: 9, weight: 900, color: a.color, maxW: textMaxW, align: 'left', clamp: false });
   if (lines.length) {
-    ctx.font = bodyFont(11.5, 700);
+    ctx.font = bodyFont(13, 700);
     ctx.fillStyle = UI.ink;
     ctx.textAlign = 'left';
     lines.forEach((l, i) => {
       if (i === 2 && a.desc && wrapText(a.desc, textMaxW).length > 3) {
-        fitLabel(l + '…', tx, top + 32 + i * 15, { size: 11.5, min: 9, weight: 700, color: UI.ink, maxW: textMaxW,
+        fitLabel(l + '…', tx, top + 36 + i * 17, { size: 13, min: 9, weight: 700, color: UI.ink, maxW: textMaxW,
           align: 'left', clamp: false, family: "Verdana, 'Segoe UI', system-ui, sans-serif" });
-      } else ctx.fillText(l, tx, top + 32 + i * 15, textMaxW);
+      } else ctx.fillText(l, tx, top + 36 + i * 17, textMaxW);
     });
   }
+  ctx.restore();
+}
+
+// ── THE FIELD GUIDE PAGE (state.js openTip) ────────────────────────────────
+// The game is frozen behind it. The screen dims, with a SPOTLIGHT cut round
+// whatever the page is about (its creature, or every subject TOAST_MARKS
+// names), and a large card explains it in big type: a lit medallion, the
+// name, the lesson, the hint, one GOT IT key and a quiet TURN TIPS OFF.
+// The card sits in the half of the screen the spotlight is NOT in. Render
+// and hit-testing share tipLayout(); presentation only.
+function tipSpots(t) {
+  const out = [];
+  const add = b => {
+    if (!b || b.dead) return;
+    const r = Math.max(26, Math.max(b.w || 30, b.h || 30) * 0.75);
+    out.push({ x: b.bx + G.fx, y: b.by + G.fy, r });
+  };
+  if (t.subject) add(t.subject);
+  const pred = t.mark && TOAST_MARKS[t.mark];
+  if (pred) for (const b of G.bricks) { if (out.length >= 8) break; if (!b.dead && pred(b) && b !== t.subject) add(b); }
+  return out;
+}
+function tipLayout() {
+  const t = G.tip;
+  if (!t) return null;
+  const phone = W < 560;
+  const w = Math.min(W - 24, 460);
+  const x = W / 2 - w / 2;
+  const padX = 22, textW = w - padX * 2;
+  const tSize = phone ? 22 : 26, dSize = phone ? 15.5 : 16.5, sSize = phone ? 13 : 14;
+  ctx.save();
+  ctx.font = bodyFont(dSize, 700);
+  const lines = wrapText(t.desc || '', textW).slice(0, 4);
+  ctx.font = bodyFont(sSize, 600);
+  const subLines = t.sub ? wrapText(t.sub, textW).slice(0, 3) : [];
+  ctx.restore();
+  const medR = phone ? 24 : 27;
+  const dLH = dSize * 1.38, sLH = sSize * 1.4;
+  const h = 22 + medR * 2 + 12 + tSize + 14 + lines.length * dLH + (subLines.length ? 10 + subLines.length * sLH : 0) + 22 + 48 + 12 + 30 + 12;
+  const spots = tipSpots(t);
+  let y;
+  const topLimit = SAFE_T + 70, botLimit = H - (IS_TOUCH ? 16 : 24);
+  if (!spots.length) y = Math.max(topLimit, H * 0.42 - h / 2);
+  else {
+    const minY = Math.min(...spots.map(s => s.y - s.r)), maxY = Math.max(...spots.map(s => s.y + s.r));
+    const below = maxY + 24, above = minY - 24 - h;
+    y = (botLimit - below >= h) ? below : (above >= topLimit ? above : (minY + maxY) / 2 < H / 2 ? botLimit - h : topLimit);
+  }
+  y = Math.max(topLimit, Math.min(botLimit - h, y));
+  const btnW = Math.min(w - padX * 2, 240);
+  const ok = { x: W / 2 - btnW / 2, y: y + h - 12 - 30 - 12 - 48, w: btnW, h: 48 };
+  const off = { x: W / 2 - 90, y: y + h - 12 - 30, w: 180, h: 30 };
+  return { x, y, w, h, padX, textW, tSize, dSize, sSize, dLH, sLH, lines, subLines, medR, spots, ok, off };
+}
+function drawTipCard() {
+  const t = G.tip, L = tipLayout();
+  if (!t || !L) return;
+  const live = uiMotionLive();
+  const k = live ? Math.min(1, t.age / 0.24) : 1, e = 1 - Math.pow(1 - k, 3);
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260);
+  ctx.save();
+  // the dim, with the spotlight cut through it
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  for (const s of L.spots) { ctx.moveTo(s.x + s.r, s.y); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2, true); }
+  ctx.fillStyle = `rgba(3,6,16,${0.74 * e})`;
+  ctx.fill('evenodd');
+  for (const s of L.spots) {
+    ctx.globalAlpha = e * (0.65 + 0.35 * pulse);
+    ctx.strokeStyle = 'rgba(3,6,16,0.8)'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = t.color; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.stroke();
+  }
+  // a leader from the card to the nearest spot
+  if (L.spots.length) {
+    const cy = L.spots[0].y < L.y ? L.y : L.y + L.h;
+    let best = L.spots[0], bd = 1e9;
+    for (const s of L.spots) { const d = Math.hypot(s.x - W / 2, s.y - cy); if (d < bd) { bd = d; best = s; } }
+    const ux = (best.x - W / 2) / bd, uy = (best.y - cy) / bd;
+    if (bd > best.r + 10) {
+      ctx.globalAlpha = 0.8 * e;
+      ctx.setLineDash([4, 6]); ctx.lineDashOffset = -performance.now() / 40;
+      ctx.strokeStyle = t.color; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(W / 2, cy); ctx.lineTo(best.x - ux * best.r, best.y - uy * best.r); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  // the card rises into place
+  ctx.globalAlpha = e;
+  const rise = (1 - e) * 18;
+  ctx.translate(0, rise);
+  uiPanel(L.x, L.y, L.w, L.h, { r: 18, accent: t.color, bar: 'top', lift: true });
+  // FIELD GUIDE tag
+  ctx.textBaseline = 'middle';
+  fitLabel('FIELD GUIDE', L.x + 18, L.y + 18, { size: 11, min: 9, weight: 800, color: UI.mute, maxW: 140, align: 'left', clamp: false });
+  // medallion
+  const mx = W / 2, my = L.y + 22 + L.medR;
+  ctx.beginPath(); ctx.arc(mx, my + 2, L.medR, 0, Math.PI * 2); ctx.fillStyle = UI_LIP; ctx.fill();
+  ctx.beginPath(); ctx.arc(mx, my, L.medR, 0, Math.PI * 2); ctx.fillStyle = 'rgba(10,15,32,0.98)'; ctx.fill();
+  ctx.lineWidth = 2.6; ctx.strokeStyle = t.color; ctx.stroke();
+  ctx.globalAlpha = e * 0.35; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(mx, my, L.medR - 3.5, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke();
+  ctx.globalAlpha = e;
+  let drewArt = false;
+  if (t.spriteId) {
+    const spr = getSprite(t.spriteId, t.spriteShiny);
+    if (spr.complete && spr.naturalWidth) {
+      ctx.save(); ctx.beginPath(); ctx.arc(mx, my, L.medR - 2.5, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(spr, mx - L.medR, my - L.medR, L.medR * 2, L.medR * 2); ctx.restore(); drewArt = true;
+    }
+  }
+  if (!drewArt) {
+    if (t.icon && /^[a-z]+$/.test(t.icon)) drawGlyph(ctx, t.icon, mx, my, L.medR * 0.58, t.color);
+    else if (t.icon) { ctx.textAlign = 'center'; ctx.fillStyle = t.color; ctx.font = `900 ${Math.round(L.medR)}px Orbitron, sans-serif`; ctx.fillText(t.icon, mx, my + 1); }
+  }
+  // the words — big, centred, ink on the card
+  let yy = my + L.medR + 12 + L.tSize / 2;
+  fitLabel(t.name, W / 2, yy, { size: L.tSize, min: 13, weight: 900, color: t.color, maxW: L.textW });
+  yy += L.tSize / 2 + 14;
+  ctx.textAlign = 'center';
+  ctx.font = bodyFont(L.dSize, 700); ctx.fillStyle = UI.ink;
+  for (const l of L.lines) { ctx.fillText(l, W / 2, yy + L.dLH / 2, L.textW); yy += L.dLH; }
+  if (L.subLines.length) {
+    yy += 10;
+    ctx.font = bodyFont(L.sSize, 600); ctx.fillStyle = UI.sub;
+    for (const l of L.subLines) { ctx.fillText(l, W / 2, yy + L.sLH / 2, L.textW); yy += L.sLH; }
+  }
+  // GOT IT + TURN TIPS OFF (ready after a short dwell)
+  const ready = t.age >= 0.35;
+  uiButton(L.ok, 'GOT IT', { primary: true, accent: t.color, disabled: !ready });
+  ctx.globalAlpha = e * (ready ? 1 : 0.5);
+  fitLabel('TURN TIPS OFF', W / 2, L.off.y + L.off.h / 2, { size: 12, min: 9, weight: 700, color: UI.mute, maxW: L.off.w });
   ctx.restore();
 }
 
@@ -6321,7 +6806,7 @@ function drawAnnounceStrip(a) {
 function drawShootHint() {
   // Stage, trial, power-up, and evolution announcements own the centre lane.
   // Tutorials wait their turn instead of stacking a second banner over them.
-  if (G.announce) return;
+  if (G.announce || G.tip) return;
   // the STARFIGHTER first-flight coach teaches these same controls one step
   // at a time — while it runs, the generic hint stays out of the way
   if (G.jCoach) return;
@@ -7637,6 +8122,16 @@ function combatSafeRect() {
   const goalBand = (G.state === 'play' || G.state === 'serve') ? HUD_ROW_H : 0;
   const y0 = SAFE_T + HUD_BAR_H + goalBand;
   const r = { x0: SAFE_L + 10, y0, x1: W - SAFE_R - 10, y1: FLOOR() - 6, controls: [] };
+  // BOSS CEILING on a tall phone (owner, 2026-12-12: "on the first bosses,
+  // when they hover near the top of the screen, all the stuff at the top and
+  // the notifications … obscure the boss and make it difficult to aim").
+  // A tall portrait screen has a band of empty sky mid-screen, so a boss's
+  // DRAWN body (not just its hitbox) settles below the HUD rows AND the card
+  // lane under them. Geometry only (never the input device), and desktop /
+  // landscape keep the old ceiling, so the desktop balance matrix is moved
+  // by nothing.
+  r.tall = W < 560 && H > 1.5 * W && G.mode !== 'classic';
+  r.bossY0 = r.tall ? y0 + 80 : y0; // = the one-line boss-fight card's lower edge (drawAnnounceStrip)
   if (IS_TOUCH && (G.state === 'play' || G.state === 'serve')) {
     const B = touchButtons();
     for (const b of [B.fire, B.mega, B.pause]) {
@@ -9448,6 +9943,13 @@ function drawAdvanced() {
       ctx.fillStyle = '#e3f2fd';
       ctx.fillText(t.label, r.x + 44, r.y + r.h / 2);
       ctx.textAlign = 'right';
+      uiHit(r, 8);
+      if (t.fmt) { // a named cycle (TITLE MUSIC): the value fits the space the label leaves
+        ctx.font = '700 12px Orbitron, sans-serif';
+        const room = Math.max(40, r.w - 50 - ctx.measureText(t.label).width - 12);
+        fitLabel(t.fmt(SETTINGS[t.key]) + ' ▸', r.x + r.w - 6, r.y + r.h / 2, { size: 12, min: 8, weight: 700, maxW: room, align: 'right', color: t.color || '#80d8ff' });
+        continue;
+      }
       ctx.fillStyle = SETTINGS[t.key] === 'full' ? '#ffd54f'
         : SETTINGS[t.key] === 'reduced' ? '#80cbc4'
         : SETTINGS[t.key] === 'minimal' ? '#b0bec5' : '#66bb6a';
@@ -12170,6 +12672,7 @@ function drawOverlays() {
   } else if (G.state === 'gameover') {
     drawGameOverSummary();
   }
+  if (G.tip && !paused) drawTipCard(); // THE FIELD GUIDE: over the frozen arena, under the pause sheet
   if (paused) uiSheet('pause', drawPauseSheet);
   if (G.flashT > 0) {
     ctx.fillStyle = `rgba(${G.flashCol || FLASH_HURT},${G.flashT * (SETTINGS.reduceFlash ? 0.18 : 0.6)})`;

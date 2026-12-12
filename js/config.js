@@ -41,7 +41,9 @@ const SETTINGS = Object.assign(
     // instead of holding; easyCharge shortens the charge arc and widens the
     // resonant window; visualCues mirrors key audio cues as HUD pips.
     textScale: 1, bgDim: 0, hcStrength: 1, cbSafe: false,
-    toggleCharge: false, easyCharge: false, visualCues: false },
+    toggleCharge: false, easyCharge: false, visualCues: false,
+    // 2026-12-12 THE FIELD GUIDE: first-sight lessons pause the game (state.js)
+    tips: true },
   STORED_SETTINGS);
 if (!PRESETS[SETTINGS.preset]) SETTINGS.preset = 'easy';
 // AUTO-FIRE STARTS OFF ON EVERY VISIT (owner, 2026-12-12: "When I began the
@@ -157,6 +159,12 @@ const SLIDERS = [
     fmt: v => v <= 0.01 ? 'OFF' : Math.round(v * 100) + '%' },
 ];
 const TOGGLES = [
+  // the TITLE MUSIC row (2026-12-12, owner: "I want to change it up,
+  // depending on the mood that I'm in"): cycles SETTINGS.menuSong through
+  // every title song. The list and the names live in audio.js (TITLE_SONGS
+  // / titleSongName), which parses after this file — hence the getters.
+  { key: 'menuSong', label: 'TITLE MUSIC', get cycle() { return TITLE_SONGS; },
+    fmt: v => titleSongName(v), color: '#80d8ff' },
   // AFT-018: a cycle, not a boolean — AUTO degrades decorative work
   // when the moving frame average exceeds budget; FULL never degrades;
   // REDUCED always runs lean; MINIMAL (AFT-025) pins the deepest rung —
@@ -199,6 +207,7 @@ const ACCESS_TOGGLES = [
   { key: 'toggleCharge', label: 'TAP-TOGGLE CHARGE' },
   { key: 'easyCharge', label: 'EASIER CHARGE TIMING' },
   { key: 'visualCues', label: 'VISUAL SOUND CUES' },
+  { key: 'tips', label: 'FIELD GUIDE (PAUSE + EXPLAIN)' },
 ];
 // The old STARTERS literal lived here only because config parses before
 // data.js. It is GONE: the setup grid derives at runtime from the active
@@ -555,10 +564,14 @@ function advLayout() {
   // AFT-018 added a fifth toggle row (EFFECTS QUALITY) — compact metrics
   // tightened so the panel still fits a 375-tall landscape phone (the
   // viewport-fit suite test guards this exact geometry).
-  const rowH = compact ? 32 : 52, togH = compact ? 22 : 40;
+  // The TITLE MUSIC row (2026-12-12) gave the GAME page a sixth toggle: on a
+  // 375-tall landscape phone compact rows give up the last pixel or two
+  // (22 → 21) rather than overflow — only as much as the viewport needs.
+  const rowH = compact ? 32 : 52;
+  const togH = compact ? Math.max(20, Math.min(22, Math.floor((H - 8 - 106 - sliders.length * rowH - 6) / Math.max(1, toggles.length)))) : 40;
   // Leave a real text row between the tabs and the first slider. Previously
   // POWER-UP DROPS visibly collided with the active tab on phone viewports.
-  const top = compact ? 106 : 132, bottom = compact ? 8 : 36;
+  const top = compact ? 106 : 132, bottom = compact ? 6 : 36;
   const ph = top + sliders.length * rowH + toggles.length * togH + bottom;
   const px = W / 2 - pw / 2, py = Math.max(compact ? 8 : 20, H / 2 - ph / 2);
   return {

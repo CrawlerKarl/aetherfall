@@ -703,7 +703,9 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       effMark(br, 'super', TYPE_COLORS[element] || '#ffd54f', sx, sy);
       if (G.seCD <= 0) {
         // PRISM AMPLIFY proc: the notice itself reports the boosted multiplier
-        if (effTeach(upgN('amplify') ? 'amp' : 'super')) {
+        if (effTeach(upgN('amplify') ? 'amp' : 'super') && !fieldTip('super', { icon: element, color: '#ffd54f',
+          name: 'SUPER EFFECTIVE', desc: 'YOUR ' + typeWord() + ' BEATS ITS ' + typeWord() + ' — DOUBLE DAMAGE',
+          sub: 'GOLD ARROWS OVER A CREATURE MEAN YOUR HITS LAND HARD', subject: br })) {
           setCombatNotice(upgN('amplify') ? 'SUPER EFFECTIVE · AMPLIFIED 2.6×' : 'SUPER EFFECTIVE · 2× DAMAGE',
             upgN('amplify') ? '#80e8ff' : '#ffd54f');
         }
@@ -725,7 +727,10 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       if (G.seCD <= 0) {
         // AFT-023: the advice must be actionable IN THIS MODE — the shooter
         // modes have no ball; their answer is an element pickup
-        if (effTeach('weak')) setCombatNotice(G.mode === 'classic' ? 'RESISTED · CHANGE BALL TYPE'
+        if (effTeach('weak') && !fieldTip('weak', { icon: 'shield', color: '#b0bec5',
+          name: 'RESISTED', desc: 'IT SHRUGS OFF YOUR ' + typeWord() + ' — A QUARTER DAMAGE',
+          sub: 'CATCH A FALLING ' + ((SKIN.strings && SKIN.strings.orbWord) || 'ORB') + ' TO CHANGE ' + (G.mode === 'classic' ? 'YOUR BALL' : 'YOUR ATTACK'),
+          subject: br })) setCombatNotice(G.mode === 'classic' ? 'RESISTED · CHANGE BALL TYPE'
           : 'RESISTED · CATCH AN ELEMENT PICKUP', '#b0bec5');
         tone(180, 0.1, 'sine', 0.04, -60);
         G.seCD = 0.45;
@@ -5506,6 +5511,8 @@ function update(dt) {
   // THE VOYAGE (state.js): the next realm is already built and checkpointed;
   // nothing simulates or ticks while the map plays — not even G.time
   if (G.state === 'voyage') { updateVoyage(dt); return; }
+  // THE FIELD GUIDE (state.js): a lesson page freezes the frame like a pause
+  if (fieldGuideFrame(dt)) { musicTick(); return; }
   G.time += dt;
   const ts = timeScale();
   const d = diff();
@@ -6758,12 +6765,15 @@ function update(dt) {
   // simply ride a floored ceiling. Entrances/reveal flights are exempt
   // (they may sweep in from anywhere; the clamp owns them once they land).
   if ((G.state === 'play' || G.state === 'serve') && typeof combatSafeRect === 'function') {
-    const safeTop = combatSafeRect().y0;
+    const SR0 = combatSafeRect(), safeTop = SR0.bossY0;
     for (const br of G.bricks) {
       if (br.dead || br.dormant || br.crosser) continue;
       if (!(br.isBoss || br.subBoss || br.mythic || br.secretBoss)) continue;
       if (br.gauntletEntering || br.entry || (br.flight && br.flight.entering)) continue;
-      const minY = safeTop - G.fy + br.h * 0.5;
+      // tall phones clamp the DRAWN body (a Sovereign draws at
+      // max(w·1.15, h·1.9) with ~20% transparent margin), not the hitbox
+      const half = SR0.tall && br.bare !== false ? Math.max(br.h * 0.5, Math.max(br.w * 1.15, br.h * 1.9) * 0.4) : br.h * 0.5;
+      const minY = safeTop - G.fy + half;
       if (br.by < minY) br.by = minY;
       // …and the X axis: an authored sweep may leave the screen, but a
       // boss-class actor can never SETTLE off it (a measured hourglass

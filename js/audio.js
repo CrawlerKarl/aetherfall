@@ -482,10 +482,56 @@ const MUSIC_SONGS = Object.freeze({
     form: [['A', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [0, 5, 3, 4, 5, 4, 3], bridge: [3, 0, 5, 4],
     calm: true, hero: 'pulse', oct: false, harm: 'glass', ctr: 'bell', call: 'glass', desc: 'bell', bed: 'glass', bedSub: 4, bedLv: 0.8,
     contrast: ['aug', 'dot', 'frag'], bassA: 'pulse', bassB: 'dotted', color: null, timp: false, heart: [0, 2], heartIntro: true, introBars: 2, levels: [0.8, 1.7, 1, 1.1, 0.9] },
+  // ---- THE MOOD SERIES (2026-12-12, owner: "I want to change it up,
+  // depending on the mood that I'm in"). Three more self-contained title
+  // songs, each a mood the first three don't cover — chosen in Settings →
+  // GAME → TITLE MUSIC. They mix the relic voices (bells, clockwork,
+  // marimba) with the flight synths: the game's sci-fi × fantasy palette.
+  // "AETHERTIDE" — wonder, the one that sounds most like the game: D LYDIAN
+  // (the raised fourth is the sound of lift), a half-time groove at 112 (the
+  // snare only on beat 3 — wide and airborne, never driving), a belltower
+  // lead over a clockwork bed, and a synth-brass chorus with chimes on top
+  // whose summit lands on the lydian II chord.
+  menuTide: {
+    theme: { region: 'TITLE', title: 'AETHERTIDE', root: 62, bpm: 112, scale: [0,2,4,6,7,9,11], prog: [0,1,5,2],
+      motif: [0,4,3,4,6,4,3,1], rhythm: [0,3,6,8,12,14], bass: [0,10], kick: [0,10], snare: [8], hat: [0,2,4,6,8,10,12,14], voice: 'bell', counter: [6,14], echo: 0.402, kit: 5 },
+    form: [['A', 8], ['A2', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [0, 1, 5, 2, 0, 1, 4], bridge: [5, 2, 1, 4],
+    hero: 'stadium', oct: true, octv: 'bell', harm: 'glass', ctr: 'marimba', call: 'glass', desc: 'bell', bed: 'clock', bedSub: 2, bedLv: 0.7,
+    contrast: ['inv', 'aug', 'dot'], bassA: 'pulse', bassB: 'dotted', color: 'sus2', timp: false, introBars: 2, levels: [1, 1.2, 0.85, 1, 0.9] },
+  // "RIFTRUNNER" — the rush: A DORIAN at 150 (the major IV keeps it bright
+  // where IGNITION is minor), a broken rock beat instead of four-on-the-
+  // floor, a synth pluck riff that hands the chorus to an overdriven lead.
+  menuRift: {
+    theme: { region: 'TITLE', title: 'RIFTRUNNER', root: 57, bpm: 150, scale: [0,2,3,5,7,9,10], prog: [0,3,6,4],
+      motif: [0,2,3,2,4,3,6,4], rhythm: [0,2,3,6,8,10,11,14], bass: [0,6,10], kick: [0,6,10], snare: [4,12], hat: [2,6,10,14], voice: 'pluck', counter: [7,15], echo: 0.2, kit: 8 },
+    form: [['A', 8], ['A2', 8], ['B', 8], ['A3', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [2, 6, 0, 3, 2, 6, 3], bridge: [4, 3, 2, 6],
+    hero: 'guitar', oct: true, octv: 'pulse', harm: 'reed', ctr: 'pulse', call: 'pluck', desc: 'glass', bed: 'arp', bedSub: 2, bedLv: 1.1,
+    contrast: ['frag', 'dot', 'inv'], bassA: 'eighths', bassB: 'pump', color: null, timp: false, count: true, introBars: 2, levels: [1, 0.9, 1.05, 1.05, 1] },
+  // "HEARTHLIGHT" — rest between realms: A-flat major at 84, a soft
+  // brushed shuffle (hats on the off-beats), a marimba tune answered by a
+  // warm flute, a harp bed — the camp before the climb. No drama.
+  menuHearth: {
+    theme: { region: 'TITLE', title: 'HEARTHLIGHT', root: 56, bpm: 84, scale: [0,2,4,5,7,9,11], prog: [0,5,3,4],
+      motif: [2,1,0,4,2,0,1,2], rhythm: [0,3,4,7,8,12], bass: [0,8], kick: [0,10], snare: [4,12], hat: [3,7,11,15], voice: 'marimba', counter: [7,15], echo: 0.357, kit: 5 },
+    form: [['A', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [3, 4, 2, 5, 3, 1, 4], bridge: [5, 3, 1, 4],
+    hero: 'flute', oct: false, harm: 'marimba', ctr: 'pluck', call: 'flute', desc: 'bell', bed: 'harp', bedSub: 2, bedLv: 0.9,
+    contrast: ['dot', 'aug', 'frag'], bassA: 'pulse', bassB: 'dotted', color: 'sus2', timp: false, introBars: 2, levels: [1.18, 1.15, 0.55, 0.95, 1.1] },
 });
-// WHICH SONG THE TITLE SCREEN PLAYS: 'menu' (the orchestral OVERTURE),
-// 'menuHeroic' (IGNITION) or 'menuDark' (DEAD ORBIT). One line to change.
+// The title song is a PLAYER SETTING (2026-12-12): SETTINGS.menuSong holds
+// one of these keys (storage-stable — never rename one). The order is the
+// order the TITLE MUSIC row cycles through.
+const TITLE_SONGS = Object.freeze(['menu', 'menuHeroic', 'menuDark', 'menuTide', 'menuRift', 'menuHearth']);
+// The DEFAULT title song, and the fallback for an unknown stored value:
+// 'menu' (OVERTURE), 'menuHeroic' (IGNITION), 'menuDark' (DEAD ORBIT)…
 const MUSIC_MENU = 'menuDark'; // DEAD ORBIT — the owner's pick, 2026-12-12
+// the song the title screen plays now — a stored value that names no title
+// song (a typo, a removed song, a corrupt save) falls back to the default
+function titleSongKey() {
+  const k = typeof SETTINGS !== 'undefined' ? SETTINGS.menuSong : null;
+  return TITLE_SONGS.includes(k) && MUSIC_SONGS[k] ? k : MUSIC_MENU;
+}
+function titleSongName(k) { const S = MUSIC_SONGS[k]; return S ? (S.theme ? S.theme.title : S.title) : '?'; }
+if (typeof SETTINGS !== 'undefined') SETTINGS.menuSong = titleSongKey(); // normalise once at boot
 // per-section mix levels: lead · pad · drums · bass · harp
 const SONG_LEVELS = {
   INTRO: [0.6, 0.8, 0.45, 0.5, 0.95], RISER: [0.6, 0.85, 0.75, 0.85, 0],
@@ -1226,8 +1272,10 @@ function musicApplyHeat(M, cfg, heat, now) {
   } catch (e) {}
 }
 function currentMusicScene() {
-  // the title screen (and the dossier) plays its own song — MUSIC_MENU picks which
-  if (G.state === 'menu' || G.state === 'dex') return { genIdx: 0, boss: false, menu: MUSIC_MENU, key: 'menu' };
+  // the title screen (and the dossier) plays its own song — the player's
+  // TITLE MUSIC setting picks which; the song is part of the scene key, so
+  // changing the setting on the title screen restarts on the new song
+  if (G.state === 'menu' || G.state === 'dex') { const k = titleSongKey(); return { genIdx: 0, boss: false, menu: k, key: 'menu:' + k }; }
   const genIdx = regionIdx(G.level);
   const inCombat = G.state === 'play' || G.state === 'serve';
   const boss = inCombat && (!!G.gauntlet || G.bricks.some(b => !b.dead && !b.dormant && (b.isBoss || b.subBoss)));
@@ -1328,7 +1376,7 @@ function musicTick() {
   const scene = currentMusicScene();
   if (MUSIC.scene !== scene.key || !musicPat) {
     // a new scene starts its song from the top (the intro plays once)
-    musicPat = buildMusicPattern(scene.genIdx, scene.boss, scene.menu ? (MUSIC_SONGS[scene.menu] ? scene.menu : 'menu') : undefined);
+    musicPat = buildMusicPattern(scene.genIdx, scene.boss, scene.menu ? (MUSIC_SONGS[scene.menu] ? scene.menu : MUSIC_MENU) : undefined);
     MUSIC.scene = scene.key; MUSIC.step = 0; MUSIC.nextT = now + 0.055; MUSIC.heat = -1;
     musicApplyScene(M, musicPat.cfg, scene.genIdx, now);
   }

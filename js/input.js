@@ -162,6 +162,7 @@ window.addEventListener('touchstart', e => {
   audio();
   lastTouchT = performance.now();
   if (G.reveal) { revealSkip(); e.preventDefault(); return; } // AFT-002 modal
+  if (G.tip) { const t0 = e.changedTouches[0]; if (t0) tipPress(t0.clientX, t0.clientY); e.preventDefault(); return; } // THE FIELD GUIDE owns the tap
   for (const t of e.changedTouches) {
     const x = t.clientX, y = t.clientY;
     if (G.state === 'upgrade' && upgradeTreeOpen) {
@@ -464,6 +465,12 @@ function toggleMusic() {
 const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'KeyB', 'KeyA'];
 let konamiIdx = 0;
 window.addEventListener('keydown', e => {
+  // THE FIELD GUIDE: Space / Enter / Esc turn the page; nothing reaches play
+  if (G.tip) {
+    if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape')) tipPress(-1, -1);
+    if (e.code === 'Space') e.preventDefault();
+    return;
+  }
   // THE VOYAGE owns the keyboard while it plays: Space / Enter / Esc skip it
   // (after a short dwell), M still toggles music, nothing else reaches play
   if (G.state === 'voyage') {
@@ -646,6 +653,7 @@ function handleAdvancedPress(x, y) {
       if (t.cycle) { // AFT-018: 3-way cycle
         SETTINGS[t.key] = t.cycle[(t.cycle.indexOf(SETTINGS[t.key]) + 1) % t.cycle.length];
       } else SETTINGS[t.key] = !SETTINGS[t.key];
+      if (t.key === 'tips' && SETTINGS.tips) resetTipsSeen(); // switching the guide back on replays its lessons
       saveSettings(); SFX.uiToggle(); return;
     }
   }
@@ -1423,10 +1431,21 @@ function openSetupFor(modeKey) {
     saveSettings();
   }
 }
+// a Field Guide page: a short dwell so the tap that was already landing
+// cannot dismiss it unread, then TIPS OFF switches the guide off, anything
+// else turns the page
+function tipPress(x, y) {
+  const t = G.tip;
+  if (!t || t.age < 0.35) return;
+  const L = tipLayout();
+  if (L && L.off && inRect(x, y, L.off)) { closeTip(true); SFX.uiToggle(); return; }
+  closeTip(false); SFX.uiSelect();
+}
 function onPress(x, y) {
   audio();
   uiPressAt(x, y); // UI motion: records which control went down (presentation only)
   if (G.reveal) { revealSkip(); return; } // AFT-002: the reveal owns the tap
+  if (G.tip) { tipPress(x, y); return; } // THE FIELD GUIDE owns the tap
   if (G.state === 'voyage') { skipVoyage(); return; } // one tap skips the journey map
   if (G.state === 'ending') {
     const E = G.ending;
