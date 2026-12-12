@@ -125,6 +125,7 @@ window.addEventListener('mousedown', e => {
     }
   }
   if (G.state === 'voyage') { onPress(e.clientX, e.clientY); return; } // a skip is never a held trigger
+  if (G.prove && !G.tip && !G.reveal) { audio(); skipProve(); return; } // THE PROVING SHOT: a press skips it, never fires
   fireHeld = true;
   onPress(e.clientX, e.clientY);
   if (treeDrag && treeDrag.id == null) treeDrag.id = 'mouse';
@@ -163,6 +164,7 @@ window.addEventListener('touchstart', e => {
   lastTouchT = performance.now();
   if (G.reveal) { revealSkip(); e.preventDefault(); return; } // AFT-002 modal
   if (G.tip) { const t0 = e.changedTouches[0]; if (t0) tipPress(t0.clientX, t0.clientY); e.preventDefault(); return; } // THE FIELD GUIDE owns the tap
+  if (G.prove) { skipProve(); e.preventDefault(); return; } // THE PROVING SHOT: a tap skips it (after a dwell), never steers or fires
   for (const t of e.changedTouches) {
     const x = t.clientX, y = t.clientY;
     if (G.state === 'upgrade' && upgradeTreeOpen) {
@@ -475,6 +477,13 @@ window.addEventListener('keydown', e => {
   // (after a short dwell), M still toggles music, nothing else reaches play
   if (G.state === 'voyage') {
     if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape')) skipVoyage();
+    if (e.code === 'Space') e.preventDefault();
+    if (e.code === 'KeyM') toggleMusic();
+    return;
+  }
+  // THE PROVING SHOT owns the keyboard for its two seconds, like the voyage
+  if (G.prove) {
+    if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape')) skipProve();
     if (e.code === 'Space') e.preventDefault();
     if (e.code === 'KeyM') toggleMusic();
     return;
@@ -1208,6 +1217,7 @@ function pickUpgrade(i) {
     const t = regressPath(k);
     if (G.attune) G.attune.pending++;
     G.reforgeUsed = true;
+    if (BUILD_FX.last) BUILD_FX.last.proved = true; // a refund is not a new install: nothing to prove
     beginUpgradeInstallFx(t ? t.icon : 'warp', '#ff8a65', (t ? t.name : 'RANK') + ' REFUNDED', 'reforge', 1);
     G.upgradeChoices = null; G.forge = null; draftSel = null;
     upgradeTreeOpen = false;
@@ -1248,6 +1258,8 @@ function pickUpgrade(i) {
     statsUpgradePick(c.web.key);
     G.upg[c.web.key] = 1;
     beginUpgradeInstallFx(c.web.icon, c.web.color, c.web.name, kind, 3, big);
+    noteInstall({ key: c.web.key, kind, name: c.web.name, icon: c.web.icon, color: c.web.color, paths: c.web.paths,
+      see: upgradeSeeLine(c), show: 'web', big });
     G.upgradeChoices = null;
     upgradeTreeOpen = false;
     SFX.power();
@@ -1272,6 +1284,8 @@ function pickUpgrade(i) {
     statsUpgradePick('stack:' + c.stack.key);
     G.stacks[c.stack.key] = (G.stacks[c.stack.key] || 0) + 1;
     beginUpgradeInstallFx(c.stack.icon, c.stack.color, c.stack.name, 'mastery', Math.min(3, G.stacks[c.stack.key] - 1));
+    noteInstall({ key: 'stack:' + c.stack.key, kind: 'stack', name: c.stack.name, icon: c.stack.icon, color: c.stack.color,
+      see: null, show: 'web' });
     G.upgradeChoices = null;
     upgradeTreeOpen = false;
     SFX.power();
@@ -1291,6 +1305,8 @@ function pickUpgrade(i) {
   const tier = advancePath(c.pathKey);
   if (c.pathKey === 'bond') maybeRelicNotice(); // AFT-007: first relic rank explains the reforge
   beginUpgradeInstallFx(tier.icon, c.path.color, junkieName, c.pathKey, c.tierIdx);
+  noteInstall({ key: tier.key, kind: 'tier', pathKey: c.pathKey, tierIdx: c.tierIdx, name: junkieName, icon: tier.icon,
+    color: c.path.color, see: upgradeSeeLine(c), show: c.pathKey });
   G.upgradeChoices = null;
   upgradeTreeOpen = false;
   SFX.power();
@@ -1457,6 +1473,7 @@ function onPress(x, y) {
   if (G.reveal) { revealSkip(); return; } // AFT-002: the reveal owns the tap
   if (G.tip) { tipPress(x, y); return; } // THE FIELD GUIDE owns the tap
   if (G.state === 'voyage') { skipVoyage(); return; } // one tap skips the journey map
+  if (G.prove) { skipProve(); return; } // …and one tap skips the proving shot
   if (G.state === 'ending') {
     const E = G.ending;
     if (!E) { G.state = 'menu'; menuPage = 'modes'; return; }
@@ -1936,6 +1953,10 @@ function fireAction(auto = false) {
   if (!auto && G.fireBufT > 0) G.fireBufT = 0.35;
   G.shotsFired++;
   statsShotFired(false);
+  // the build strip answers (presentation only): COOLANT earns its keep
+  // exactly when the barrel is running warm, HYPER CYCLE on its cadence
+  if (upgN('coolant') && G.heat > 0.45) buildPulse('coolant', 1600);
+  if (upgN('hyper')) buildPulse('hyper', 2600);
   G.muzzle = 0.12;
   // Heat is TIME-normalised: a faster partner fires more shots, but each shot
   // contributes proportionally less heat. On Adventure, cold uninterrupted
@@ -1982,6 +2003,8 @@ function fireAction(auto = false) {
   const nBolts = upgN('twin') ? 2 : 1;
   const pulseEvery = upgN('impactX') ? 4 : 5;
   const pulse = !!upgN('pulse') && G.shotsFired % pulseEvery === 0;
+  if (pulse) buildPulse(upgN('impactX') ? 'impactX' : 'pulse');
+  if (nBolts > 1) buildPulse('twin', 2600);
   // CALIBRATED BARRAGE (shooter modes): a spent charge primed these volleys
   const calib = G.mode !== 'classic' && G.calibShots > 0;
   if (calib) G.calibShots--; // one prime per VOLLEY, not per bolt
@@ -2047,6 +2070,7 @@ function fireCharge(c, resonant = false) {
     G.chargeCur = null;
   }
   statsShotFired(true);
+  if (upgN('heavy')) buildPulse('heavy'); // HEAVY BOLT: the charge it sped up was just spent
   if (resonant) statsResonant();
   // AEGIS LANCE: while shielded, a full charge SPENDS one real shield and the
   // bolt becomes the lance — unstoppable, armor-breaking (fusion)

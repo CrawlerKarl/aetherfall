@@ -775,6 +775,7 @@ function resultsLayout() {
       { k: 'tiles', h: c ? 50 : short ? 54 : 74, gap: c || short ? 8 : 14 },
       { k: 'ledger', h: c || short ? 32 : 40, gap: 8, opt: c ? 5 : 0 },
       outcomes ? { k: 'outcomes', h: 20, gap: 6, opt: c ? 6 : 0 } : null,
+      R.proof ? { k: 'proof', h: c || short ? 28 : 32, gap: 8, opt: c ? 4 : 0 } : null, // the newest install's one line of proof
     ],
     B: [ // the mastery column (continues the summary on phones)
       R.objective ? { k: 'objective', h: c || short ? 34 : 40, gap: c ? 8 : 10 } : null,

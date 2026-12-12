@@ -756,7 +756,8 @@ const PATHS = {
     summary: 'RATE OF FIRE · COVER MORE LANES', csummary: 'MORE BALLS · WIDER CONTROL', tell: 'CYAN MULTI-BARREL RIG', tiers: [
     { key: 'coolant',   icon: 'slow',   name: 'COOLANT', cname: 'CONTROL CORE',
       desc: 'BALL SPEED CAP −8% · EASIER RETURNS', sdesc: 'BLASTER HEAT PER SHOT −25%',
-      visual: 'CYAN COOLANT HALO AROUND THE WEAPON CORE' },
+      visual: 'CYAN COOLANT HALO AROUND THE WEAPON CORE',
+      see: 'YOUR BOLTS TRAIL COOL BLUE · THE HEAT RING GAINS A TEAL RESERVE' },
     { key: 'intercept', icon: 'target', name: 'INTERCEPTOR', cname: 'RALLY GUARD',
       desc: 'RALLY BARRIER +1 CHARGE', sdesc: 'BOLTS DESTROY +1 ENEMY SHOT BEFORE FADING',
       visual: 'CYAN TARGETING PRONGS FRAME THE MUZZLE' },
@@ -787,7 +788,8 @@ const PATHS = {
   prism: { name: 'PRISM', role: 'TYPE MASTERY', family: 'element', color: '#26c6da',
     summary: 'BEND TYPE MATCHUPS IN YOUR FAVOR', tell: 'TEAL PRISM FACETS', tiers: [
     { key: 'attune',    icon: 'psychic',  name: 'ATTUNE',    desc: 'ELEMENT PICKUPS LAST 50% LONGER',
-      visual: 'ONE TEAL FACET LOCKS TO YOUR CURRENT ELEMENT' },
+      visual: 'ONE TEAL FACET LOCKS TO YOUR CURRENT ELEMENT',
+      see: 'A BAND RINGS YOU AND DRAINS WHILE AN ELEMENT PICKUP LASTS' },
     { key: 'amplify',   icon: 'electric', name: 'AMPLIFY',   desc: 'SUPER-EFFECTIVE HITS DEAL +30% DAMAGE',
       visual: 'A SECOND PRISM FACET CREATES A SHARP STAR GLINT' },
     { key: 'transfuse', icon: 'fairy',    name: 'TRANSFUSE', desc: 'ELEMENT ORBS ARRIVE 40% SOONER · BAD MATCHUPS NEVER BURN YOUR ELEMENT OFF',
@@ -809,7 +811,8 @@ const PATHS = {
   surge: { name: 'SURGE', role: 'MEGA TEMPO', family: 'tempo', color: '#ffd54f',
     summary: 'CHARGE MEGA OFTEN · EVERY RANK: MEGA DAMAGE +10%', tell: 'GOLD OVERDRIVE CORE', tiers: [
     { key: 'momentum',  icon: 'mega', name: 'MOMENTUM',       desc: 'RETURNS +2% MEGA · BLASTER HITS +0.2%',
-      sdesc: 'EVERY BLASTER HIT CHARGES +0.4% MEGA', visual: 'A GOLD POWER RING LIGHTS BENEATH THE PILOT' },
+      sdesc: 'EVERY BLASTER HIT CHARGES +0.4% MEGA', visual: 'A GOLD POWER RING LIGHTS BENEATH THE PILOT',
+      see: 'EVERY HIT SENDS A GOLD MOTE TO THE MEGA METER' },
     { key: 'rally',     icon: 'star', name: 'RALLY MASTER',   desc: 'KILLS CHARGE MEGA · BARRIER +1 · RALLY SCORE +50%',
       sdesc: 'KILLS CHARGE MEGA ×2.5 · COMBO SCORE +50%', visual: 'GOLD KILL SPARKS ORBIT THE POWER RING' },
     { key: 'blaze',     icon: 'fire', name: 'OVERDRIVE CORE', desc: 'MEGA LASTS 7s · FIRE BLASTS 35% LARGER',
@@ -848,6 +851,18 @@ function junkieTierName(pathKey, tierIdx) {
 function tierDesc(pathKey, tierIdx) {
   const tier = PATHS[pathKey].tiers[tierIdx];
   return (G.mode !== 'classic' && tier.sdesc) ? tier.sdesc : tier.desc;
+}
+// WHAT YOU WILL SEE (pacing step 1): the one line a NEW draft card and the
+// proving shot show under the effect — what changes ON SCREEN once this is
+// installed. A tier's `see` (authored for the shooter modes, where a quiet
+// first rank gained a visible rider) wins over its rig `visual`; a web node
+// prefers its in-play `proc` tell. Copy only — a choice with none returns null.
+function upgradeSeeLine(c) {
+  if (!c || c.reforge || c.secret || c.stack) return null;
+  if (c.web) return c.web.proc || c.web.visual || null;
+  const t = c.tier || (c.pathKey && PATHS[c.pathKey] && PATHS[c.pathKey].tiers[c.tierIdx]);
+  if (!t) return null;
+  return (G.mode !== 'classic' && t.see) || t.visual || null;
 }
 function pathRole(pathKey) {
   const path = PATHS[pathKey];
@@ -1824,7 +1839,7 @@ function lex(s) {
 // ONCE at boot rather than every consumer remembering to call lex(). Only
 // COPY keys are walked — never `key`/`k`/`icon`/`family`, which are engine
 // identifiers that must survive verbatim (renaming one forks the runtime).
-const LEX_COPY_KEYS = ['name', 'desc', 'sdesc', 'summary', 'role', 'visual',
+const LEX_COPY_KEYS = ['name', 'desc', 'sdesc', 'summary', 'role', 'visual', 'see',
   'ready', 'limit', 'label', 'tell'];
 function applyLexicon(roots) {
   if (!SKIN.lexicon) return;

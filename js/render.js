@@ -4056,6 +4056,12 @@ function drawPilotRig(x, py, preview = false) {
         : (upgN('coolant') ? '#4dd0e1' : '#80d8ff');
       ctx.fill();
     }
+    // COOLANT rider: the gauge's last quarter is a marked teal RESERVE —
+    // the extra barrel the upgrade bought, visible the moment it installs
+    if (upgN('coolant') && G.mode !== 'classic' && !hot) {
+      ctx.strokeStyle = '#4dd0e1'; ctx.lineWidth = 1.4;
+      roundRect(x - hw2 / 2 + hw2 * 0.75, hy - 5, hw2 * 0.25 + 1.5, 10, 3); ctx.stroke();
+    }
     if (hot) {
       ctx.font = '700 9px Orbitron, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -4347,6 +4353,12 @@ function drawPaddle() {
       ctx.fillStyle = hot ? '#ff5252' : frac > 0.66 ? '#ff7043' : frac > 0.33 ? '#ffd54f'
         : (upgN('coolant') ? '#4dd0e1' : '#80d8ff');
       ctx.fill();
+    }
+    // COOLANT rider: the gauge's last quarter is a marked teal RESERVE —
+    // the extra barrel the upgrade bought, visible the moment it installs
+    if (upgN('coolant') && G.mode !== 'classic' && !hot) {
+      ctx.strokeStyle = '#4dd0e1'; ctx.lineWidth = 1.4;
+      roundRect(x - hw2 / 2 + hw2 * 0.75, hy - 5, hw2 * 0.25 + 1.5, 10, 3); ctx.stroke();
     }
     if (hot) {
       ctx.font = '700 9px Orbitron, sans-serif';
@@ -5760,7 +5772,19 @@ function drawTypedBolt(L) {
 }
 
 function drawProjectiles() {
+  // COOLANT rider: every basic bolt leaves a short cool-blue trail (two plain
+  // strokes per bolt — no gradient, no blur), so the rank changes the SHOT
+  const coolTrail = G.mode !== 'classic' && upgN('coolant') > 0;
   for (const L of G.lasers) {
+    if (coolTrail && L.basic && !L.charged) {
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.strokeStyle = '#4dd0e1';
+      ctx.globalAlpha = 0.5; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(L.x, L.y + 16); ctx.lineTo(L.x, L.y + 50); ctx.stroke();
+      ctx.globalAlpha = 0.2; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(L.x, L.y + 48); ctx.lineTo(L.x, L.y + 78); ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
     // CHARGED shot: a fat plasma slug with a white-hot core, tinted by the
     // attack element in SPACE JUNKIE mode
@@ -6655,6 +6679,7 @@ function drawAnnounce() {
   // card bleeding through it is a layering bug. The card's timer is frozen
   // while paused (update is gated), so it resumes cleanly on unpause.
   if (paused && (G.state === 'play' || G.state === 'serve')) return;
+  if (G.prove) return; // the proving shot's own card names the pick; this one waits (its clock is frozen)
   // AFT-002: the reveal scene owns the frame — its panel IS the boss card;
   // the strip would just bleed through the scrim underneath it.
   if (G.reveal) return;
@@ -6806,7 +6831,17 @@ function toastTop(h) {
   const yc = Math.max(SAFE_T + 120, G.mode !== 'classic'
     ? (G.mode === 'junkie' ? PADDLE_Y() - SHIP_BAND : PADDLE_Y()) - 78
     : H < 560 ? H * 0.42 : SAFE_T + (W < 560 ? 150 : 88));
-  return yc - h / 2;
+  return clearOfBuildStrip(yc - h / 2, h);
+}
+// Off the tall-phone lane (mouse play, short landscape) a card that would
+// land in the BUILD STRIP's band drops just beneath it — the strip is a
+// fixed surface, the card is the visitor.
+function clearOfBuildStrip(top, h) {
+  if (!hudLive()) return top;
+  const n = buildStripCells().length;
+  if (!n) return top;
+  const L = buildStripLayout(n);
+  return (top < L.y + L.h + 4 && top + h > L.y) ? L.y + L.h + 4 : top;
 }
 // slide in from the left edge (cubic ease), slide back out over the last 0.3s
 function toastSlide(t, max, w, x0) {
@@ -7191,7 +7226,7 @@ function drawShield() {
 // one segment remains for each tier. It reads even with reduced flash enabled.
 function drawUpgradeInstallFx() {
   const fx = G.upgradeFx;
-  if (!fx) return;
+  if (!fx || fx === BUILD_FX.provedFx) return; // the proving shot already showed this install
   const p = 1 - fx.t / fx.max;
   const settle = Math.min(1, p / 0.42);
   const fade = p < 0.78 ? 1 : Math.max(0, (1 - p) / 0.22);
@@ -7225,6 +7260,537 @@ function drawUpgradeInstallFx() {
       constellationHex(sx, sy, 3.6, Math.PI / 6); ctx.fill();
     }
   }
+  ctx.restore();
+}
+
+// ============================================================
+//  UPGRADE VISIBILITY (pacing step 1, 2026-12-12) — render side
+// ============================================================
+// THE BUILD STRIP: every installed upgrade as an icon, in ONE fixed place —
+// the band directly under the status row, right-aligned beneath the HP
+// component. It is out from under the steering thumb, above the tall-phone
+// boss ceiling and the docked toast (which is left-docked one band lower),
+// and clear of the control dock. Paths are one icon each with four rank
+// pips; bridges, fusions and apexes are their own icons; mastery stacks are
+// one counted icon. An icon POPS — scale, a glow and a ring in its own
+// colour — the moment its upgrade acts (buildPulse, state.js), a new one
+// slides in wearing a NEW pip until its first stage is won, and its first
+// three triggers after install pop harder (the teaching window). Light, not
+// words. Reads BUILD_FX + G; writes nothing back; baked badges and strokes
+// only (no gradients, no shadowBlur).
+let BUILD_STRIP = null; // this frame's { L, cells } — the proving shot flies its badge to a cell
+function buildStripCells() {
+  const out = [];
+  for (const pk of PATH_KEYS) {
+    const lvl = pathLvl(pk);
+    if (!lvl) continue;
+    const P = PATHS[pk];
+    out.push({ pk, lvl: Math.min(4, lvl), icon: P.tiers[Math.min(4, lvl) - 1].icon, color: P.color });
+  }
+  for (const b of WEB_BRIDGES) if (upgN(b.key)) out.push({ key: b.key, icon: b.icon, color: b.color });
+  for (const f of WEB_FUSIONS) if (upgN(f.key)) out.push({ key: f.key, icon: f.icon, color: f.color, star: 1 });
+  for (const a of WEB_APEXES) if (upgN(a.key)) out.push({ key: a.key, icon: a.icon, color: a.color, star: 2 });
+  let st = 0, stKey = null;
+  if (G.stacks) for (const k in G.stacks) if (G.stacks[k] > 0) { st += G.stacks[k]; stKey = k; }
+  if (st) {
+    const it = stackItem(stKey);
+    out.push({ key: 'stacks', icon: (it && it.icon) || 'star', color: '#b0bec5', count: st });
+  }
+  return out;
+}
+function buildStripLayout(n) {
+  const phone = W < 560;
+  const edge = phone ? 8 : 12;
+  const right = W - SAFE_R - edge, left = SAFE_L + edge;
+  const gap = phone ? 5 : 6, padX = 7;
+  let r = phone ? 11 : 12;
+  const span = rr => n * rr * 2 + (n - 1) * gap + padX * 2;
+  const maxW = Math.min(right - left, phone ? 9999 : 480);
+  while (r > 7 && span(r) > maxW) r--;
+  const w = span(r), h = r * 2 + 11;
+  const x = right - w, y = SAFE_T + HUD_BAR_H + HUD_ROW_H + 2;
+  return { x, y, w, h, r, gap, cy: y + 3 + r, cx: i => x + padX + r + i * (r * 2 + gap) };
+}
+// where the strip's clock stands: BUILD_FX.hold pins it to photograph a pop
+function buildClock() { return BUILD_FX.hold != null ? BUILD_FX.hold : performance.now(); }
+function drawBuildStrip() {
+  BUILD_STRIP = null;
+  if (!hudLive()) return;
+  const cells = buildStripCells();
+  if (!cells.length) return;
+  const L = buildStripLayout(cells.length);
+  BUILD_STRIP = { L, cells };
+  claimSurface('buildStrip', L.x, L.y, L.w, L.h);
+  const B = BUILD_FX, now = buildClock();
+  // the screenshot freeze photographs a SETTLED strip (unless a frame is pinned)
+  const still = G.freeze > 100 && B.hold == null;
+  const calm = SETTINGS.reduceFlash;
+  ctx.save();
+  ctx.globalAlpha = 0.6;
+  uiPanel(L.x, L.y, L.w, L.h, { r: 12, soft: true, flat: true });
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i], cx = L.cx(i), cy = L.cy, r = L.r;
+    // the newest key in this cell (slide-in + NEW pip) and its latest pop
+    let at = 0, big = false, tierHit = -1, newest = c.key;
+    if (c.pk) {
+      const T = PATHS[c.pk].tiers;
+      newest = T[c.lvl - 1].key;
+      for (let t = 0; t < c.lvl; t++) {
+        const a = B.at[T[t].key] || 0;
+        if (a > at) { at = a; big = !!B.big[T[t].key]; tierHit = t; }
+      }
+    } else if (c.key !== 'stacks') { at = B.at[c.key] || 0; big = !!B.big[c.key]; }
+    const dur = big ? 0.66 : 0.44;
+    const age = (now - at) / 1000;
+    const pop = !still && at && age >= 0 && age < dur ? 1 - age / dur : 0;
+    // slide-in: rides the proving shot's own clock while it plays
+    let k = 1;
+    const P = G.prove;
+    if (P && (P.o.key === newest || (c.key === 'stacks' && P.o.kind === 'stack'))) k = Math.max(0, Math.min(1, (P.t - 0.46) / 0.26));
+    else if (!still && B.born[newest]) k = Math.max(0, Math.min(1, (now - B.born[newest]) / 300));
+    if (k <= 0) continue;
+    const back = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); // ease-out-back
+    const e = pop * pop * (3 - 2 * pop);
+    const s = back * (1 + (calm ? 0 : (big ? 0.62 : 0.4) * e));
+    if (pop > 0) { // the glow + ring in the upgrade's own colour
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (big ? 0.95 : 0.7) * e;
+      const gr = r * (big ? 3.4 : 2.7);
+      ctx.drawImage(auraSprite(c.color), cx - gr, cy - gr, gr * 2, gr * 2);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = pop;
+      ctx.strokeStyle = c.color; ctx.lineWidth = big ? 2.4 : 1.8;
+      ctx.beginPath(); ctx.arc(cx, cy, r + 3 + (1 - pop) * (big ? 15 : 9), 0, Math.PI * 2); ctx.stroke();
+      if (big) {
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(cx, cy, r + 1 + (1 - pop) * 24, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = Math.min(1, k * 1.4) * (pop > 0 ? 1 : 0.9);
+    const b = iconBadge(c.icon, c.color, r, 'lit');
+    ctx.drawImage(b, cx - b.width * s / 2, cy - b.height * s / 2, b.width * s, b.height * s);
+    if (pop > 0.5 && !calm) { // a white-hot beat at the top of the pop
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (pop - 0.5) * 1.1;
+      ctx.drawImage(b, cx - b.width * s / 2, cy - b.height * s / 2, b.width * s, b.height * s);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalAlpha = Math.min(1, k * 1.4);
+    const py = cy + r + 4.5;
+    if (c.pk) { // four rank pips; the rank that just acted flashes white
+      const pw = (r * 2 - 4.5) / 4;
+      for (let t = 0; t < 4; t++) {
+        ctx.fillStyle = t === tierHit && pop > 0 ? '#ffffff' : t < c.lvl ? c.color : 'rgba(255,255,255,0.16)';
+        ctx.fillRect(cx - r + t * (pw + 1.5), py - 1.25, pw, 2.5);
+      }
+    } else if (c.count) {
+      ctx.textBaseline = 'middle';
+      fitLabel('×' + c.count, cx, py + 0.5, { size: 8, min: 8, weight: 800, color: UI.sub, maxW: r * 2 + 4, clamp: false });
+    } else { // a transformation: one bar (bridge), a diamond (fusion), two (apex)
+      ctx.fillStyle = c.color;
+      if (!c.star) ctx.fillRect(cx - r * 0.5, py - 1.25, r, 2.5);
+      else for (let d = 0; d < c.star; d++) {
+        const dx = cx + (d - (c.star - 1) / 2) * 7;
+        ctx.beginPath(); ctx.moveTo(dx, py - 2.6); ctx.lineTo(dx + 2.6, py); ctx.lineTo(dx, py + 2.6); ctx.lineTo(dx - 2.6, py); ctx.closePath(); ctx.fill();
+      }
+    }
+    if (B.isNew[newest] || (c.key === 'stacks' && B.last && B.last.kind === 'stack' && B.isNew[B.last.key])) { // NEW pip
+      const nx = cx + r * 0.78, ny = cy - r * 0.78;
+      ctx.beginPath(); ctx.arc(nx, ny, 3.6, 0, Math.PI * 2); ctx.fillStyle = UI.dark; ctx.fill();
+      ctx.beginPath(); ctx.arc(nx, ny, 2.5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+// the strip cell an install landed in (centre), or null before it is laid out
+function buildStripCellOf(o) {
+  const S = BUILD_STRIP;
+  if (!S || !o) return null;
+  for (let i = 0; i < S.cells.length; i++) {
+    const c = S.cells[i];
+    if ((o.kind === 'tier' && c.pk === o.pathKey) || (o.kind === 'stack' && c.key === 'stacks') || c.key === o.key) {
+      return { x: S.L.cx(i), y: S.L.cy, r: S.L.r };
+    }
+  }
+  return null;
+}
+// MOMENTUM rider: each hit that charged the Surge sends one gold mote to the
+// meter. Wall-clock, capped at eight, a diamond and one trailing stroke.
+function drawSurgeMotes() {
+  const M = BUILD_FX.motes;
+  if (!M.length) return;
+  if (!hudLive()) { M.length = 0; return; }
+  let tx, ty;
+  if (IS_TOUCH) { const b = touchButtons().mega; tx = b.x; ty = b.y; }
+  else { const D = hudDockLayout(); if (!D.surge) { M.length = 0; return; } tx = D.surge.x + D.surge.w / 2; ty = D.surge.y + D.surge.h / 2; }
+  const now = buildClock();
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = M.length - 1; i >= 0; i--) {
+    const m = M[i], k = (now - m.t0) / 560;
+    if (k >= 1 || k < 0) { M.splice(i, 1); continue; }
+    const at = u => {
+      const e = u * u * (3 - 2 * u), q = 1 - e;
+      const mx = (m.x + tx) / 2 + m.bend * 150, my = Math.min(m.y, ty) + (ty - m.y) * 0.25 - 30;
+      return { x: q * q * m.x + 2 * q * e * mx + e * e * tx, y: q * q * m.y + 2 * q * e * my + e * e * ty };
+    };
+    const p = at(k), q = at(Math.max(0, k - 0.1));
+    ctx.globalAlpha = 0.5 * Math.min(1, (1 - k) * 4);
+    ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    ctx.globalAlpha = Math.min(1, (1 - k) * 5);
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath(); ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x + 3, p.y); ctx.lineTo(p.x, p.y + 4); ctx.lineTo(p.x - 3, p.y); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+// ATTUNE rider: a collected element pickup rings the vessel as a draining
+// band. The last third of the dial is ATTUNE's own +50% — drawn teal past a
+// tick, so the extension is something you can watch being spent.
+function drawAttuneBand() {
+  if (!upgN('attune') || !hudLive() || !G.ballElement) return;
+  const T = G.ballElementT;
+  if (!(T > 0) || T > 1000) return;
+  const max = (G.mode === 'junkie' ? 20 : 30) * 1.5;
+  const f = Math.min(1, T / max);
+  const x = G.paddle.x, y = shipY(), r = G.mode === 'junkie' ? 47 : 40;
+  const col = TYPE_COLORS[G.ballElement] || '#4dd0e1';
+  const a0 = -Math.PI / 2, own = 2 / 3;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.34; ctx.strokeStyle = '#060a16'; ctx.lineWidth = 5.5;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalAlpha = T < 4 ? 0.55 + 0.4 * Math.abs(Math.sin(performance.now() / 110)) : 0.9;
+  ctx.strokeStyle = col; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + Math.min(f, own) * Math.PI * 2); ctx.stroke();
+  if (f > own) {
+    ctx.strokeStyle = '#4dd0e1';
+    ctx.beginPath(); ctx.arc(x, y, r, a0 + own * Math.PI * 2, a0 + f * Math.PI * 2); ctx.stroke();
+  }
+  const ta = a0 + own * Math.PI * 2; // the tick where an un-attuned pickup would have run out
+  ctx.globalAlpha = 0.95; ctx.strokeStyle = '#e0f7fa'; ctx.lineWidth = 1.6; ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.moveTo(x + Math.cos(ta) * (r - 5), y + Math.sin(ta) * (r - 5));
+  ctx.lineTo(x + Math.cos(ta) * (r + 5), y + Math.sin(ta) * (r + 5)); ctx.stroke();
+  ctx.restore();
+}
+// a small "you will see" eye mark (stroke only)
+function drawEyeMark(x, y, s, color) {
+  ctx.save();
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(x - s, y); ctx.quadraticCurveTo(x, y - s * 0.95, x + s, y);
+  ctx.quadraticCurveTo(x, y + s * 0.95, x - s, y); ctx.closePath(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, s * 0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// THE PROVING SHOT (state.js G.prove): the frame is held on the freshly
+// built stage, the field dims, the picked badge flies to its slot in the
+// build strip, and the vessel PERFORMS the upgrade once against ghost
+// targets. Everything here is a stroke or a baked badge on P.t; it reads the
+// world and writes nothing. One short card names the pick and repeats the
+// "what you will see" line; a hairline drains so the hold is never a mystery.
+function proveCardRect(P) {
+  const phone = W < 560, short = H < 560;
+  const w = short ? Math.min(270, W * 0.4) : Math.min(W - 16 - SAFE_L - SAFE_R, 372);
+  const tw = w - 62;
+  const n = P.o.see ? wrapLinesNeeded(lex(P.o.see), { size: 11, min: 10, weight: 700, family: PILL_FONT, maxW: tw - 17, maxLines: 3 }) : 0;
+  const h = 44 + n * 14 + (n ? 4 : 0);
+  const lane = uiTopLaneY();
+  const x = short ? SAFE_L + 12 : (W - w) / 2;
+  const y = lane != null ? lane - 27 : SAFE_T + HUD_BAR_H + HUD_ROW_H + (short ? 44 : phone ? 64 : 84);
+  return { x, y, w, h, tw, n };
+}
+function drawProve() {
+  const P = G.prove;
+  if (!P) return;
+  const o = P.o, u = P.t;
+  const fade = Math.min(1, u / 0.18) * Math.min(1, Math.max(0, (PROVE_DUR - u) / 0.22));
+  const col = o.color || '#80d8ff';
+  ctx.save();
+  ctx.globalAlpha = 0.6 * fade;
+  ctx.fillStyle = '#04060f';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+  drawPaddle(); // the vessel stands lit above the dimmed field
+  drawBuildStrip(); // …and so does the strip its badge is flying to
+  // ── the demonstration ──
+  const sx = G.paddle.x, sy = shipY();
+  const my = sy - (G.mode === 'junkie' ? 34 : 18);                // the muzzle
+  // the demonstration is drawn LARGE (z) about the vessel: it is the one
+  // thing on screen for two seconds, and a phone must read it at a glance
+  const top0 = proveCardRect(P);
+  const room = sy - (H < 560 ? SAFE_T + HUD_BAR_H + 8 : top0.y + top0.h + 34);
+  const z = room < 190 ? 1 : 1.5; // a vessel flying high on a short screen: plain size, shorter reach
+  const reach = Math.max(70, Math.min(300, room));
+  const D = Math.max(40, (reach - (sy - my) * z) / z); // how far the demo reaches up (pre-scale units)
+  const d = Math.max(0, Math.min(1, (u - 0.32) / 1.5));           // demo progress
+  const loop = n => (d * n) % 1;
+  ctx.globalAlpha = fade;
+  ctx.lineCap = 'round';
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, SAFE_T + HUD_BAR_H, W, H); ctx.clip(); // never over the top bar
+  ctx.translate(sx, sy); ctx.scale(z, z); ctx.translate(-sx, -sy);
+  const bolt = (x, y, w, h, c, a = 1) => {
+    if (y > my + 4 || y < my - D - 30) return;
+    ctx.globalAlpha = fade * a;
+    ctx.fillStyle = c; roundRect(x - w / 2, y - h / 2, w, h, w / 2); ctx.fill();
+    ctx.fillStyle = '#ffffff'; roundRect(x - w * 0.2, y - h * 0.32, w * 0.4, h * 0.64, w * 0.2); ctx.fill();
+    ctx.globalAlpha = fade;
+  };
+  const ring = (x, y, r, c, a, lw = 2) => {
+    if (a <= 0 || r <= 0) return;
+    ctx.globalAlpha = fade * Math.min(1, a); ctx.strokeStyle = c; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = fade;
+  };
+  const target = (x, y, hitK, r = 15) => { // a ghost target; hitK 0..1 = how long since it was struck
+    const live = hitK <= 0;
+    ctx.globalAlpha = fade * (live ? 0.75 : Math.max(0, 1 - hitK));
+    ctx.strokeStyle = live ? '#c5d0e6' : '#ffffff'; ctx.lineWidth = live ? 1.6 : 2.4;
+    ctx.setLineDash(live ? [4, 4] : []);
+    constellationHex(x, y, r * (live ? 1 : 1 + hitK * 0.5)); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = fade;
+  };
+  const pellet = (x, y, a = 1) => {
+    ctx.globalAlpha = fade * a;
+    ctx.fillStyle = '#ff5f6d'; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.globalAlpha = fade;
+  };
+  const glaive = (x, y, rot, c, a = 1) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = fade * a;
+    ctx.strokeStyle = c; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, 0, 15, -1.3, 1.3); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(0, 0, 15, -1.05, 1.05); ctx.stroke();
+    ctx.restore();
+  };
+  const dome = (k, c) => { // the ward snapping on around the vessel
+    const r = 40 * (1 + (1 - k) * 0.5);
+    ctx.globalAlpha = fade * k; ctx.strokeStyle = c; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(sx, sy, r, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    ctx.globalAlpha = fade * k * 0.35; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(sx, sy, r, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+    ctx.globalAlpha = fade;
+  };
+  const ti = o.tierIdx | 0;
+  const shooter = G.mode !== 'classic';
+  let show = o.show;
+  if (!shooter && (show === 'arsenal' || show === 'impact' || show === 'prism' || show === 'surge')) show = 'web'; // BREAKER: ball ranks take the plain form
+  if (show === 'arsenal') {
+    const n = ti >= 3 ? 9 : ti === 0 ? 5 : 4, twin = ti >= 2;
+    for (let i = 0; i < n; i++) {
+      const k = d * (n * 0.5 + 1) - i * 0.5;
+      if (k <= 0 || k >= 1) continue;
+      const y = my - k * D;
+      for (const ox of (twin ? [-9, 9] : [0])) {
+        if (ti === 0) { // COOLANT: the cool-blue trail
+          ctx.globalAlpha = fade * 0.6; ctx.strokeStyle = '#4dd0e1'; ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.moveTo(sx + ox, y + 12); ctx.lineTo(sx + ox, Math.min(my, y + 62)); ctx.stroke();
+        }
+        bolt(sx + ox, y, 6, 20, PATHS.arsenal.color);
+      }
+    }
+    if (ti === 1) { // INTERCEPTOR: one bolt, two shots destroyed
+      for (const [f, ox] of [[0.5, 0], [0.86, 0]]) {
+        const hitAt = f / 1.5, k = d * 1.5 / 1.5;
+        const lead = Math.min(1, d * 1.5) ; // first bolt progress
+        if (lead < f) pellet(sx + ox, my - f * D - (f - lead) * 26);
+        else { const hk = (lead - f) * 3.2; ring(sx + ox, my - f * D, 6 + hk * 16, '#b3e5fc', 1 - hk, 2); }
+      }
+    }
+    if (ti === 0) { // the heat reserve: a short gauge whose last quarter is teal
+      const gx = sx - 26, gy = sy + 40;
+      ctx.globalAlpha = fade * 0.9; ctx.fillStyle = 'rgba(10,14,30,0.85)'; roundRect(gx, gy, 52, 6, 3); ctx.fill();
+      ctx.fillStyle = '#ffd54f'; roundRect(gx, gy, 52 * Math.min(0.72, 0.2 + d * 0.6), 6, 3); ctx.fill();
+      ctx.strokeStyle = '#4dd0e1'; ctx.lineWidth = 1.5; roundRect(gx + 39, gy - 2, 13, 10, 3); ctx.stroke();
+    }
+  } else if (show === 'impact') {
+    const k = Math.min(1, d * 1.25);
+    if (ti === 0) { // HEAVY BOLT beside a ghost of the old thin bolt
+      const lk = loop(2), y = my - lk * D * 1.05, hy = my - D * 0.92;
+      target(sx - 20, hy, 0, 12); target(sx + 14, hy, lk > 0.88 ? (lk - 0.88) * 8 : 0, 12);
+      ctx.setLineDash([3, 3]); ctx.globalAlpha = fade * 0.75; ctx.strokeStyle = '#c5d0e6'; ctx.lineWidth = 1.2;
+      if (lk < 0.88) { roundRect(sx - 20 - 3, y - 10, 6, 20, 3); ctx.stroke(); } ctx.setLineDash([]);
+      if (lk < 0.88) bolt(sx + 14, y, 12, 28, PATHS.impact.color);
+      else ring(sx + 14, hy, 10 + (lk - 0.88) * 190, PATHS.impact.color, 1 - (lk - 0.88) * 8, 3);
+    } else if (ti === 1) { // SPLASH CHARGE: the slug detonates among three targets
+      const hy = my - D * 0.85, hit = k >= 0.6, hk = hit ? (k - 0.6) / 0.4 : 0;
+      for (const ox of [-44, 0, 44]) target(sx + ox, hy - Math.abs(ox) * 0.2, hit ? hk : 0);
+      if (!hit) { ctx.globalAlpha = fade; ctx.fillStyle = PATHS.impact.color; ctx.beginPath(); ctx.arc(sx, my - (k / 0.6) * D * 0.85, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff3e0'; ctx.beginPath(); ctx.arc(sx, my - (k / 0.6) * D * 0.85, 4.5, 0, Math.PI * 2); ctx.fill(); }
+      else { ring(sx, hy, 14 + hk * 62, PATHS.impact.color, 1 - hk, 4); ring(sx, hy, 8 + hk * 40, '#fff3e0', 1 - hk, 2); }
+    } else { // PULSE / NOVA: the marked volley passes THROUGH two targets
+      const y1 = my - D * 0.55, y2 = my - D * 0.9, y = my - k * D * 1.08;
+      target(sx, y1, y < y1 ? (y1 - y) / 60 : 0);
+      target(sx, y2, y < y2 ? (y2 - y) / 60 : 0);
+      bolt(sx, y, ti === 3 ? 12 : 8, 26, ti === 3 ? '#fff3e0' : PATHS.impact.color);
+      ctx.globalAlpha = fade * 0.85; ctx.strokeStyle = PATHS.impact.color; ctx.lineWidth = ti === 3 ? 3 : 2;
+      ctx.beginPath(); ctx.ellipse(sx, y, 12, 22, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = fade * 0.35; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(sx, y + 20); ctx.lineTo(sx, my); ctx.stroke();
+    }
+  } else if (show === 'prism') {
+    const pc = PATHS.prism.color;
+    if (ti === 0 || ti === 2) { // an element orb falls to the vessel; the band appears and drains
+      const k = Math.min(1, d * (ti === 2 ? 3.4 : 2.2));
+      if (k < 1) { const y = sy - D * 0.8 * (1 - k); ring(sx, y, 9, pc, 1, 3); ring(sx, y, 4, '#ffffff', 1, 2); }
+      if (ti === 2 && d > 0.3) { const k2 = Math.min(1, (d - 0.3) * 3.4); if (k2 < 1) { const y = sy - D * 0.8 * (1 - k2); ring(sx - 16, y, 9, '#ffb74d', 1, 3); } }
+      if (k >= 1) {
+        const f = 1 - Math.max(0, d - 0.45) * 0.55;
+        ctx.globalAlpha = fade * 0.9; ctx.strokeStyle = pc; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(sx, sy, 47, -Math.PI / 2, -Math.PI / 2 + Math.min(f, 2 / 3) * Math.PI * 2); ctx.stroke();
+        if (f > 2 / 3) { ctx.strokeStyle = '#e0f7fa'; ctx.beginPath(); ctx.arc(sx, sy, 47, -Math.PI / 2 + Math.PI * 4 / 3, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); }
+      }
+    } else { // AMPLIFY: the gold super-effective mark · OMNI LENS: the resist hex shatters
+      const hy = my - D * 0.8, k = Math.min(1, d * 1.6), hit = k >= 0.55, hk = hit ? (k - 0.55) / 0.45 : 0;
+      target(sx, hy, 0);
+      if (ti === 3) { ctx.globalAlpha = fade * (hit ? 1 - hk : 0.9); ctx.strokeStyle = '#a9b8c9'; ctx.lineWidth = 3; constellationHex(sx, hy, 24 + hk * 22, 0); ctx.stroke(); }
+      if (!hit) bolt(sx, my - (k / 0.55) * D * 0.8, 6, 20, pc);
+      else {
+        ring(sx, hy, 10 + hk * 34, '#ffcf4a', 1 - hk, 3);
+        ctx.globalAlpha = fade * (1 - hk * 0.6); ctx.strokeStyle = '#ffcf4a'; ctx.lineWidth = 2.6;
+        for (let c2 = 0; c2 < 2; c2++) { const cy2 = hy - 26 - c2 * 9 - hk * 8;
+          ctx.beginPath(); ctx.moveTo(sx - 8, cy2 + 5); ctx.lineTo(sx, cy2 - 3); ctx.lineTo(sx + 8, cy2 + 5); ctx.stroke(); }
+      }
+    }
+  } else if (show === 'aegis') {
+    const gc = cbSafeColor('shieldGood');
+    const on = Math.min(1, d * 4);
+    if (ti === 2) { // LONG FRAME: the reach widens and a pickup is caught at the tip
+      const k = Math.min(1, d * 2);
+      ctx.globalAlpha = fade; ctx.strokeStyle = gc; ctx.lineWidth = 3;
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx + s * 26, sy + 6); ctx.lineTo(sx + s * (26 + 30 * k), sy + 6); ctx.stroke(); }
+      const py2 = sy + 6 - (1 - Math.min(1, d * 1.5)) * D * 0.6;
+      if (d < 0.66) ring(sx + 52, py2, 6, '#ffd54f', 1, 2.4); else ring(sx + 52, sy + 6, 6 + (d - 0.66) * 60, '#ffd54f', 1 - (d - 0.66) * 3, 2);
+    } else {
+      const k = Math.min(1, d * 1.25), hit = k >= 0.6, hk = hit ? (k - 0.6) / 0.4 : 0;
+      const broke = ti === 3 && hit && d < 0.8;
+      if (!broke) dome(ti === 3 && d >= 0.8 ? Math.min(1, (d - 0.8) * 5) : on, gc);
+      if (!hit) pellet(sx + 10, sy - 44 - (1 - k / 0.6) * D * 0.7);
+      else { ring(sx + 10, sy - 40, 6 + hk * 26, gc, 1 - hk, 2.4); ring(sx, sy, 40 + hk * 16, '#ffffff', (1 - hk) * 0.7, 1.4); }
+      if (ti === 1) for (let i = 0; i < 5; i++) { // BULWARK: five charges
+        const a = Math.PI * (1.2 + i * 0.15);
+        ctx.globalAlpha = fade * (d * 7 > i ? 1 : 0.25); ctx.fillStyle = gc;
+        ctx.beginPath(); ctx.arc(sx + Math.cos(a) * 54, sy + Math.sin(a) * 54, 3.4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  } else if (show === 'surge') {
+    const gold = PATHS.surge.color;
+    let tx = sx + 90, ty = sy + 50;
+    if (IS_TOUCH && hudLive()) { const b = touchButtons().mega; tx = b.x; ty = b.y; }
+    else if (hudLive()) { const DL = hudDockLayout(); if (DL.surge) { tx = DL.surge.x + DL.surge.w / 2; ty = DL.surge.y + DL.surge.h / 2; } }
+    tx = sx + (tx - sx) / z; ty = sy + (ty - sy) / z; // the meter's real place, seen through the demo's scale
+    if (ti <= 1) { // hits (or the kill) send gold to the meter
+      const hy = my - D * 0.8;
+      const dead = ti === 1 && d > 0.5;
+      target(sx, hy, dead ? (d - 0.5) * 3 : 0);
+      for (let i = 0; i < 3; i++) {
+        const k = d * 3 - i * 0.75;
+        if (k > 0 && k < 1 && !(dead && i > 1)) bolt(sx, my - k * D * 0.8, 6, 20, '#80d8ff');
+        const mk = (k - 1) * 1.3;
+        if (mk > 0 && mk < 1) {
+          const e = mk * mk * (3 - 2 * mk), q = 1 - e;
+          const cx2 = (sx + tx) / 2 + 60, cy2 = hy - 20;
+          const x = q * q * sx + 2 * q * e * cx2 + e * e * tx, y = q * q * hy + 2 * q * e * cy2 + e * e * ty;
+          const rr = ti === 1 ? 6 : 4;
+          ctx.globalAlpha = fade; ctx.fillStyle = '#fff3c4';
+          ctx.beginPath(); ctx.moveTo(x, y - rr); ctx.lineTo(x + rr * 0.75, y); ctx.lineTo(x, y + rr); ctx.lineTo(x - rr * 0.75, y); ctx.closePath(); ctx.fill();
+          ring(x, y, rr + 3, gold, 0.6, 1.4);
+        }
+      }
+      ring(tx, ty, 20 + (d * 3 % 1) * 10, gold, d > 0.4 ? 0.8 * (1 - (d * 3 % 1)) : 0, 2);
+    } else { // OVERDRIVE: the window opens — gold waves off the vessel
+      for (let i = 0; i < 3; i++) { const k = loop(1.4) - i * 0.22; if (k > 0) ring(sx, sy, 30 + k * 110, i === 0 && ti === 3 ? '#ffffff' : gold, 1 - k, 3 - i * 0.6); }
+      for (let i = 0; i < 4; i++) { const k = d * 3.2 - i * 0.5; if (k > 0 && k < 1) bolt(sx + (i % 2 ? 8 : -8), my - k * D, 9, 26, gold); }
+    }
+  } else if (show === 'bond') {
+    const pink = PATHS.bond.color;
+    const fly = (side, k0, lane) => {
+      const k = Math.max(0, Math.min(1, k0));
+      if (k <= 0 || k >= 1) return;
+      const out = k < 0.5, e0 = out ? k / 0.5 : (k - 0.5) / 0.5, e = e0 * e0 * (3 - 2 * e0);
+      const ax = sx + side * lane, ay = my - D;
+      const cx2 = sx + side * lane * (out ? 1.25 : -0.15), cy2 = my - D * 0.55;
+      const [x0, y0, x1, y1] = out ? [sx, my, ax, ay] : [ax, ay, sx, my];
+      const q = 1 - e;
+      const x = q * q * x0 + 2 * q * e * cx2 + e * e * x1, y = q * q * y0 + 2 * q * e * cy2 + e * e * y1;
+      if (!out && ti >= 1) { // RECALL EDGE: the return pass burns brighter
+        ctx.globalAlpha = fade * 0.7; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (ax - x) * 0.3, y + (ay - y) * 0.3); ctx.stroke();
+      }
+      glaive(x, y, k * 14 * side, pink);
+    };
+    if (ti === 3) for (let i = 0; i < 5; i++) fly(i < 2 ? -1 : 1, d * 1.15 - 0.02 * i, 26 + Math.abs(i - 2) * 34 * (i === 2 ? 0 : 1) + (i === 2 ? 4 : 0));
+    else {
+      // the lane it sweeps: a dotted guide out to the apex and home again
+      ctx.globalAlpha = fade * 0.4; ctx.strokeStyle = pink; ctx.lineWidth = 1.4; ctx.setLineDash([2, 6]);
+      for (const sd of (ti === 2 ? [1, -1] : [1])) {
+        ctx.beginPath(); ctx.moveTo(sx, my); ctx.quadraticCurveTo(sx + sd * 80, my - D * 0.55, sx + sd * 64, my - D);
+        ctx.quadraticCurveTo(sx - sd * 9.6, my - D * 0.55, sx, my); ctx.stroke();
+      }
+      ctx.setLineDash([]); ctx.globalAlpha = fade;
+      const gk = d * 1.15;
+      target(sx + 64, my - D, gk > 0.5 ? (gk - 0.5) * 4 : 0, 13); // it cuts a target at the top of its arc
+      fly(1, gk, 64); if (ti === 2) { target(sx - 64, my - D, gk > 0.62 ? (gk - 0.62) * 4 : 0, 13); fly(-1, gk - 0.12, 64); }
+    }
+    if (ti === 1) { const k = d * 1.15; if (k < 0.78) pellet(sx + 22, my - D * 0.42); else ring(sx + 22, my - D * 0.42, 6 + (k - 0.78) * 60, '#ffffff', 1 - (k - 0.78) * 4, 2); }
+  } else { // a transformation, a mastery stack, a BREAKER ball rank: the badge crowns the vessel
+    const k = Math.min(1, d * 1.5), cy2 = sy - 74;
+    const cs = (o.paths || []).map(pk => PATHS[pk] ? PATHS[pk].color : col);
+    if (cs.length >= 2 && shooter) for (let i = 0; i < 2; i++) { // both parent paths fire and meet
+      const kk = Math.min(1, k * 1.6);
+      if (kk < 1) bolt(sx + (i ? 16 : -16) * (1 - kk), my - kk * (my - cy2 - 14), 7, 20, cs[i]);
+    }
+    const on = Math.max(0, Math.min(1, (k - 0.5) * 3));
+    if (on > 0 || cs.length < 2 || !shooter) {
+      const kk = cs.length >= 2 && shooter ? on : Math.min(1, d * 4);
+      const rr = (o.big ? 20 : 15);
+      ctx.globalAlpha = fade * kk;
+      const bd = iconBadge(o.icon || 'star', col, rr, 'lit');
+      const s = 0.6 + 0.4 * kk;
+      ctx.drawImage(bd, sx - bd.width * s / 2, cy2 - bd.height * s / 2, bd.width * s, bd.height * s);
+      for (let i = 0; i < (o.big ? 3 : 2); i++) { const rk = loop(1.6) - i * 0.25; if (rk > 0) ring(sx, cy2, rr + 4 + rk * (o.big ? 80 : 52), i === 1 ? '#ffffff' : col, (1 - rk) * kk, 2.4 - i * 0.5); }
+      if (o.big) { ctx.globalAlpha = fade * kk * 0.8; ctx.strokeStyle = col; ctx.lineWidth = 2; constellationHex(sx, cy2, rr + 14, d * 1.2); ctx.stroke(); }
+    }
+  }
+  ctx.restore();
+  ctx.globalAlpha = fade;
+  // ── the badge flies from the hand to its slot in the strip ──
+  const slot = buildStripCellOf(o);
+  if (slot && u < 0.5) {
+    const k = Math.min(1, u / 0.46), e = 1 - Math.pow(1 - k, 3), q = 1 - e;
+    const x0 = W / 2, y0 = H * 0.46;
+    const x = q * q * x0 + 2 * q * e * (x0 + slot.x) / 2 + e * e * slot.x;
+    const y = q * q * y0 + 2 * q * e * (slot.y - 40) + e * e * slot.y;
+    const rr = Math.round(slot.r + (1 - e) * 12);
+    ctx.globalAlpha = fade * 0.5; ctx.strokeStyle = col; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (x0 - x) * 0.16, y + (y0 - y) * 0.16); ctx.stroke();
+    ctx.globalAlpha = fade;
+    const bd = iconBadge(o.icon || 'star', col, slot.r, 'lit'), s = rr / slot.r;
+    ctx.drawImage(bd, x - bd.width * s / 2, y - bd.height * s / 2, bd.width * s, bd.height * s);
+  } else if (slot && u < 0.86) { // …and lands with a ring
+    const k = (u - 0.5) / 0.36;
+    ring(slot.x, slot.y, slot.r + 2 + k * 16, col, 1 - k, 2.2);
+  }
+  // ── the card: what was installed, and what to watch for ──
+  const R = proveCardRect(P);
+  claimSurface('proveCard', R.x, R.y, R.w, R.h);
+  const en = uiMotionLive() ? Math.min(1, u / 0.22) : 1;
+  ctx.globalAlpha = fade * en;
+  ctx.translate(0, -(1 - en) * 10);
+  uiPanel(R.x, R.y, R.w, R.h, { r: 12, accent: col, bar: 'left' });
+  blitBadge(o.icon || 'star', R.x + 27, R.y + 23, 14, col);
+  ctx.textBaseline = 'middle';
+  const tx = R.x + 50;
+  const tagW = uiTag(tx, R.y + 14, o.kind === 'apex' ? 'APEX' : o.kind === 'fusion' ? 'FUSION' : o.kind === 'bridge' ? 'BRIDGE' : o.kind === 'stack' ? 'MASTERY' : 'INSTALLED', col);
+  if (o.kind === 'tier') fitLabel(skinPathName(o.pathKey) + ' · ' + (ti + 1) + '/4', tx + tagW + 8, R.y + 14,
+    { size: 9, min: 8, weight: 800, color: UI.mute, align: 'left', maxW: R.tw - tagW - 8, clamp: false });
+  fitLabel(o.name || '', tx, R.y + 32, { size: 15, min: 10, weight: 900, color: UI.ink, align: 'left', maxW: R.tw, clamp: false });
+  if (R.n) {
+    drawEyeMark(tx + 6, R.y + 51, 5.5, col);
+    fitLabelWrap(lex(o.see), tx + 17, R.y + 51, { size: 11, min: 10, weight: 700, family: PILL_FONT, color: '#d6deeb',
+      align: 'left', maxW: R.tw - 17, maxLines: 3, clamp: false });
+  }
+  ctx.globalAlpha = fade * 0.6; ctx.fillStyle = col; // the hold drains: it is two seconds, and a tap ends it
+  ctx.fillRect(R.x + 12, R.y + R.h - 3, (R.w - 24) * Math.max(0, 1 - u / PROVE_DUR), 1.5);
   ctx.restore();
 }
 
@@ -7708,14 +8274,8 @@ function hudStatusLayout() {
     lefts.push({ key: 'combo', w: Math.ceil(a + b * 1.12 + 26), pri: 1 });
   }
   if (secretEligible() || G.secret.vmax) lefts.push({ key: 'rift', w: narrow ? 122 : 150, pri: 2 });
-  const ownedPaths = PATH_KEYS.filter(pk => pathLvl(pk) > 0).length;
-  if (ownedPaths) {
-    if (narrow || IS_TOUCH) {
-      const text = 'BUILD ' + totalPathLevels() + ' · ' + ownedPaths + (ownedPaths === 1 ? ' PATH' : ' PATHS');
-      ctx.font = `800 ${UI.small}px Orbitron, sans-serif`;
-      lefts.push({ key: 'build', w: Math.ceil(ctx.measureText(text).width) + 20, pri: 3, text, compact: true });
-    } else lefts.push({ key: 'build', w: ownedPaths * 44 + 14, pri: 3, compact: false });
-  }
+  // (the build left this row on 2026-12-12: THE BUILD STRIP beneath it shows
+  // every installed upgrade as a reacting icon — drawBuildStrip)
   // CENTRE: the goal (objective / finale meter) > region rule > modifier
   let centre = null;
   const gm = objectiveModel();
@@ -7875,12 +8435,12 @@ function drawHUD() {
   const S = HUD_ROW = hudStatusLayout();
   if (S.combo) drawComboChip(S.combo, S);
   drawRiftTracker(S.rift, S);
-  drawBuildChip(S.build, S);
   drawObjectiveBanner();
   drawBrickBehaviorLegend();
   drawBossLane(S.boss, S); // AFT-002: the docked boss name/health lane
   drawRosterRail(S.roster, S); // AFT-021 P3: compact pips for every co-actor in a multi-actor fight
   ctx.restore(); // end of the top-anchored, safe-area-shifted cluster
+  drawBuildStrip(); // UPGRADE VISIBILITY: the installed build, reacting as it acts
   drawCombatNotice();
   // THE CONTROL DOCK: chips + meters, then the pads (touch) or the Surge
   // meter (desktop) — live combat only
@@ -7890,6 +8450,7 @@ function drawHUD() {
     drawResonanceMeter(D); // AFT-009R P2: the attunement fill rides the HUD pass
     if (IS_TOUCH) drawTouchControls();
     else drawSurgeMeter(D.surge);
+    drawSurgeMotes(); // MOMENTUM rider: gold motes arriving at the Surge meter
   }
   drawHurtHealth();
 }
@@ -7910,8 +8471,8 @@ function drawCombatNotice() {
   const h = 30;
   const lane = uiTopLaneY();
   const y = lane != null ? lane - 27
-    : G.mode !== 'classic' ? (G.mode === 'junkie' ? PADDLE_Y() - SHIP_BAND : PADDLE_Y()) - 42
-      : SAFE_T + HUD_BAR_H + HUD_ROW_H + 8;
+    : clearOfBuildStrip(G.mode !== 'classic' ? (G.mode === 'junkie' ? PADDLE_Y() - SHIP_BAND : PADDLE_Y()) - 42
+      : SAFE_T + HUD_BAR_H + HUD_ROW_H + 8, h);
   ctx.save();
   ctx.font = `900 ${size}px Orbitron, sans-serif`;
   const w = Math.min(W - x0 - SAFE_R - 8, ctx.measureText(n.text).width + 46);
@@ -8214,6 +8775,12 @@ function drawTouchControls() {
       // COOLANT tints the managed band teal — the cooler loop reads on the pad
       ctx.strokeStyle = hot ? '#ff5252' : frac > 0.66 ? '#ff7043' : (upgN('coolant') && frac <= 0.33 ? '#4dd0e1' : '#ffd54f');
       ctx.stroke(); ctx.lineCap = 'butt';
+    }
+    // COOLANT rider: the heat ring's last quarter wears a teal RESERVE band
+    if (upgN('coolant') && G.mode !== 'classic' && !hot) {
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r - 4.2, Math.PI, Math.PI * 1.5);
+      ctx.lineWidth = 1.8; ctx.strokeStyle = '#4dd0e1'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(f.x - f.r + 2.5, f.y); ctx.lineTo(f.x - f.r + 10, f.y); ctx.stroke();
     }
     // HYPER CYCLE's persistent tell: a thin spun-up cycler ring ticking
     // around inside the pad (static dashes under reduceFlash)
@@ -12342,6 +12909,17 @@ function drawResults() {
         { size: 9.5, min: 8, weight: 800, color: fc.color, align: 'left', maxW: r.w - 30, zone: Z });
     }
   });
+  // ONE LINE OF PROOF: what the newest install actually did this stage,
+  // read off the combat ledger (upgradeProof, update.js) — never invented
+  block('proof', r => {
+    const pf = R.proof;
+    uiPanel(r.x, r.y, r.w, r.h, { r: 12, soft: true, accent: pf.color, bar: 'left' });
+    blitBadge(pf.icon, r.x + 22, r.y + r.h / 2, 9, pf.color);
+    ctx.font = '900 11px Orbitron, sans-serif';
+    const nameW = Math.min(r.w * 0.5, ctx.measureText(pf.name).width + 4);
+    fitLabel(pf.name, r.x + 38, r.y + r.h / 2 + 0.5, { size: 11, min: 9, weight: 900, color: UI.ink, align: 'left', maxW: nameW, zone: Z });
+    fitLabel(pf.text, r.x + r.w - 12, r.y + r.h / 2 + 0.5, { size: 10.5, min: 8.5, weight: 800, color: pf.color, align: 'right', maxW: r.w - nameW - 58, zone: Z });
+  });
   block('mlabel', r => {
     const n = (R.objectives || []).length, done = (R.objectives || []).filter(o => o.done).length;
     fitLabel('MASTERY OBJECTIVES', r.x + 2, r.y + r.h / 2, { size: 10, min: 8, weight: 900, color: UI.sub, align: 'left', maxW: r.w * 0.6, zone: Z });
@@ -12443,9 +13021,21 @@ function drawAttunementCard(c, r, i, a) {
     fitLabel(m.head || '', tx + tagW + 8, y1, { size: 9, min: 7.5, weight: 800, color: UI.mute, align: 'left', maxW: tw - tagW - 8 - (sel ? 24 : 0) });
     const y2 = r.y + 34;
     fitLabel(m.name, tx, y2, { size: r.h >= 90 ? 15 : 13, min: 10, weight: 900, color: UI.ink, align: 'left', maxW: tw });
-    const foot = r.h >= 80 && (m.delta || m.hint);
+    // WHAT YOU WILL SEE: a first-time card's footer says what changes ON
+    // SCREEN (an eye mark + the authored line, wrapped — never cut). It takes
+    // the footer's one slot on a phone: "NEW PATH · TIER I" said nothing the
+    // NEW tag had not.
+    const seeTxt = m.see && r.h >= 80 ? lex(m.see) : null;
+    const seeO = { size: 9.5, min: 9, weight: 700, family: PILL_FONT, maxW: tw - 17, maxLines: 2 };
+    const seeN = seeTxt ? Math.min(2, wrapLinesNeeded(seeTxt, seeO)) : 0;
+    const foot = !seeTxt && r.h >= 80 && (m.delta || m.hint);
     const yB = r.y + r.h - 12;
-    uiEffectPills(m.sentence, tx, y2 + 12, tw, (foot ? yB - 9 : r.y + r.h - 6) - (y2 + 12), { size: r.h >= 112 ? 11 : 10.5, min: 8.5, color: m.color, ink: UI.ink });
+    const ySee = yB - (seeN - 1) * 12;
+    uiEffectPills(m.sentence, tx, y2 + 12, tw, (seeTxt ? ySee - 10 : foot ? yB - 9 : r.y + r.h - 6) - (y2 + 12), { size: r.h >= 112 ? 11 : 10.5, min: 8.5, color: m.color, ink: UI.ink });
+    if (seeTxt) {
+      drawEyeMark(tx + 6, ySee, 5.5, m.color);
+      fitLabelWrap(seeTxt, tx + 17, ySee, { ...seeO, color: UI.sub, align: 'left' });
+    }
     if (foot) {
       // ONE readable line beats two cut-off fragments: the delta always gets
       // its full width; the synergy hint joins it only when both fit whole
@@ -12482,6 +13072,23 @@ function drawAttunementCard(c, r, i, a) {
     const keyLine = !IS_TOUCH && !compact;
     const yKey = r.y + r.h - 13;
     const yHint = keyLine ? yKey - 17 : yKey;
+    // WHAT YOU WILL SEE takes the hint's slot on a first-time card (wrapped)
+    const seeTxt = m.see ? lex(m.see) : null;
+    const seeO = { size: compact ? 8.5 : 9.5, min: compact ? 8 : 9, weight: 700, family: PILL_FONT, maxW: iw, maxLines: 3 };
+    const seeN = seeTxt ? Math.min(seeO.maxLines, wrapLinesNeeded(seeTxt, seeO)) : 0;
+    const ySee = yHint - (seeN - 1) * (compact ? 11 : 12);
+    if (seeTxt) {
+      drawEyeMark(cx, ySee - 13, 5.5, m.color);
+      fitLabelWrap(seeTxt, cx, ySee, { ...seeO, color: UI.sub });
+      const yD = ySee - 27;
+      if (m.delta && !compact && m.tag !== 'NEW') fitLabel(m.delta, cx, yD, { size: 9, min: 8, weight: 900, color: m.color, maxW: iw });
+      if (keyLine) fitLabel(sel ? '✓ SELECTED — ENTER INSTALLS' : 'PRESS ' + (i + 1), cx, yKey, { size: 8.5, min: 7, weight: 800, color: sel ? m.color : UI.mute, maxW: iw });
+      const sTop2 = y + (compact ? 9 : 13), sBot2 = (m.delta && !compact && m.tag !== 'NEW' ? yD : ySee - 13) - (compact ? 10 : 13);
+      uiEffectPills(m.sentence, r.x + pad, sTop2, iw, sBot2 - sTop2, { size: compact ? 9.5 : 11.5, min: 8, color: m.color, ink: UI.ink, align: 'center', valign: 'middle' });
+      if (sel) uiStateIcon(r.x + r.w - 15, r.y + 15, 8, 'done', m.color);
+      ctx.restore();
+      return;
+    }
     const yDelta = m.hint ? yHint - 15 : yHint;
     if (keyLine) fitLabel(sel ? '✓ SELECTED — ENTER INSTALLS' : 'PRESS ' + (i + 1), cx, yKey, { size: 8.5, min: 7, weight: 800, color: sel ? m.color : UI.mute, maxW: iw });
     // the synergy hint is secondary copy: it collapses rather than print as
@@ -13300,6 +13907,7 @@ function render() {
     drawBalls();
     drawServeGuide();
     if (G.state !== 'gameover' && G.state !== 'upgrade' && G.state !== 'results') drawPaddle();
+    drawAttuneBand(); // ATTUNE rider: the element pickup's draining band
     if (G.state !== 'gameover' && G.state !== 'upgrade' && G.state !== 'results') drawUpgradeInstallFx();
     drawShootHint();
     drawParticles();
@@ -13312,10 +13920,11 @@ function render() {
   drawZoneOverlay(); // AFT-001 (?zones) — zone bands + fitted-label bounds
   if (vignette) ctx.drawImage(vignette, 0, 0, W, H); // may be unset pre-boot
   if (G.state !== 'menu' && G.state !== 'dex' && G.state !== 'upgrade' && G.state !== 'results') drawHUD();
+  if (G.prove && !G.tip) drawProve(); // THE PROVING SHOT: over the held stage, under the pause sheet
   drawOverlays();
   if (G.state === 'menu' || G.state === 'dex') drawAnnounce(); // konami toast etc.
   drawAetherArtLoading();
-  drawBossReveal(); // AFT-002: modal, above HUD and overlays
+  if (!G.prove) drawBossReveal(); // AFT-002: modal, above HUD and overlays (it waits out a proving shot)
   uiFlushRings(); // travelling selection highlights
   if (FPS_READOUT) drawFpsReadout();
   uiDrawTransition(); // the outgoing screen leaves over everything

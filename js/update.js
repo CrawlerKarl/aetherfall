@@ -692,6 +692,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
   if (element && dmg < 90) {
     if ((EFFECTIVE[element] || []).includes(br.poke.t)) {
       dmg *= 2 * (upgN('amplify') ? 1.3 : 1);
+      if (upgN('amplify')) buildPulse('amplify', 700);
       // AURORA DRIVE: super-effective hits feed the Mega ring (gold motes)
       if (upgN('aurora') && G.megaT <= 0) {
         gainMega(0.015, 'aurora');
@@ -716,6 +717,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       // OMNI LENS proc: this hit WOULD have been resisted — say the capstone
       // just pierced it, so the upgrade never feels like a silent no-op
       effMark(br, 'pierce', '#b39ddb', sx, sy);
+      if (upgN('prismX')) buildPulse('prismX', 700);
       if (G.seCD <= 0) {
         if (effTeach('lens')) setCombatNotice('OMNI LENS · RESIST PIERCED', '#b39ddb', 1.1);
         G.seCD = 0.45;
@@ -737,6 +739,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       }
       // a badly-matched element eventually wears off — punishing, never a
       // soft-lock. PRISM TRANSFUSE keeps your element lit no matter what.
+      if (upgN('transfuse') && element === G.ballElement) buildPulse('transfuse', 1500); // the element holds where it would have burned off
       if (!upgN('transfuse') && element === G.ballElement && ++G.resistStreak >= 4) {
         G.ballElement = null; G.resistStreak = 0;
         setCombatNotice(G.mode === 'classic' ? 'ELEMENT WORE OFF · NEUTRAL BALL RESTORED'
@@ -1209,6 +1212,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     }
     // RALLY MASTER's shooter translation: kills are the only tempo there, so
     // they charge much harder (×2.5 total) — mega lands roughly every 2 waves
+    if (upgN('rally') && G.megaT <= 0) buildPulse('rally', 600);
     const rallyKill = upgN('rally') ? (br.isBoss ? 0.04 : (G.mode !== 'classic' ? 0.012 : 0.004)) : 0;
     // §9.6: an endlessly-renewed add (objective reinforcements) feeds NO
     // kill economy — budgeted kills keep paying as before
@@ -1376,6 +1380,7 @@ function fireballExplosion(x, y, tier) {
 // in a radius. Typed by the pilot's element so matchups still apply; NOVA ROUND
 // (impactX) enlarges the blast and doubles its bite (dmg 1 → 2).
 function chargeSplash(x, y, element, dmg) {
+  if (upgN('demo')) buildPulse(upgN('impactX') ? 'impactX' : 'demo');
   const radius = (78 + 34 * dmg) * (1 + 0.2 * upgN('blaze'));
   const col = element ? TYPE_COLORS[element] : '#ffab40';
   burst(x, y, col, 26, 340, 0.7);
@@ -2592,7 +2597,7 @@ function draftCardModel(c) {
       : c.webKind === 'fusion' ? '★ FUSION · FINAL FORM' : 'BRIDGE · FORM II';
     return { icon: c.web.icon, color: c.web.color, name: c.web.name,
       tag: 'EVOLVE', head,
-      sentence: webNodeDesc(c.web), delta: c.comparison || null, hint: c.synergy || null };
+      sentence: webNodeDesc(c.web), delta: c.comparison || null, hint: c.synergy || null, see: upgradeSeeLine(c) };
   }
   if (c.stack) {
     const owned = (G.stacks && G.stacks[c.stack.key]) || 0;
@@ -2605,7 +2610,9 @@ function draftCardModel(c) {
   const tierName = G.mode === 'junkie' ? junkieTierName(c.pathKey, c.tierIdx) : c.tier.name;
   return { icon: c.tier.icon, color: c.path.color, name: tierName,
     tag, head: skinPathName(c.pathKey) + ' · RANK ' + (c.tierIdx + 1) + '/4',
-    sentence: tierDesc(c.pathKey, c.tierIdx), delta: c.comparison || null, hint: c.synergy || null };
+    sentence: tierDesc(c.pathKey, c.tierIdx), delta: c.comparison || null, hint: c.synergy || null,
+    // WHAT YOU WILL SEE: a NEW path's first rank says what changes on screen
+    see: tag === 'NEW' ? upgradeSeeLine(c) : null };
 }
 
 // A shield charge absorbs one lethal hit on the player (enemy shot or column
@@ -2632,6 +2639,7 @@ function absorbHit(x, y, shotType = null, volleyId = null) {
   if (G.shieldCharges <= 0) return false;
   G.shieldCharges--;
   statsAbsorb();
+  buildPulse(upgN('bulwark') && G.shieldCharges >= 2 ? 'bulwark' : 'guard', 200);
   G.invuln = 1.2;
   G.shieldFlash = 1; // render: the bubble flares where it ate the hit
   G.hurtHud = 2.2;   // flash the health readout around the player
@@ -2676,7 +2684,7 @@ function relicCadence() { // VOLLEY synergy: a deep arsenal speeds the loop
 }
 function relicPower(back) {
   let d = 1.6 * (1 + 0.15 * pathLvl('impact')) * starterMod('power', 1); // IMPACT: heavier outward hit
-  if (back && upgN('bond')) d *= 2; // RECALL EDGE
+  if (back && upgN('bond')) { d *= 2; buildPulse('bond', 600); } // RECALL EDGE
   if (G.megaT > 0) d *= 1.5;
   return d;
 }
@@ -2704,6 +2712,7 @@ function launchRelic(crown, fi, nFan) {
     icptN: upgN('bond') ? 1 + (pathLvl('aegis') >= 2 ? 1 : 0) : 0, // AEGIS: +1 intercept
   });
   webRelicProcs('launch');
+  buildPulse(crown ? 'revive' : (G.relics.length > 1 && upgN('fortune')) ? 'fortune' : 'magnetize', 300);
   SFX.relic();
 }
 function relicOnShot() { // shooter modes: every Nth attack also throws
@@ -5516,6 +5525,9 @@ function update(dt) {
   // THE VOYAGE (state.js): the next realm is already built and checkpointed;
   // nothing simulates or ticks while the map plays — not even G.time
   if (G.state === 'voyage') { updateVoyage(dt); return; }
+  // THE PROVING SHOT (state.js): the stage is built; nothing simulates while
+  // the fresh pick performs once — exactly the voyage's contract
+  if (G.prove && !G.tip) { updateProve(dt); return; }
   // THE FIELD GUIDE (state.js): a lesson page freezes the frame like a pause
   if (fieldGuideFrame(dt)) { musicTick(); return; }
   G.time += dt;
@@ -5838,6 +5850,7 @@ function update(dt) {
           // capstone proc reads on the SHIP, not just as text: the bubble
           // flares green and a ring blooms outward as the charge regrows
           G.shieldFlash = Math.max(G.shieldFlash || 0, 0.8);
+          buildPulse('aegisX');
           ringFx(G.paddle.x, shipY(), cbSafeColor('shieldGood'), 6, 52, 3, 0.4);
           shimmerFx(G.paddle.x, shipY(), cbSafeColor('shieldGood'));
         }
@@ -7147,6 +7160,7 @@ function update(dt) {
         // read. Words are kept for the one case that is news: a single bolt
         // taking out several shots with the INTERCEPTOR upgrade.
         if (destroyed) ringFx(s.x, s.y, '#80d8ff', 2, 30, 1.5, 0.3); // a second, wider ring marks the kill
+        if (destroyed && L.hits > 1 && upgN('intercept')) buildPulse('intercept');
         if (destroyed && L.hits > 1 && upgN('intercept')) addFloater(s.x, s.y - 14, '✕ ×' + L.hits, '#b3e5fc', 11);
         SFX.intercept();
         if (destroyed) G.score += 25;
@@ -7309,7 +7323,7 @@ function update(dt) {
         }
         // MOMENTUM: in the shooter modes there are no paddle returns, so
         // blaster hits carry the whole tier — twice the classic trickle
-        if (L.basic && G.megaT <= 0 && upgN('momentum')) gainMega(G.mode !== 'classic' ? 0.004 : 0.002, 'momentum');
+        if (L.basic && G.megaT <= 0 && upgN('momentum')) { gainMega(G.mode !== 'classic' ? 0.004 : 0.002, 'momentum'); surgeMote(L.x, L.y); }
         // FUSION hit meters: only ORDINARY basic volleys line up — primed
         // lanes, echoes and reflections are excluded so no proc feeds itself
         if (L.basic && !L.charged && !L.prism && !L.echo && !L.facet) {
@@ -8193,6 +8207,7 @@ function update(dt) {
 // Surge, or relic procs — they retire silently, outside every kill hook.
 function beginStageResolution() {
   statsEndLevel(); // combat time ends at the win moment, not at the panel
+  buildFxStageEnd(); // the build strip's NEW pips retire (presentation only)
   // finale mastery reads the WIN-MOMENT field — evaluate before departures
   // and stand-downs mutate it (completeFinale is idempotent; the settle
   // calls become confirmations)

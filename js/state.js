@@ -584,6 +584,7 @@ const G = {
   objective: null, // live in-wave objective (survive/…) — Milestone 3 Round B
   uiTouchPulse: null, shareToast: 0,
   upgradeFx: null, // short install animation after a permanent draft pick
+  prove: null, // THE PROVING SHOT: a wall-clock hold in which the pick performs once (presentation)
   // starter partner: which one, its ability tier, Torrent's return counter
   starter: null, starterLvl: 1, torrentCount: 0, justEvolved: false,
   starterHits: 0, starterKOs: 0, starterChillT: 0,
@@ -788,6 +789,7 @@ function gainMega(amt, src) {
   if (!(amt > 0)) return;
   const before = G.mega;
   G.mega = Math.min(1, before + amt);
+  if (SURGE_UPG[src]) buildPulse(SURGE_UPG[src], 900); // the strip icon answers (presentation only)
   const L = statsCur(); if (!L) return;
   L.surgeBy[src] = (L.surgeBy[src] || 0) + amt;
   const over = before + amt - 1;
@@ -873,7 +875,61 @@ function buildStageResults() {
     catches: G.caughtRun, medalsSaved: !G.trial && !G.daily && !G.cheated,
     flavor: stageFlavor(lvl),
     objectives,
+    proof: upgradeProof(L), // the newest install's one honest line (display only)
   };
+}
+// ONE LINE OF PROOF (pacing step 1): what the most recently installed upgrade
+// did in the stage just won, read off that stage's combat ledger. A real
+// share where the ledger attributes one (relic damage, splash, charged
+// hits, Surge income by source, absorbs), otherwise the COUNT of times it
+// acted (BUILD_FX.n) — never an invented number; nothing to say → no line.
+// Display only: it reads the ledger and writes nothing.
+function upgradeProof(L) {
+  const o = BUILD_FX.last;
+  if (!o || !L || L.lv == null || o.kind === 'stack') return null;
+  const n = k => (BUILD_FX.L === L ? (BUILD_FX.n[k] || 0) : 0);
+  const total = (L.dmgN || 0) + (L.dmgC || 0) + (L.dmgBall || 0) + (L.dmgSplash || 0) + (L.dmgOther || 0) + (L.dmgRelic || 0);
+  const pct = x => (total > 0 ? Math.round(100 * (x || 0) / total) : 0);
+  const pl = (c, word) => c + ' ' + word + (c === 1 ? '' : 'S');
+  const shooter = G.mode !== 'classic';
+  const k = o.key;
+  let text = null;
+  if (k === 'magnetize' || k === 'bond' || k === 'fortune' || k === 'revive') {
+    if (pct(L.dmgRelic) >= 1) text = pct(L.dmgRelic) + '% OF YOUR DAMAGE';
+  } else if (k === 'guard' || k === 'bulwark') {
+    if (L.absorbs) text = 'BLOCKED ' + pl(L.absorbs, 'HIT');
+  } else if (k === 'aegisX') {
+    const g = (L.shieldBy && L.shieldBy.regen) || 0;
+    if (g) text = 'REGREW ' + pl(g, 'SHIELD');
+  } else if ((k === 'coolant' || k === 'hyper') && shooter) {
+    if ((L.shotsN || 0) >= 10) text = L.overheats ? pl(L.shotsN, 'SHOT') + ' · ' + pl(L.overheats, 'OVERHEAT') : pl(L.shotsN, 'SHOT') + ' · NO OVERHEATS';
+  } else if (k === 'twin' && shooter) {
+    if (L.shotsN) text = L.shotsN * 2 + ' BOLTS FIRED';
+  } else if (k === 'intercept' && shooter) {
+    if (n(k)) text = pl(n(k), 'DOUBLE INTERCEPT');
+  } else if (k === 'heavy' && shooter) {
+    if (L.chargeHits && pct(L.dmgC) >= 1) text = 'CHARGED SHOTS · ' + pct(L.dmgC) + '% OF YOUR DAMAGE';
+  } else if (k === 'demo' && shooter) {
+    if (pct(L.dmgSplash) >= 1) text = 'SPLASH · ' + pct(L.dmgSplash) + '% OF YOUR DAMAGE';
+  } else if ((k === 'pulse' || k === 'impactX') && shooter) {
+    if (n(k)) text = pl(n(k), 'PIERCING VOLLEY');
+  } else if (k === 'attune') {
+    if (n(k)) text = pl(n(k), 'PICKUP') + ' EXTENDED';
+  } else if (k === 'amplify') {
+    if (n(k)) text = pl(n(k), 'AMPLIFIED HIT');
+  } else if (k === 'prismX') {
+    if (n(k)) text = pl(n(k), 'RESIST') + ' IGNORED';
+  } else if (k === 'momentum') {
+    const g = (L.surgeBy && L.surgeBy.momentum) || 0;
+    if (g >= 0.01) text = '+' + Math.round(g * 100) + '% MEGA FROM HITS';
+  } else if (k === 'rally') {
+    if (n(k)) text = pl(n(k), 'KILL') + ' FED THE MEGA';
+  } else if (k === 'blaze' || k === 'megaX') {
+    if (L.megas) text = pl(L.megas, 'MEGA WINDOW') + (pct(L.dmgSurge) >= 1 ? ' · ' + pct(L.dmgSurge) + '% OF YOUR DAMAGE' : '');
+  }
+  if (!text && n(k)) text = 'ACTED ' + n(k) + '×'; // an honest count where no share exists
+  if (!text) return null;
+  return { key: k, icon: o.icon, color: o.color, name: o.name, text: lex(text) };
 }
 // boss phase durations: the clock starts on the first damaging hit of each
 // phase window (br.phaseClockT) — engagement time, not entrance ceremony
@@ -1062,8 +1118,23 @@ function tipEligibleCard(a) {
 // a lesson that is not an announcement (the first super-effective hit…):
 // queued here, opened by update() at its next frame. Returns true when the
 // lesson will be shown, so the caller can skip its short notice.
+// THE GUIDE PACES ITSELF (owner, 2026-12-12: "fewer things interrupting the
+// game … towards the beginning … it's hard to get into it because the tool
+// tips are showing up so often"). A page may open only when a SLOT is open:
+// never in the journey's first stage (the flight coach owns it), at most
+// ONE page per stage, and at least TIP_GAP seconds of live play since the
+// last page. A card that finds the slot shut simply slides by as the toast
+// and its lesson stays unseen, to teach at a later, calmer sighting.
+const TIP_GAP = 40;
+function tipSlotOpen() {
+  if (G.tip) return false;
+  if ((G.level || 1) <= 1) return false; // the very first stage belongs to the flight coach
+  if (G.tipLevel === G.level && (G.tipCount || 0) >= 1) return false;
+  return (G.tipClock || 0) - (G.tipLastAt != null ? G.tipLastAt : -1e9) >= TIP_GAP;
+}
 function fieldTip(id, t) {
   if (!tipsActive() || tipSeen(id)) return false;
+  if (!tipSlotOpen() && !(G.tipQueue && G.tipQueue.some(q => q.id === id))) return false;
   if (G.tip && G.tip.id === id) return true;
   if (!G.tipQueue) G.tipQueue = [];
   if (G.tipQueue.some(q => q.id === id)) return true;
@@ -1072,6 +1143,8 @@ function fieldTip(id, t) {
 }
 function openTip(t) {
   G.tip = Object.assign({ age: 0 }, t);
+  if (G.tipLevel !== G.level) { G.tipLevel = G.level; G.tipCount = 0; }
+  G.tipCount = (G.tipCount || 0) + 1; G.tipLastAt = G.tipClock || 0;
   // a held charge disarms, exactly as the pause does
   try { chargeHeld = false; chargeTouchId = null; touchFirePendingId = null; } catch (e) { /* input not loaded */ }
   G.charge = 0; G.chargeFullT = 0;
@@ -1098,10 +1171,11 @@ function fieldGuideFrame(dt) {
       a.t += d - a.max; a.max = d;
     }
   }
+  if (G.state === 'play') G.tipClock = (G.tipClock || 0) + dt; // live play time, for the guide's gap
   if (G.reveal || !tipsActive()) return false;
   if (a && !a.tipChecked) {
     a.tipChecked = true;
-    if (tipEligibleCard(a)) {
+    if (tipEligibleCard(a) && tipSlotOpen()) {
       G.announce = G.announceQueue.length ? G.announceQueue.shift() : null;
       // a sub-line that is stage/location detail ("… 2/3 · …") is HUD
       // news, not part of the lesson; an instruction sub-line stays
@@ -2449,7 +2523,7 @@ function buildLevel(lvl) {
   if (upgN('guard')) {
     const preGuard = G.shieldCharges;
     G.shieldCharges = Math.max(G.shieldCharges, upgN('guard'));
-    if (G.shieldCharges > preGuard) statsShieldGain('guard');
+    if (G.shieldCharges > preGuard) { statsShieldGain('guard'); buildPulse('guard'); }
   }
   // ---- wave modifier: guaranteed on challenge stages, never on a region's arrival ----
   // AFT-020: realms with an AUTHORED condition run it on their Challenge
@@ -2836,6 +2910,7 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
   G.procSeen = {}; // LIGHT CUES: which upgrade procs have named themselves this run
   G.effTaught = {}; // which matchup notices have taught this realm (effTeach)
   G.tip = null; G.tipQueue = []; // the Field Guide's open page + queued lessons (presentation)
+  G.tipClock = 0; G.tipLastAt = null; G.tipLevel = null; G.tipCount = 0; // its pacing (tipSlotOpen)
   G.lastDraftForm = 1; // re-baselined below once starterLvl is known
   G.secret = freshSecretState();
   G.bonusPicks = 0;
@@ -2865,7 +2940,7 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
   G.lastChargeT = null; // G.time reset makes stale charge stamps read as fresh
   G.aegisRetalN = 0; G.afterglowT = 0; // AFT-021 P6: retaliation rhythm + afterglow start fresh
   G.chargeCur = null; G.chargeLog = null; // P4 telemetry never crosses runs
-  G.stacks = freshStacks(); G.attackAnim = 0; G.upgradeFx = null;
+  G.stacks = freshStacks(); G.attackAnim = 0; G.upgradeFx = null; G.prove = null; buildFxReset();
   // starter partner locks in at run start; its ability tier matches how far
   // into the journey this run begins
   G.starter = SKIN.starterMon[SETTINGS.starter] ? SETTINGS.starter : null;
@@ -3618,9 +3693,11 @@ function effMark(br, kind, color, x, y) {
     ringFx(x, y, color, 4, 26, 2, 0.22);
   }
 }
-// the matchup WORDS teach once a realm; after that the mark speaks alone
+// the matchup WORDS teach once a run; after that the mark speaks alone
 function effTeach(key) {
-  const k = key + ':' + Math.floor(((G.level || 1) - 1) / 3);
+  // once per RUN (was once a realm): the chevrons carry it after that, and
+  // early play must not be a stream of notices (owner, 2026-12-12)
+  const k = key;
   if (!G.effTaught) G.effTaught = {};
   if (G.effTaught[k]) return false;
   G.effTaught[k] = true;
@@ -3635,10 +3712,134 @@ function crackFx(br, x, y, color = '#ffd54f') {
 // a run; after that only its effect speaks (plus a glint in its colour).
 // G.procSeen is run state reset in resetRun — presentation-only.
 function procName(key, x, y, text, color, size) {
+  buildPulse(PROC_UPG[key] || key); // the build strip's icon answers (presentation only)
   if (!G.procSeen) G.procSeen = {};
   if (G.procSeen[key]) { glintFx(x, y + 22, color, 2); return null; }
   G.procSeen[key] = true;
   return addFloater(x, y, text, color, size);
+}
+
+// ============================================================
+//  UPGRADE VISIBILITY (pacing step 1, 2026-12-12)
+// ============================================================
+// Owner: "it's not too noticeable or obvious enough what upgrade you have and
+// what it's doing as you get it each time." Three presentation systems share
+// this one store. NONE of it is sim state: it lives outside G, is stamped on
+// the wall clock, is read only by render, and never touches gameRand, score,
+// meters or damage (suite-asserted: a run is bit-identical with it stubbed).
+//   THE BUILD STRIP (render.js drawBuildStrip) — every installed upgrade as
+//     an icon under the HP component; buildPulse(key) pops its icon the
+//     moment that upgrade ACTS. Call sites sit beside the mechanic they mark.
+//   THE PROVING SHOT (G.prove) — after a pick, a ~2s wall-clock hold over the
+//     already-built stage in which the vessel performs the upgrade once.
+//   THE PROOF LINE — BUILD_FX.n counts raw triggers per stage for results.
+const BUILD_FX = {
+  at: {},     // key → wall-clock ms of its last pop
+  big: {},    // key → was that pop a strong (teaching-window) one
+  n: {},      // key → raw trigger count this stage (the results proof line)
+  L: null,    // the level ledger those counts belong to
+  fresh: {},  // key → strong pops left (the first three triggers after install)
+  born: {},   // key → wall-clock ms its icon lands in the strip
+  isNew: {},  // key → carries the NEW pip until its first stage is cleared
+  last: null, // the most recent install (noteInstall)
+  motes: [],  // MOMENTUM rider: gold motes on their way to the Surge meter
+  moteAt: 0,
+  provedFx: null, // the G.upgradeFx the proving shot already stood in for
+};
+// which upgrade a named proc belongs to (procName key → G.upg / tier key)
+const PROC_UPG = {
+  afterglow: 'rally', relicCrown: 'revive', wardingOrbit: 'rescue', rescueShield: 'rescue',
+  guardianAngel: 'guardian', counterbeam: 'battery', phaseShift: 'horizon', reactor: 'immortal',
+  droneIntercept: 'salvage', rallyBarrier: 'rally', wardOverflow: 'guard',
+};
+// surge-meter income by ledger source → the upgrade that paid it
+const SURGE_UPG = { momentum: 'momentum', aurora: 'aurora', reactive: 'reactive' };
+function buildNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+// an upgrade ACTED: count it for the proof line, and (rate-limited per icon,
+// so a per-hit passive is a heartbeat and never a strobe) pop its strip icon
+function buildPulse(key, gapMs) {
+  const B = BUILD_FX;
+  const L = G.runStats ? G.runStats.cur : null;
+  if (L !== B.L) { B.L = L; B.n = {}; }
+  B.n[key] = (B.n[key] || 0) + 1;
+  const now = buildNow();
+  if (now - (B.at[key] || 0) < (gapMs || 420)) return;
+  B.at[key] = now;
+  B.big[key] = B.fresh[key] > 0;
+  if (B.big[key]) B.fresh[key]--;
+}
+// pickUpgrade reports every install: the strip slides its icon in, marks it
+// NEW, opens its teaching window, and the proving shot + proof line read it
+function noteInstall(o) {
+  const B = BUILD_FX, now = buildNow();
+  o.at = now; o.proved = false;
+  B.last = o;
+  B.born[o.key] = now; B.isNew[o.key] = true; B.fresh[o.key] = 3;
+}
+function buildFxReset() {
+  const B = BUILD_FX;
+  B.at = {}; B.big = {}; B.n = {}; B.L = null; B.fresh = {}; B.born = {}; B.isNew = {};
+  B.last = null; B.motes.length = 0; B.provedFx = null;
+}
+// a stage was won: the NEW pips of the installs that fought it retire
+function buildFxStageEnd() { BUILD_FX.isNew = {}; }
+// MOMENTUM rider: a hit that charged the Surge sends one gold mote to the
+// meter (render flies it; capped and rate-limited, wall-clock, cosmetic)
+function surgeMote(x, y) {
+  const B = BUILD_FX, now = buildNow();
+  if (now - B.moteAt < 110 || B.motes.length >= 8) return;
+  B.moteAt = now;
+  B.motes.push({ x, y, t0: now, bend: Math.random() - 0.5 });
+}
+// THE PROVING SHOT. Like the voyage it is pure presentation over a stage that
+// is already BUILT: update() returns before it touches anything while G.prove
+// is set (no G.time, no timers, no gameRand), so the checkpoint, the RNG
+// stream and the sim are bit-identical with and without it. Dormant under
+// the suite (unless __SUITE_PROVE), ?dev (unless ?prove), automation and
+// reduce-flash — there the old install badge plays instead.
+const PROVE_DUR = 2.1;         // auto-advance (seconds of update() frames)
+const PROVE_SKIP_DWELL = 0.3;  // the tap that installed the pick can't skip it unseen
+function proveActive() {
+  if (typeof SETTINGS !== 'undefined' && SETTINGS.reduceFlash) return false;
+  if (typeof window !== 'undefined') {
+    if (window.__SUITE_PROVE) return true;
+    if (window.__SUITE) return false;
+    const q = typeof location !== 'undefined' ? location.search : '';
+    if (/[?&]prove(=|&|$)/.test(q)) return true; // the explicit review flag wins
+    if (/[?&]dev(=|&|$)/.test(q)) return false;
+    if (typeof navigator !== 'undefined' && navigator.webdriver) return false;
+  }
+  return true;
+}
+function beginProve() {
+  const o = BUILD_FX.last;
+  if (!o || o.proved) return false;
+  o.proved = true; // one chance: a later advance never replays an old install
+  if (!proveActive()) return false;
+  if (G.state !== 'serve' && G.state !== 'play') return false;
+  if (G.recoveryDraft || G.ending || G.voyage) return false;
+  G.prove = { t: 0, o };
+  BUILD_FX.provedFx = G.upgradeFx; // the badge animation yields to the demonstration
+  return true;
+}
+function updateProve(dt) {
+  const P = G.prove;
+  if (!P) return;
+  P.t += dt;
+  if (typeof musicTick === 'function') musicTick();
+  if (P.t >= PROVE_DUR) endProve();
+}
+function endProve() {
+  const P = G.prove;
+  if (!P) return;
+  BUILD_FX.born[P.o.key] = 0; // its icon has landed — no second slide-in
+  G.prove = null;
+}
+// returns true whenever the proving shot owns the input (even inside the dwell)
+function skipProve() {
+  if (!G.prove) return false;
+  if (G.prove.t >= PROVE_SKIP_DWELL) endProve();
+  return true;
 }
 
 // the box ALONE shatters — four tumbling corner fragments, no fainting
@@ -3753,7 +3954,7 @@ function voyageEligible() {
 function enterNextStage() {
   buildLevel(G.level);
   serve();
-  beginVoyage();
+  if (!beginVoyage()) beginProve(); // THE PROVING SHOT: the pick performs once before the stage runs
 }
 function beginVoyage() {
   if (!voyageEligible()) return false;
@@ -3776,6 +3977,7 @@ function endVoyage() {
   G.voyage = null;
   G.state = V.back === 'serve' ? 'serve' : 'play';
   G.stateT = V.backT;
+  beginProve(); // a Forge pick proves itself once the map has parted
 }
 function skipVoyage() {
   if (G.state !== 'voyage' || !G.voyage || G.voyage.t < VOYAGE_SKIP_DWELL) return false;
