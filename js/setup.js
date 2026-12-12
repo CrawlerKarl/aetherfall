@@ -10,9 +10,19 @@ const ctx = canvas.getContext('2d');
 // automatically (tight boxes shrink back toward fit; roomy ones actually
 // grow). Offscreen bake contexts are untouched — sprite art never rescales.
 // At the default scale the setter passes straight through. Every scaled
-// string is remembered so it can never be scaled twice, and nothing in the
-// codebase reads ctx.font back (verified), so no compounding path exists.
-const FONT_SCALE = { scale: 1, map: new Map(), out: new Set() };
+// size is scaled exactly once on the way in, and nothing in the codebase
+// reads ctx.font back (use ctx.save/restore), so no compounding path exists.
+const FONT_SCALE = { scale: 1, map: new Map() };
+// READABILITY BASELINE (owner, 2026-12-12: "so much of the text is too small").
+// The UI was sized on a desktop; on a phone its 8–10px labels were below
+// what anyone reads comfortably. Every UI font is lifted 15% on a portrait
+// phone and 8% on a landscape phone, through the same single interception
+// as TEXT SIZE (so fitLabel's containment still keeps it on-screen). The
+// TEXT SIZE slider multiplies on top. Desktop is unchanged.
+function textBaseScale() {
+  if (typeof W === 'undefined' || !W || !H) return 1;
+  return W < 560 ? 1.15 : (H < 500 && W < 1000) ? 1.08 : 1;
+}
 // (guarded: the dist builder harvests these modules in a Node vm whose fake
 // DOM has no CanvasRenderingContext2D — the interception is browser-only)
 if (typeof CanvasRenderingContext2D !== 'undefined'
@@ -20,14 +30,19 @@ if (typeof CanvasRenderingContext2D !== 'undefined'
   const fd = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'font');
   Object.defineProperty(ctx, 'font', {
     set(v) {
-      const s = (typeof SETTINGS !== 'undefined' && SETTINGS.textScale) || 1;
-      if (s === 1 || FONT_SCALE.out.has(v)) { fd.set.call(this, v); return; }
-      if (FONT_SCALE.scale !== s) { FONT_SCALE.scale = s; FONT_SCALE.map.clear(); FONT_SCALE.out.clear(); }
+      const s = ((typeof SETTINGS !== 'undefined' && SETTINGS.textScale) || 1) * textBaseScale();
+      if (FONT_SCALE.scale !== s) { FONT_SCALE.scale = s; FONT_SCALE.map.clear(); }
+      if (s === 1) { fd.set.call(this, v); return; }
+      // Every size is scaled exactly once on the way in. (An earlier version
+      // also skipped any string that matched a previous OUTPUT, to survive a
+      // read-back; with a 1.15 phone baseline that swallowed real sizes —
+      // 10px scales to 11.5px, and 11.5px is the standard label size. Nothing
+      // reads ctx.font back any more, so the skip is gone.)
       let sv = FONT_SCALE.map.get(v);
       if (sv === undefined) {
         sv = String(v).replace(/(\d+(?:\.\d+)?)px/, (m, n) => (Math.round(n * s * 10) / 10) + 'px');
-        if (FONT_SCALE.map.size > 600) { FONT_SCALE.map.clear(); FONT_SCALE.out.clear(); }
-        FONT_SCALE.map.set(v, sv); FONT_SCALE.out.add(sv);
+        if (FONT_SCALE.map.size > 600) FONT_SCALE.map.clear();
+        FONT_SCALE.map.set(v, sv);
       }
       fd.set.call(this, sv);
     },

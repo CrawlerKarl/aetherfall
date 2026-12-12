@@ -17,7 +17,7 @@
 // Presentation only — nothing here touches the sim.
 // ============================================================
 const UI = Object.freeze({
-  ink: '#eef3ff', sub: '#9fb2cc', mute: '#6b7c96',
+  ink: '#f2f6ff', sub: '#c6d2e4', mute: '#9aa9c0',
   panel: 'rgba(19,25,50,0.9)', panelSoft: 'rgba(15,21,44,0.74)', panelLift: 'rgba(33,41,74,0.94)',
   line: 'rgba(255,255,255,0.11)', lineSoft: 'rgba(255,255,255,0.06)',
   gold: '#ffd54f', danger: '#ff5a5a', player: '#80d8ff', good: '#7ee0a0', dark: '#06101f',
@@ -166,9 +166,14 @@ const UI_TRANS = (() => {
   try { const q = new URLSearchParams(location.search); return !q.has('still') && (!q.has('dev') || q.has('motion')); }
   catch (e) { return false; }
 })();
+// the system's own "reduce motion" switch is honoured without a visit to settings
+const UI_SYS_STILL = (() => {
+  try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  catch (e) { return false; }
+})();
 function uiMotionLive() {
   if (UIM.hold != null) return UI_TRANS; // a pinned review frame stays in motion's pose
-  return UI_TRANS && !SETTINGS.reduceFlash && !(G.freeze > 100) && !(typeof window !== 'undefined' && window.__SUITE);
+  return UI_TRANS && !UI_SYS_STILL && !SETTINGS.reduceFlash && !(G.freeze > 100) && !(typeof window !== 'undefined' && window.__SUITE);
 }
 // A vertical 0→1 gradient shared by EVERY panel: it is created once and
 // stretched onto a panel at fill time (a gradient is resolved through the
@@ -2197,7 +2202,7 @@ function drawBricks() {
         const s0 = Math.min(br.w, br.h * 1.15) * 1.1;
         ctx.drawImage(img0, x - s0 / 2, y - s0 / 2, s0, s0);
         ctx.globalAlpha = 0.5;
-        drawGlyph(ctx, 'shield', x, y + s0 * 0.62, 5, '#78909c');
+        drawGlyph(ctx, 'shield', x, y + s0 * 0.62, 5, '#a6b6c4');
         ctx.restore();
       }
       continue;
@@ -2644,7 +2649,7 @@ function drawBricks() {
       ctx.lineWidth = strong ? 2 : 1.4;
       ctx.strokeStyle = strong ? `rgba(255,213,79,${0.65 + 0.35 * Math.sin(G.time * 6)})` : weak ? 'rgba(120,130,140,0.9)' : col;
       ctx.stroke();
-      drawGlyph(ctx, br.poke.t, bx2, by2, bR * 0.58, weak ? '#78909c' : col);
+      drawGlyph(ctx, br.poke.t, bx2, by2, bR * 0.58, weak ? '#a6b6c4' : col);
       if (strong && !smallCard) { // 2× tag pulses over super-effective targets
         ctx.font = `900 ${Math.max(8, bR * 0.9)}px Orbitron, sans-serif`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2950,7 +2955,7 @@ function drawPilotUpgradeHardware(x, y, s, preview = false) {
       const a = Math.PI * (1.2 + i * 0.3);
       const t = (G.facets || [])[i];
       ctx.globalAlpha = t ? 0.95 : 0.22;
-      ctx.fillStyle = t ? (TYPE_COLORS[t] || '#80cbc4') : '#455a64';
+      ctx.fillStyle = t ? (TYPE_COLORS[t] || '#80cbc4') : '#7b8b97';
       ctx.save(); ctx.translate(x + Math.cos(a) * s * 0.72, y + Math.sin(a) * s * 0.62); ctx.rotate(a);
       ctx.fillRect(-3, -1.6, 6, 3.2); ctx.restore();
     }
@@ -2959,7 +2964,7 @@ function drawPilotUpgradeHardware(x, y, s, preview = false) {
     for (let i = 0; i < 3; i++) {
       const t = (G.chorusTypes || [])[i];
       ctx.globalAlpha = t ? 0.85 : 0.2;
-      ctx.strokeStyle = t ? (TYPE_COLORS[t] || '#f48fb1') : '#607d8b'; ctx.lineWidth = 1.3;
+      ctx.strokeStyle = t ? (TYPE_COLORS[t] || '#f48fb1') : '#98a9b6'; ctx.lineWidth = 1.3;
       constellationHex(x + (i - 1) * 9, y + s * 0.56, 3.4, Math.PI / 6); ctx.stroke();
     }
   }
@@ -3001,7 +3006,7 @@ function drawPilotUpgradeHardware(x, y, s, preview = false) {
     for (let i = 0; i < 3; i++) {
       const a0 = -Math.PI / 2 + i * Math.PI * 2 / 3 + 0.12;
       ctx.globalAlpha = secs[i][0] ? 0.85 : 0.22;
-      ctx.strokeStyle = secs[i][0] ? secs[i][1] : '#546e7a'; ctx.lineWidth = 2.2;
+      ctx.strokeStyle = secs[i][0] ? secs[i][1] : '#8c9dab'; ctx.lineWidth = 2.2;
       ctx.beginPath(); ctx.arc(x, y - s * 0.08, s * 0.66, a0, a0 + Math.PI * 2 / 3 - 0.24); ctx.stroke();
     }
   }
@@ -3479,13 +3484,13 @@ function drawPaddle() {
       ctx.fill();
     }
     if (sLvl >= 3) {
-      ctx.fillStyle = '#90a4ae';
+      ctx.fillStyle = '#b7c5d1';
       for (const dir of [-1, 1]) {
         ctx.save();
         ctx.translate(x + dir * pwv * 0.3, py - ph / 2);
         ctx.rotate(dir * 0.25);
         roundRect(-4, -16, 8, 16, 3); ctx.fill();
-        ctx.fillStyle = '#eceff1'; ctx.fillRect(-3, -16, 6, 3); ctx.fillStyle = '#90a4ae';
+        ctx.fillStyle = '#eceff1'; ctx.fillRect(-3, -16, 6, 3); ctx.fillStyle = '#b7c5d1';
         ctx.restore();
       }
     } else if (sLvl >= 2) { // water-jet nubs
@@ -3537,7 +3542,7 @@ function drawPaddle() {
   const barrels = blasterArmed() ? (upgN('twin') ? [-10, 10] : [0]) : [];
   for (const off of barrels) {
     if (impact) { ctx.shadowColor = PATHS.impact.color; ctx.shadowBlur = 5 + impact * 1.5; }
-    ctx.fillStyle = G.blasterCD > 0 ? '#546e7a' : (impact ? '#ffccbc' : '#cfd8dc');
+    ctx.fillStyle = G.blasterCD > 0 ? '#8c9dab' : (impact ? '#ffccbc' : '#cfd8dc');
     roundRect(x + off - barrelW / 2, py - 12 - barrelH, barrelW, barrelH, 3); ctx.fill();
     ctx.shadowBlur = 0;
     if (volley) {
@@ -3956,7 +3961,7 @@ function drawRiteFx() {
       ctx.save();
       if (!b.riteArmed) {
         ctx.globalAlpha = 0.32;
-        ctx.setLineDash([4, 6]); ctx.lineWidth = 1.5; ctx.strokeStyle = '#90a4ae';
+        ctx.setLineDash([4, 6]); ctx.lineWidth = 1.5; ctx.strokeStyle = '#b7c5d1';
         ctx.beginPath(); ctx.arc(bx2, by2, r + 6, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
         fitLabel('WAITING', bx2, by2 + r + 13,
@@ -5559,7 +5564,7 @@ function drawBulwarkWall() {
     const wx = px + (i - 1) * 40;
     const lit = i < (G.wallSeg || 0);
     ctx.globalAlpha = lit ? 0.6 + 0.15 * Math.sin(G.time * 3 + i) : (G.wallCD > 0 ? 0.1 : 0.2);
-    ctx.strokeStyle = lit ? '#a5d6a7' : '#546e7a';
+    ctx.strokeStyle = lit ? '#a5d6a7' : '#8c9dab';
     ctx.lineWidth = lit ? 2 : 1.2;
     constellationHex(wx, wy, 13, 0); ctx.stroke();
     if (lit) {
@@ -5704,15 +5709,15 @@ function drawAnnounce() {
     ctx.font = `900 ${nameSize}px Orbitron, sans-serif`;
     nameW = ctx.measureText(a.name).width + (isGlyph ? gR * 2 + 14 : (a.icon ? ctx.measureText(a.icon + '  ').width : 0));
   }
-  ctx.font = bodyFont(12.5, 700);
+  ctx.font = bodyFont(13.5, 700);
   const descLines = wrapText(a.desc, maxTextW);
-  ctx.font = bodyFont(10.5, 600);
+  ctx.font = bodyFont(11.5, 600);
   const subLines = a.sub ? wrapText(a.sub, maxTextW) : [];
   const descH = descLines.length * 19, subH = subLines.length * 16;
   let lineW = nameW;
-  ctx.font = bodyFont(12.5, 700);
+  ctx.font = bodyFont(13.5, 700);
   for (const l of descLines) lineW = Math.max(lineW, ctx.measureText(l).width);
-  ctx.font = bodyFont(10.5, 600);
+  ctx.font = bodyFont(11.5, 600);
   for (const l of subLines) lineW = Math.max(lineW, ctx.measureText(l).width);
   const pillW = Math.min(W - 16, lineW + 56);
   const pillH = 62 + descH + (subH ? subH + 6 : 0);
@@ -5725,6 +5730,10 @@ function drawAnnounce() {
     // the top corner and never shares the card's centered column
     const tops = [B.fire, B.mega].filter(Boolean).map(b => b.y - b.r);
     const padTop = tops.length ? Math.min(...tops) : H;
+    // UNDER THE THUMB (owner, 2026-12-12): a phone player's hand covers the
+    // middle and lower screen while steering, so a card at 64% was read
+    // through a finger. On a tall touch screen it sits in the upper third.
+    if (H >= 560) y = Math.min(y, Math.max(SAFE_T + 176, H * 0.3));
     y = Math.max(SAFE_T + 130, Math.min(y, padTop - 12 - pillH + 32));
   }
   // entrance: the banner scales in with a soft pop instead of just appearing
@@ -5733,9 +5742,10 @@ function drawAnnounce() {
   ctx.translate(W / 2, y); ctx.scale(sc, sc); ctx.translate(-W / 2, -y);
   claimSurface('announceCard', W / 2 - pillW / 2, y - 32, pillW, pillH);
   // translucent pill behind the text so it reads over any background
-  ctx.globalAlpha = alpha * 0.72;
+  ctx.globalAlpha = alpha * 0.96; // a near-opaque plate: the words never fight the scene behind
   roundRect(W / 2 - pillW / 2, y - 32, pillW, pillH, 20);
-  ctx.fillStyle = 'rgba(6,9,24,0.82)'; ctx.fill();
+  ctx.fillStyle = 'rgba(10,14,34,0.96)'; ctx.fill();
+  uiFillV(uiShade(0), y - 32, pillH);
   ctx.strokeStyle = a.color + '66'; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.globalAlpha = alpha * 0.95;
   ctx.font = `900 ${nameSize}px Orbitron, sans-serif`;
@@ -5755,7 +5765,7 @@ function drawAnnounce() {
   descLines.forEach((l, i) => ctx.fillText(l, W / 2, y + 28 + i * 19));
   if (subLines.length) {
     ctx.font = bodyFont(10.5, 600);
-    ctx.fillStyle = '#90a4ae';
+    ctx.fillStyle = '#b7c5d1';
     ctx.globalAlpha = alpha * 0.8;
     subLines.forEach((l, i) => ctx.fillText(l, W / 2, y + 28 + descH + 8 + i * 16));
   }
@@ -5787,6 +5797,13 @@ function drawAnnounce() {
 // never prints across the banner (AFT-029: "HIGH GROUND" sat on top of the
 // TREASURE BRICKS strip). Wall-clock stamped, presentation only.
 let stripRectLive = null, stripRectAt = -1;
+// The lane for anything that must be READ during touch play: directly under
+// the HUD rows, clear of the steering hand. null where it does not apply
+// (mouse play, and short landscape screens that have no free band there).
+function uiTopLaneY() {
+  if (!IS_TOUCH || H < 560) return null;
+  return SAFE_T + (W < 560 ? 154 : 112);
+}
 function drawAnnounceStrip(a) {
   const fadeOut = a.max - a.t < 0.3 ? (a.max - a.t) / 0.3 : 1;
   const alpha = Math.min(fadeOut, a.t < 0.4 ? a.t / 0.4 : 1);
@@ -5804,7 +5821,13 @@ function drawAnnounceStrip(a) {
   // wraps back into the top band and lands on the objective pill and the
   // left HUD rows (combo/element/build end ~y116) — floor it below the whole
   // banner cluster. Tall screens keep the original low-band placement.
-  const y = Math.max(SAFE_T + 120, G.mode !== 'classic'
+  // UNDER THE THUMB (owner, 2026-12-12): on a tall TOUCH screen that low
+  // band is exactly where the steering hand is — "things that appear in the
+  // middle of the screen, your finger is on top of". Touch now takes the
+  // lane right under the HUD in every mode (uiTopLaneY); the strip is brief
+  // and near-opaque, and a formation passing behind it is the lesser cost.
+  // Mouse play and short landscape keep the placements above.
+  const y = uiTopLaneY() != null ? uiTopLaneY() : Math.max(SAFE_T + 120, G.mode !== 'classic'
     ? (G.mode === 'junkie' ? PADDLE_Y() - SHIP_BAND : PADDLE_Y()) - 78
     : H < 560 ? H * 0.42 : SAFE_T + (W < 560 ? 150 : 88));
   ctx.save();
@@ -5813,7 +5836,7 @@ function drawAnnounceStrip(a) {
   const isGlyph = a.icon && /^[a-z]+$/.test(a.icon);
   const gR = 8;
   const sprR = a.spriteId ? 15 : 0;
-  let nameSize = Math.min(14.5, W / 30);
+  let nameSize = Math.min(15.5, W / 27);
   ctx.font = `900 ${nameSize}px Orbitron, sans-serif`;
   const maxTextW = Math.min(W - 70, 470);
   let nameW = ctx.measureText(a.name).width;
@@ -5822,7 +5845,7 @@ function drawAnnounceStrip(a) {
     ctx.font = `900 ${nameSize}px Orbitron, sans-serif`;
     nameW = ctx.measureText(a.name).width;
   }
-  ctx.font = bodyFont(10, 700);
+  ctx.font = bodyFont(11, 700);
   const descW = Math.min(ctx.measureText(a.desc).width, maxTextW);
   // the sprite medallion owns the strip's LEFT END and the two text lines
   // centre in what remains (it used to sit inline with the name while the
@@ -5831,14 +5854,14 @@ function drawAnnounceStrip(a) {
   const lead = isGlyph ? gR * 2 + 8 : 0;
   const pillW = Math.min(W - 12, Math.max(nameW + lead, descW) + sprLead + 44);
   const tcx = W / 2 + sprLead / 2;
-  const pillH = a.desc ? 46 : 30;
+  const pillH = a.desc ? 54 : 34;
   claimSurface('announceStrip', W / 2 - pillW / 2, y - pillH / 2, pillW, pillH);
   stripRectLive = { x: W / 2 - pillW / 2, y: y - pillH / 2, w: pillW, h: pillH }; stripRectAt = performance.now();
   // AFT-030: the strip is a kit panel — hairline edged in the card's colour
   // with ONE accent bar, the same language as every HUD plate
   ctx.globalAlpha = alpha;
   uiPanel(W / 2 - pillW / 2, y - pillH / 2, pillW, pillH, { r: 12, accent: a.color, bar: 'left' });
-  const nameY = a.desc ? y - 9 : y;
+  const nameY = a.desc ? y - 11 : y;
   ctx.font = `900 ${nameSize}px Orbitron, sans-serif`;
   ctx.fillStyle = a.color;
   const half = (nameW + lead) / 2;
@@ -5860,10 +5883,10 @@ function drawAnnounceStrip(a) {
   ctx.fillText(a.name, lx, nameY);
   if (a.desc) {
     ctx.textAlign = 'center';
-    ctx.font = bodyFont(10, 700);
+    ctx.font = bodyFont(11, 700);
     ctx.fillStyle = UI.ink;
     ctx.globalAlpha = alpha;
-    ctx.fillText(a.desc, tcx, y + 11, Math.min(maxTextW, pillW - sprLead - 28));
+    ctx.fillText(a.desc, tcx, y + 13, Math.min(maxTextW, pillW - sprLead - 28));
   }
   ctx.restore();
 }
@@ -7255,8 +7278,10 @@ function uiZones() {
 }
 function fitLabel(text, x, y, o = {}) {
   const maxW = Math.max(24, o.maxW || W - 24);
-  const min = o.min || 9;
-  let size = o.size || 13;
+  // no label shrinks below 8 (≈9px on a phone after the readability
+  // baseline): past that it is not text any more — it ellipsizes instead
+  const min = Math.max(8, o.min || 9);
+  let size = Math.max(min, o.size || 13);
   const family = o.family || 'Orbitron, sans-serif';
   const weight = o.weight || 800;
   ctx.font = `${weight} ${size}px ${family}`;
@@ -7557,7 +7582,7 @@ function drawBossReveal() {
     if (r.t > 0.55) {
       ctx.globalAlpha = a * (0.55 + 0.45 * Math.sin(G.time * 4));
       fitLabel(IS_TOUCH ? 'TAP TO ENGAGE' : 'CLICK TO ENGAGE', W / 2, py + 80 + ex.t + ex.s + ex.c,
-        { size: 10, min: 9, weight: 800, color: '#90a4ae', maxW: W - 80 });
+        { size: 10, min: 9, weight: 800, color: '#b7c5d1', maxW: W - 80 });
     }
   } else {
     // FLY: the same art travels into the boss's combat rectangle while the
@@ -7630,7 +7655,7 @@ function drawRosterRail(r, S) {
   for (let i = 0; i < r.live.length; i++) {
     const b = r.live[i];
     const cx = r.x + 14 + i * 18;
-    const col = TYPE_COLORS[b.poke.t] || '#90a4ae';
+    const col = TYPE_COLORS[b.poke.t] || '#b7c5d1';
     const frac = Math.max(0, b.hp / b.maxHp);
     ctx.lineWidth = 2.2;
     ctx.strokeStyle = 'rgba(255,255,255,0.14)';
@@ -8407,7 +8432,7 @@ function drawVesselPedestal(id, key, x, y, size, col, neutral) {
 function vesselCopy(key) {
   const mon = SKIN.starterMon[key];
   const solo = SETTINGS.mode === 'junkie' ? 'TRAINING DRONE' : 'NO ' + SKIN.strings.partnerWord;
-  if (!mon) return { id: 0, mon: null, col: '#90a4ae', name: solo, chips: [{ text: 'NEUTRAL', color: UI.sub }],
+  if (!mon) return { id: 0, mon: null, col: '#b7c5d1', name: solo, chips: [{ text: 'NEUTRAL', color: UI.sub }],
     effect: 'No passive ability. A clean, even start.', evo: '' };
   const copy = starterModeCopy(key, SETTINGS.mode, 1), col = TYPE_COLORS[key];
   const disc = mon.discipline && SKIN.disciplines && SKIN.disciplines[mon.discipline];
@@ -8571,7 +8596,7 @@ function drawDifficultySetup(L, mode) {
         min: 9, weight: 900, color: sel ? UI.ink : A.color, maxW: r.w - 14 });
       fitLabel(lex(A.tag), r.x + r.w / 2, r.y + (tall ? 36 : r.h * 0.7), { size: 8.5, min: 7, weight: 800, color: sel ? A.color : UI.sub, maxW: r.w - 12 });
       if (tall) fitLabelWrap(lex(A.desc), r.x + r.w / 2, r.y + 52, { size: 8.5, min: 8, weight: 500, family: BODY_FAMILY,
-        color: UI.mute, maxW: r.w - 14, maxLines: Math.max(1, Math.min(3, Math.floor((r.h - 46) / 11))) });
+        color: UI.sub, maxW: r.w - 14, maxLines: Math.max(1, Math.min(4, Math.floor((r.h - 50) / 12.5))) });
       if (flash) { // the moment of commitment gets a visible ring
         const p = 1 - (G.affinityFx.until - G.time) / 0.9;
         ctx.globalAlpha = Math.max(0, 1 - p);
@@ -8585,7 +8610,7 @@ function drawDifficultySetup(L, mode) {
       uiPanel(r.x, r.y, r.w, r.h, { soft: !selN, lift: selN, sel: selN, accent: selN ? '#cfd8dc' : null });
       fitLabel((selN ? '◆ ' : '') + 'UNSWORN', r.x + r.w / 2, r.y + r.h / 2 - (r.h >= 50 ? 7 : 0), { size: 10, min: 7.5, weight: 900,
         color: selN ? UI.ink : UI.sub, maxW: r.w - 10 });
-      if (r.h >= 50) fitLabel('SWEAR LATER', r.x + r.w / 2, r.y + r.h / 2 + 9, { size: 8, min: 7, weight: 700, color: UI.mute, maxW: r.w - 10 });
+      if (r.h >= 50) fitLabel('FOR NOW', r.x + r.w / 2, r.y + r.h / 2 + 10, { size: 9, min: 8, weight: 700, color: UI.sub, maxW: r.w - 10 });
     }
   }
   fitLabel('DIFFICULTY', L.chipsLabelX, L.chipsLabelY, { size: 10, min: 8, weight: 800, color: UI.mute, maxW: 200, align: 'left' });
@@ -8756,7 +8781,7 @@ function drawCeremony() {
     ctx.fillStyle = '#e3f2fd';
     ctx.fillText(A.gens, cx, ty + Math.min(34, W / 14) * 0.95, W * 0.9);
     ctx.font = bodyFont(11, 600);
-    ctx.fillStyle = '#90a4ae';
+    ctx.fillStyle = '#b7c5d1';
     ctx.fillText(A.verb, cx, ty + Math.min(34, W / 14) * 0.95 + 20, W * 0.9);
     ctx.globalAlpha = 1;
   }
@@ -8928,7 +8953,7 @@ function drawAdvanced() {
   // close ✕
   const cb = A.close;
   uiPressGlow(cb, 10, uiHit(cb, 10));
-  ctx.strokeStyle = '#90a4ae'; ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#b7c5d1'; ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(cb.x + 10, cb.y + 10); ctx.lineTo(cb.x + cb.w - 10, cb.y + cb.h - 10);
   ctx.moveTo(cb.x + cb.w - 10, cb.y + 10); ctx.lineTo(cb.x + 10, cb.y + cb.h - 10);
@@ -8949,7 +8974,7 @@ function drawAdvanced() {
   for (let i = 0; i < 4; i++) { // AFT-010: + the ACCESS page
     const r = A.tab(i), active = settingsPage === i;
     uiPressGlow(r, 10, uiHit(r, 10));
-    ctx.font = `800 ${A.compact ? 8 : 9}px Orbitron, sans-serif`; ctx.fillStyle = active ? '#e3f2fd' : '#78909c';
+    ctx.font = `800 ${A.compact ? 8 : 9}px Orbitron, sans-serif`; ctx.fillStyle = active ? '#e3f2fd' : '#a6b6c4';
     ctx.fillText(i === 0 ? 'GAME' : i === 1 ? 'TOUCH' : i === 2 ? 'SAVE' : 'ACCESS', r.x + r.w / 2, r.y + r.h / 2, r.w - 6);
   }
   // AFT-006: the SAVE page — export/import/restore + surfaced storage health
@@ -8959,7 +8984,7 @@ function drawAdvanced() {
     const s = A.sliders[i], gm = A.slider(i);
     const frac = (SETTINGS[s.key] - s.min) / (s.max - s.min);
     ctx.font = '700 12px Orbitron, sans-serif';
-    ctx.textAlign = 'left'; ctx.fillStyle = '#90a4ae';
+    ctx.textAlign = 'left'; ctx.fillStyle = '#b7c5d1';
     ctx.fillText(s.label, gm.x, gm.y - 17);
     ctx.textAlign = 'right'; ctx.fillStyle = '#ffd54f';
     ctx.fillText(s.fmt(SETTINGS[s.key]), gm.x + gm.w, gm.y - 17);
@@ -8998,7 +9023,7 @@ function drawAdvanced() {
     const on = !!SETTINGS[t.key];
     ctx.textAlign = 'left';
     ctx.font = '700 12px Orbitron, sans-serif';
-    ctx.fillStyle = on ? '#e3f2fd' : '#90a4ae';
+    ctx.fillStyle = on ? '#e3f2fd' : '#b7c5d1';
     ctx.fillText(t.label, r.x + 44, r.y + r.h / 2);
     // pill switch
     const sw = { x: r.x, y: r.y + r.h / 2 - 10, w: 34, h: 20 };
@@ -9029,7 +9054,7 @@ function drawSaveSettings(A) {
     importPreview.summary.forEach((row, i) => {
       const y = A.saveBtn(0).y + 8 + i * (A.compact ? 18 : 22);
       ctx.font = bodyFont(A.compact ? 10 : 11, 700);
-      ctx.textAlign = 'left'; ctx.fillStyle = '#90a4ae';
+      ctx.textAlign = 'left'; ctx.fillStyle = '#b7c5d1';
       ctx.fillText(row.label, A.px + 40, y);
       ctx.textAlign = 'right'; ctx.fillStyle = '#e3f2fd';
       ctx.fillText(row.cur + '  →  ' + row.inc, A.px + A.pw - 40, y);
@@ -9049,7 +9074,7 @@ function drawSaveSettings(A) {
   const rows = [
     ['EXPORT SAVE FILE', '#80d8ff'],
     ['IMPORT SAVE FILE', '#ffd54f'],
-    ['RESTORE AUTOSAVE' + (auto ? '' : ' — NONE YET'), auto ? '#66bb6a' : '#546e7a'],
+    ['RESTORE AUTOSAVE' + (auto ? '' : ' — NONE YET'), auto ? '#66bb6a' : '#8c9dab'],
   ];
   rows.forEach(([label, col], i) => {
     const r = A.saveBtn(i);
@@ -9063,7 +9088,7 @@ function drawSaveSettings(A) {
   const health = !STORAGE_HEALTH.writable ? ['STORAGE BLOCKED — RUNNING UNSAVED', '#ff8a65']
     : STORAGE_HEALTH.durable === true ? ['STORAGE: DURABLE (EVICTION-PROTECTED)', '#66bb6a']
     : STORAGE_HEALTH.durable === false ? ['STORAGE: BROWSER-MANAGED (MAY EVICT WHEN IDLE — EXPORT A FILE)', '#ffd54f']
-    : ['STORAGE: BROWSER-MANAGED', '#90a4ae'];
+    : ['STORAGE: BROWSER-MANAGED', '#b7c5d1'];
   // AFT-022 F2: the eviction guidance ("… EXPORT A FILE") is the actionable
   // half of this line — it wraps on narrow phones instead of ellipsizing,
   // and the autosave stamp below shifts down by the extra line.
@@ -9071,7 +9096,7 @@ function drawSaveSettings(A) {
     { size: A.compact ? 9 : 10, min: 8, weight: 700, color: health[1], maxW: A.pw - 48, maxLines: 2 });
   if (auto && auto.savedAt) {
     fitLabel('AUTOSAVE: ' + String(auto.savedAt).slice(0, 19).replace('T', ' '),
-      A.px + A.pw / 2, A.saveStatusY + (hb.n - 1) * hb.lineH + (A.compact ? 15 : 18), { size: A.compact ? 8.5 : 9.5, min: 8, weight: 600, color: '#78909c', maxW: A.pw - 48 });
+      A.px + A.pw / 2, A.saveStatusY + (hb.n - 1) * hb.lineH + (A.compact ? 15 : 18), { size: A.compact ? 8.5 : 9.5, min: 8, weight: 600, color: '#a6b6c4', maxW: A.pw - 48 });
   }
 }
 
@@ -9103,7 +9128,7 @@ function drawDex() {
       ctx.fillText(g.name, x0 + 4, y + 18);
       ctx.textAlign = 'right';
       ctx.font = '700 13px Orbitron, sans-serif';
-      ctx.fillStyle = caught === roster.length ? '#ffd54f' : '#90a4ae';
+      ctx.fillStyle = caught === roster.length ? '#ffd54f' : '#b7c5d1';
       ctx.fillText(caught + ' / ' + roster.length + (caught === roster.length ? '  ★ COMPLETE' : ''), x0 + gw - 4, y + 18);
       roundRect(x0 + 4, y + 34, gw - 8, 5, 2.5);
       ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fill();
@@ -9139,7 +9164,7 @@ function drawDex() {
         }
         ctx.textAlign = 'center';
         ctx.font = '700 8.5px Orbitron, sans-serif';
-        ctx.fillStyle = has ? '#cfd8dc' : '#546e7a';
+        ctx.fillStyle = has ? '#cfd8dc' : '#8c9dab';
         ctx.fillText(has ? (SKIN.names[id] || '#' + id).toUpperCase() : '???', cx, cy + half - 4, half * 2 - 8);
         if (shiny) drawGlyph(ctx, 'fairy', cx + half - 9, cy - half + 3, 5, '#ffd700');
       });
@@ -9216,7 +9241,7 @@ function drawDexTabs(HL) {
     uiPressGlow(r, r.h / 2, uiHit(r, r.h / 2));
     ctx.textBaseline = 'middle';
     fitLabel(labels[i], r.x + r.w / 2, r.y + r.h / 2 + 1,
-      { size: HL.compact ? 11 : 12, min: 8, weight: 800, color: on ? '#ffffff' : '#90a4ae', maxW: r.w - 16 });
+      { size: HL.compact ? 11 : 12, min: 8, weight: 800, color: on ? '#ffffff' : '#b7c5d1', maxW: r.w - 16 });
   }
 }
 function drawDossierHeader(HL) {
@@ -9228,7 +9253,7 @@ function drawDossierHeader(HL) {
     W / 2, HL.tallyY, { size: 12, min: 8, weight: 700, color: '#b0bec5', maxW: W - 32 });
   fitLabel(met ? 'TAP A MET ' + lex('LEGENDARY') + ', ' + lex('MYTHICAL') + ' OR ' + lex('SENTINEL') + ' TO READ ITS DOSSIER'
     : 'MEET A FINALE CAST TO OPEN ITS DOSSIERS',
-    W / 2, HL.researchY + 2, { size: 9.5, min: 7.5, weight: 800, color: '#78909c', maxW: W - 32 });
+    W / 2, HL.researchY + 2, { size: 9.5, min: 7.5, weight: 800, color: '#a6b6c4', maxW: W - 32 });
 }
 function dossierShortName(c) {
   const full = String(c.role === 'secret' ? SKIN.secret.name : (SKIN.names[c.id] || '#' + c.id));
@@ -9246,8 +9271,8 @@ function drawDossierList(HL) {
     ctx.textBaseline = 'middle';
     fitLabel(row.name, LL.x0 + 4, y + 14, { align: 'left', size: 15, min: 10, weight: 900, color: row.accent, maxW: LL.gw * 0.62 });
     fitLabel(row.met + ' / ' + row.total + ' MET', LL.x0 + LL.gw - 4, y + 14,
-      { align: 'right', size: 12, min: 9, weight: 700, color: row.met === row.total ? '#ffd54f' : '#90a4ae', maxW: LL.gw * 0.34 });
-    fitLabel(row.title, LL.x0 + 4, y + 32, { align: 'left', size: 10, min: 8, weight: 700, color: '#78909c', maxW: LL.gw - 8 });
+      { align: 'right', size: 12, min: 9, weight: 700, color: row.met === row.total ? '#ffd54f' : '#b7c5d1', maxW: LL.gw * 0.34 });
+    fitLabel(row.title, LL.x0 + 4, y + 32, { align: 'left', size: 10, min: 8, weight: 700, color: '#a6b6c4', maxW: LL.gw - 8 });
     const T = LL.tiles(row.cast, r);
     row.cast.forEach((c, i) => {
       const t = T[i];
@@ -9274,7 +9299,7 @@ function drawDossierList(HL) {
       }
       ctx.textBaseline = 'middle';
       fitLabelWrap(c.seen ? dossierShortName(c) : '???', t.x + t.w / 2, t.y + t.w + 2,
-        { size: big ? 9 : 8.5, min: 7, weight: 700, color: c.seen ? '#cfd8dc' : '#546e7a', maxW: t.w - 4, maxLines: 2 });
+        { size: big ? 9 : 8.5, min: 7, weight: 700, color: c.seen ? '#cfd8dc' : '#8c9dab', maxW: t.w - 4, maxLines: 2 });
       if (c.won) {
         ctx.font = '900 12px Orbitron, sans-serif'; ctx.fillStyle = '#ffd54f'; ctx.textAlign = 'center';
         ctx.fillText('★', t.x + t.w - 9, t.y + 10);
@@ -9292,7 +9317,7 @@ function drawDossierPage() {
   if (!D) { dossierPageRects = null; return; }
   const P = dossierPageLayout();
   const C = P.card, A = P.art, I = P.info;
-  const col = TYPE_COLORS[D.type] || '#90a4ae';
+  const col = TYPE_COLORS[D.type] || '#b7c5d1';
   const roleCol = D.role === 'legendary' ? D.accent : DOSSIER_ROLE_COLORS[D.role] || col;
   dim(0.72);
   ctx.save(); ctx.shadowColor = roleCol + '66'; ctx.shadowBlur = 24;
@@ -9319,7 +9344,7 @@ function drawDossierPage() {
   const k = Math.max(0.88, Math.min(1.3, I.h / 340, I.w / 300));
   const rows = [];
   const add = (text, o, opt = 0) => { if (text) rows.push({ text, o, opt }); };
-  const sec = (text, opt = 0) => rows.push({ text, o: { size: 8.5 * k, min: 7.5, weight: 800, color: '#78909c', gap: 7 }, opt, sec: true });
+  const sec = (text, opt = 0) => rows.push({ text, o: { size: 8.5 * k, min: 7.5, weight: 800, color: '#a6b6c4', gap: 7 }, opt, sec: true });
   add(D.name, { size: (P.side ? 21 : 22) * k, min: 12, weight: 900, color: '#ffffff' });
   add(D.epithet, { size: 11 * k, min: 8, weight: 800, color: roleCol });
   add(D.realmName + '  ·  ' + D.roleWord + '  ·  ' + D.typeText, { size: 10 * k, min: 8, weight: 800, color: col });
@@ -9330,14 +9355,14 @@ function drawDossierPage() {
   add(D.cue, { size: 11 * k, min: 9, weight: 700, color: '#ffe082', wrap: 3, family: 'Verdana, system-ui, sans-serif' });
   sec('FINALE', 1);
   add(D.finale.title, { size: 10.5 * k, min: 8, weight: 800, color: D.accent }, 1);
-  add(D.finale.beats.map(b => b.label).filter(Boolean).join('  →  '), { size: 9 * k, min: 7.5, weight: 700, color: '#90a4ae' }, 3);
+  add(D.finale.beats.map(b => b.label).filter(Boolean).join('  →  '), { size: 9 * k, min: 7.5, weight: 700, color: '#b7c5d1' }, 3);
   sec('YOUR RECORD');
   const R = D.record;
   add(R.metText + '  ·  ' + R.winText + '  ·  ' + R.koText, { size: 10.5 * k, min: 8, weight: 800, color: R.wins > 0 ? '#a5d6a7' : '#cfd8dc' });
-  if (!R.best.length && R.wins > 0) add('FASTEST FALL · NOT YET TIMED', { size: 9.5 * k, min: 7.5, weight: 700, color: '#90a4ae' }, 2);
+  if (!R.best.length && R.wins > 0) add('FASTEST FALL · NOT YET TIMED', { size: 9.5 * k, min: 7.5, weight: 700, color: '#b7c5d1' }, 2);
   for (const b of R.best) {
     add('FASTEST FALL · ' + b.label + '  ' + b.text, { size: 10 * k, min: 8, weight: 800, color: '#ffd54f' });
-    if (b.phases) add(b.phases, { size: 9 * k, min: 7.5, weight: 700, color: '#90a4ae' }, 2);
+    if (b.phases) add(b.phases, { size: 9 * k, min: 7.5, weight: 700, color: '#b7c5d1' }, 2);
   }
   if (R.rushText) add(R.rushText, { size: 9.5 * k, min: 7.5, weight: 800, color: '#80d8ff' }, 1);
   const rowH = r => {
@@ -9368,12 +9393,12 @@ function drawDossierPage() {
     uiSlab(r.x, r.y, r.w, r.h, 12, many ? UI.panelLift : 'rgba(18,23,46,0.7)', many ? 'rgba(255,255,255,0.22)' : null, 1);
     if (many) uiPressGlow(r, 12, uiHit(r, 12));
     ctx.textAlign = 'center';
-    ctx.font = '900 22px Orbitron, sans-serif'; ctx.fillStyle = many ? '#cfd8dc' : '#455a64';
+    ctx.font = '900 22px Orbitron, sans-serif'; ctx.fillStyle = many ? '#cfd8dc' : '#7b8b97';
     ctx.fillText(ch, r.x + r.w / 2, r.y + r.h / 2);
   }
   const pos = Math.max(0, order.indexOf(D.key)) + 1;
   fitLabel((many ? pos + ' / ' + order.length + '  ·  ' : '') + (IS_TOUCH ? 'TAP OUTSIDE TO CLOSE' : 'CLICK OUTSIDE OR ESC TO CLOSE'),
-    P.hint.x + P.hint.w / 2, P.hint.y + P.hint.h / 2, { size: 9, min: 7.5, weight: 700, color: '#78909c', maxW: P.hint.w });
+    P.hint.x + P.hint.w / 2, P.hint.y + P.hint.h / 2, { size: 9, min: 7.5, weight: 700, color: '#a6b6c4', maxW: P.hint.w });
   dossierPageRects = { card: C, prev: P.prev, next: P.next };
 }
 
@@ -9386,7 +9411,7 @@ function drawDexDetail() {
   const id = dexDetail.id;
   const info = dexEntryInfo(id);
   const t = info ? info.t : 'normal';
-  const col = TYPE_COLORS[t] || '#90a4ae';
+  const col = TYPE_COLORS[t] || '#b7c5d1';
   const radiantOK = DEXS.has(id);
   const shiny = dexDetail.radiant && radiantOK;
   dim(0.72);
@@ -9429,7 +9454,7 @@ function drawDexDetail() {
   ctx.fill();
   ctx.strokeStyle = radiantOK ? '#ffd700' : 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1.2; ctx.stroke();
   ctx.font = '800 10px Orbitron, sans-serif';
-  ctx.fillStyle = radiantOK ? (shiny ? '#ffffff' : '#ffd700') : '#546e7a';
+  ctx.fillStyle = radiantOK ? (shiny ? '#ffffff' : '#ffd700') : '#8c9dab';
   ctx.fillText(radiantOK ? (shiny ? '◆ ' + SKIN.strings.shinyTag + ' FORM' : '◇ VIEW ' + SKIN.strings.shinyTag + ' FORM')
     : SKIN.strings.shinyTag + ' · NOT YET RECORDED', W / 2, rr.y + rh / 2 + 0.5, rw - 12);
   // ‹ › browse arrows riding the card's flanks
@@ -9441,7 +9466,7 @@ function drawDexDetail() {
     ctx.font = '900 24px Orbitron, sans-serif'; ctx.fillStyle = '#cfd8dc';
     ctx.fillText(ch, r.x + r.w / 2, r.y + r.h / 2);
   }
-  ctx.font = '700 9px Orbitron, sans-serif'; ctx.fillStyle = '#78909c';
+  ctx.font = '700 9px Orbitron, sans-serif'; ctx.fillStyle = '#a6b6c4';
   ctx.fillText(IS_TOUCH ? 'TAP OUTSIDE TO CLOSE' : 'CLICK OUTSIDE OR ESC TO CLOSE', W / 2, cy0 + chh - 16, cw - 30);
   dexDetailRects = { card: { x: cx0, y: cy0, w: cw, h: chh }, radiant: rr, prev, next };
 }
@@ -9915,7 +9940,7 @@ function drawFullUpgradeTree() {
       plate: 'rgba(4,9,22,0.78)', plateStroke: P.color + '3d',
     });
     if (!T.compact && T.radius >= 265) {
-      treeMapLabel(pathRole(pk), lb.x, lb.y + 13, { size: 6.5, min: 6, weight: 600, color: '#78909c', maxW: 100 });
+      treeMapLabel(pathRole(pk), lb.x, lb.y + 13, { size: 6.5, min: 6, weight: 600, color: '#a6b6c4', maxW: 100 });
     }
   }
 
@@ -10264,10 +10289,10 @@ function drawTreeDetail(T) {
         ctx.globalAlpha = 1;
         ctx.textAlign = 'center';
         ctx.font = '800 7px Orbitron, sans-serif';
-        ctx.fillStyle = ownedT ? P.color : '#90a4ae';
+        ctx.fillStyle = ownedT ? P.color : '#b7c5d1';
         ctx.fillText(tt === 3 ? 'CAP' : 'TIER ' + (tt + 1), cx2 + cellW / 2, stripY + 34);
         ctx.font = '600 6.5px Orbitron, sans-serif';
-        ctx.fillStyle = ownedT ? '#cfd8dc' : '#607d8b';
+        ctx.fillStyle = ownedT ? '#cfd8dc' : '#98a9b6';
         ctx.fillText(junkieTierName(pk, tt), cx2 + cellW / 2, stripY + 48, cellW - 8);
         ctx.restore();
       }
@@ -10295,7 +10320,7 @@ function drawJourneyMap(y, compact = false) {
     const x = x0 + i * step;
     const done = i < completed;
     const here = i === current && completed < SKIN.gens.length;
-    const col = done || here ? SKIN.gens[i].accent : '#455a64';
+    const col = done || here ? SKIN.gens[i].accent : '#7b8b97';
     if (here) { ctx.shadowColor = col; ctx.shadowBlur = 12; }
     ctx.beginPath(); ctx.arc(x, y, here ? 7 : done ? 6 : 5, 0, Math.PI * 2);
     ctx.fillStyle = done ? col : here ? '#eaf7ff' : '#162235'; ctx.fill();
@@ -11108,10 +11133,16 @@ function drawAttunementCard(c, r, i, a) {
     const yB = r.y + r.h - 12;
     uiTextBlock(m.sentence, tx, y2 + 10, tw, (foot ? yB - 8 : r.y + r.h - 6) - (y2 + 10), { size: r.h >= 112 ? 11.5 : 10.5, min: 9, color: body });
     if (foot) {
-      let dx = tx;
-      if (m.delta) dx = fitLabel(m.delta, tx, yB, { size: 9, min: 7.5, weight: 900, color: m.color, align: 'left', maxW: m.hint ? tw * 0.5 : tw }).x1 + 10;
-      if (m.hint && tx + tw - dx > 40) fitLabel(m.hint, m.delta ? tx + tw : tx, yB, { size: 8.5, min: 7, weight: 700, color: UI.mute,
-        align: m.delta ? 'right' : 'left', maxW: tx + tw - dx });
+      // ONE readable line beats two cut-off fragments: the delta always gets
+      // its full width; the synergy hint joins it only when both fit whole
+      ctx.font = '900 9.5px Orbitron, sans-serif';
+      const dw = m.delta ? ctx.measureText(m.delta).width : 0;
+      ctx.font = '700 9px Orbitron, sans-serif';
+      const hw = m.hint ? ctx.measureText(m.hint).width : 0;
+      const both = !!(m.delta && m.hint) && dw + hw + 14 <= tw;
+      if (m.delta) fitLabel(m.delta, tx, yB, { size: 9.5, min: 8, weight: 900, color: m.color, align: 'left', maxW: both ? dw + 2 : tw });
+      if (m.hint && (both || !m.delta)) fitLabel(m.hint, both ? tx + tw : tx, yB, { size: 9, min: 8, weight: 700, color: UI.sub,
+        align: both ? 'right' : 'left', maxW: both ? hw + 2 : tw });
     }
   } else {
     const cx = r.x + r.w / 2, pad = r.w < 150 ? 8 : 14, iw = r.w - pad * 2;
@@ -11464,7 +11495,7 @@ function drawOverlays() {
       G.coachStep === 1 && !G.highGroundDone && G.playT < 10 && !G.announce) {
     // (waits for the realm card to clear: a fast first launch used to print
     // this pill straight across the realm's title — found on a 412×775 frame)
-    hintPill('NEXT: SEND THE BALL ABOVE THE WALL TO START A RALLY', H * 0.62, '#ffd54f');
+    hintPill('NEXT: SEND THE BALL ABOVE THE WALL TO START A RALLY', uiTopLaneY() != null ? uiTopLaneY() : H * 0.62, '#ffd54f');
   } else if (G.state === 'play' && !paused && G.jCoach && G.mode === 'junkie' && !G.announce) {
     // STARFIGHTER first-flight coach: one line at a time in the same top band
     // the compact announcements use — never over the pilot or the button row.
@@ -11485,8 +11516,11 @@ function drawOverlays() {
     if (txt && !goalSurfaceLive() && !announceLive()) {
       let coachY = H < 560 ? H * 0.42 : SAFE_T + (W < 560 ? 156 : 124);
       if (IS_TOUCH) {
+        // 2026-12-12: beside the FIRE pad is under the right thumb — the
+        // coach takes the readable lane under the HUD where there is one
         const B = touchButtons();
-        if (B.fire) coachY = Math.max(SAFE_T + 96, B.fire.y - B.fire.r - 34);
+        if (uiTopLaneY() != null) coachY = uiTopLaneY();
+        else if (B.fire) coachY = Math.max(SAFE_T + 96, B.fire.y - B.fire.r - 34);
       }
       // AFT-023: the coach never talks over a live hazard — it hides while
       // a lane strike is warned or a hostile shot flies through its band
@@ -11564,7 +11598,7 @@ function hintPill(text, y, color = '#a9d4ff') {
   const size = W < 560 ? UI.label : UI.title;
   ctx.font = `800 ${size}px Orbitron, sans-serif`;
   const tw = Math.min(ctx.measureText(text).width + 40, W - 24);
-  uiPanel(W / 2 - tw / 2, y - 16, tw, 32, { r: 12, soft: true, accent: color, bar: 'left' });
+  uiPanel(W / 2 - tw / 2, y - 18, tw, 36, { r: 12, accent: color, bar: 'left' });
   fitLabel(text, W / 2 + 2, y + 1, { size, min: 9, weight: 800, color, maxW: tw - 28 });
   ctx.restore();
 }

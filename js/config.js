@@ -287,8 +287,8 @@ function menuLayout() {
     if (hasSkin) {
       let bw = brand.length * titleSize * 0.82;
       if (typeof ctx !== 'undefined' && ctx && ctx.measureText) {
-        const f0 = ctx.font; ctx.font = `900 ${titleSize}px Orbitron, sans-serif`;
-        bw = ctx.measureText(brand).width; ctx.font = f0;
+        ctx.save(); ctx.font = `900 ${titleSize}px Orbitron, sans-serif`; // (save/restore: never read ctx.font back)
+        bw = ctx.measureText(brand).width; ctx.restore();
       }
       const sw = Math.max(96, Math.min(196, dex.x - (pad + bw + 18) - 12));
       skin = { x: pad + bw + 18, y: headerY + (headerH - (touch ? tapH : 32)) / 2, w: sw, h: touch ? tapH : 32 };
@@ -504,7 +504,7 @@ function setupLayout() {
   } else {
     chipH = Math.max(tapH, Math.min(short ? 54 : 92, (colBot - colTop) * 0.15));
     chipY = colBot - (rows * chipH + gap * (rows - 1));
-    affH = hasAff ? (short ? 50 : Math.max(58, Math.min(92, (colBot - colTop) * 0.14))) : 0;
+    affH = hasAff ? (short ? 50 : Math.max(58, Math.min(112, (colBot - colTop) * 0.17))) : 0; // room for the oath's whole sentence at readable size
     affY = chipY - labelH - gap - affH;
     const sTop = bodyTop, sBot = (hasAff ? affY : chipY - labelH) - gap;
     summary = { x: x0, y: sTop, w: contentW, h: Math.max(60, sBot - sTop) };
