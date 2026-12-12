@@ -44,6 +44,14 @@ const SETTINGS = Object.assign(
     toggleCharge: false, easyCharge: false, visualCues: false },
   STORED_SETTINGS);
 if (!PRESETS[SETTINGS.preset]) SETTINGS.preset = 'easy';
+// AUTO-FIRE STARTS OFF ON EVERY VISIT (owner, 2026-12-12: "When I began the
+// game on my pixel, it just started shooting. Auto fire shouldn't be on by
+// default."). It was never on by default — but it was the full-width row
+// along the settings sheet's bottom edge, right where a player taps just
+// outside the sheet to close it, and whatever it was left on was saved
+// forever. Twice the owner launched into a ship firing on its own. Now a
+// saved "on" is never restored: the switch still works, for this visit.
+SETTINGS.autoFire = false;
 // Gameplay randomness can be locked for the daily challenge without making
 // decorative particles and scenery repeat. Only game-state code calls this.
 let RUN_RNG_STATE = null;
@@ -161,7 +169,7 @@ const TOGGLES = [
   // AFT-023: mode-neutral label; the toggle now also boosts hostile-shot
   // and pickup contrast in the shooter modes (render-only)
   { key: 'hcBall', label: 'HIGH-CONTRAST PROJECTILES' },
-  { key: 'autoFire', label: 'AUTO-FIRE (SHOOTER MODES)' },
+  { key: 'autoFire', label: 'AUTO-FIRE (THIS VISIT ONLY)' },
 ];
 const TOUCH_SLIDERS = [
   { key: 'buttonScale', label: 'BUTTON SIZE', min: 0.75, max: 1.35,
