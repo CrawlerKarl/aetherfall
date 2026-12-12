@@ -303,6 +303,195 @@ function drawGlyph(c, key, x, y, r, col = '#fff', lw = null) {
       c.moveTo(0, -s * 0.85); c.lineTo(0, s * 0.25); c.stroke();
       c.beginPath(); c.arc(0, s * 0.72, s * 0.14, 0, Math.PI * 2); c.fill();
       break;
+    // ---- UPGRADE SYMBOLS (2026-12-12): each says what its upgrade DOES —
+    // the old set borrowed pickup/type icons (a magnet for a glaive, a coin
+    // for twin orbits, a heart for a crown). Bold silhouettes only: they are
+    // read at 8–20px on lit badges, which outline them dark (iconBadge).
+    case 'shell': { // HEAVY BOLT — one fat round with a driving band
+      c.beginPath();
+      c.moveTo(-s * 0.46, s * 0.9); c.lineTo(-s * 0.46, -s * 0.12);
+      c.quadraticCurveTo(-s * 0.46, -s * 0.95, 0, -s * 0.98);
+      c.quadraticCurveTo(s * 0.46, -s * 0.95, s * 0.46, -s * 0.12);
+      c.lineTo(s * 0.46, s * 0.9); c.closePath(); c.fill();
+      c.globalCompositeOperation = 'destination-out';
+      c.fillRect(-s * 0.6, s * 0.28, s * 1.2, s * 0.17);
+      break;
+    }
+    case 'twinbolt': // TWIN CANNON — two bolts side by side
+      for (const dx of [-0.4, 0.4]) {
+        c.beginPath();
+        c.moveTo(s * (dx - 0.2), s * 0.9); c.lineTo(s * (dx - 0.2), -s * 0.4);
+        c.lineTo(s * dx, -s * 0.95); c.lineTo(s * (dx + 0.2), -s * 0.4);
+        c.lineTo(s * (dx + 0.2), s * 0.9); c.closePath(); c.fill();
+      }
+      break;
+    case 'blast': // SPLASH CHARGE — a core that bursts outward
+      c.beginPath(); c.arc(0, 0, s * 0.36, 0, Math.PI * 2); c.fill();
+      c.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4 + Math.PI / 8;
+        c.moveTo(Math.cos(a) * s * 0.56, Math.sin(a) * s * 0.56);
+        c.lineTo(Math.cos(a) * s * 0.96, Math.sin(a) * s * 0.96);
+      }
+      c.stroke();
+      break;
+    case 'pierce': // PULSE ROUND — one shot through two targets
+      c.beginPath();
+      c.moveTo(0, s * 0.95); c.lineTo(0, -s * 0.55);
+      c.moveTo(-s * 0.8, -s * 0.05); c.lineTo(-s * 0.3, -s * 0.05);
+      c.moveTo(s * 0.3, -s * 0.05); c.lineTo(s * 0.8, -s * 0.05);
+      c.moveTo(-s * 0.8, s * 0.45); c.lineTo(-s * 0.3, s * 0.45);
+      c.moveTo(s * 0.3, s * 0.45); c.lineTo(s * 0.8, s * 0.45);
+      c.stroke();
+      c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.36, -s * 0.48); c.lineTo(-s * 0.36, -s * 0.48); c.closePath(); c.fill();
+      break;
+    case 'lens': // OMNI LENS — a prism splitting one ray
+      c.beginPath(); c.moveTo(0, -s * 0.85); c.lineTo(s * 0.82, s * 0.62); c.lineTo(-s * 0.82, s * 0.62); c.closePath(); c.stroke();
+      c.beginPath(); c.arc(0, s * 0.16, s * 0.2, 0, Math.PI * 2); c.fill();
+      break;
+    case 'bulwark': // BULWARK — a shield built from plates
+      c.beginPath();
+      c.moveTo(0, -s * 0.9);
+      c.quadraticCurveTo(s * 0.75, -s * 0.65, s * 0.75, -s * 0.2);
+      c.quadraticCurveTo(s * 0.75, s * 0.5, 0, s * 0.95);
+      c.quadraticCurveTo(-s * 0.75, s * 0.5, -s * 0.75, -s * 0.2);
+      c.quadraticCurveTo(-s * 0.75, -s * 0.65, 0, -s * 0.9);
+      c.closePath(); c.fill();
+      c.globalCompositeOperation = 'destination-out';
+      c.fillRect(-s, -s * 0.22, s * 2, s * 0.14);
+      c.fillRect(-s, s * 0.26, s * 2, s * 0.14);
+      break;
+    case 'shieldregen': // SUPER SHIELD — a shield that grows back (+)
+      c.beginPath();
+      c.moveTo(0, -s * 0.9);
+      c.quadraticCurveTo(s * 0.75, -s * 0.65, s * 0.75, -s * 0.2);
+      c.quadraticCurveTo(s * 0.75, s * 0.5, 0, s * 0.95);
+      c.quadraticCurveTo(-s * 0.75, s * 0.5, -s * 0.75, -s * 0.2);
+      c.quadraticCurveTo(-s * 0.75, -s * 0.65, 0, -s * 0.9);
+      c.closePath(); c.fill();
+      c.globalCompositeOperation = 'destination-out';
+      c.fillRect(-s * 0.09, -s * 0.48, s * 0.18, s * 0.9);
+      c.fillRect(-s * 0.4, -s * 0.12, s * 0.8, s * 0.18);
+      break;
+    case 'glaive': // RELIC GLAIVE — a curved throwing blade
+      c.beginPath();
+      c.moveTo(-s * 0.95, s * 0.45);
+      c.quadraticCurveTo(-s * 0.2, -s * 1.05, s * 0.95, -s * 0.5);
+      c.quadraticCurveTo(-s * 0.05, -s * 0.35, -s * 0.95, s * 0.45);
+      c.closePath(); c.fill();
+      c.beginPath(); c.arc(s * 0.32, s * 0.5, s * 0.24, 0, Math.PI * 2); c.fill();
+      break;
+    case 'recall': { // RECALL EDGE — the blade comes back around
+      c.beginPath(); c.arc(0, s * 0.1, s * 0.6, Math.PI * 0.95, Math.PI * 2.25, false); c.stroke();
+      const ex = Math.cos(Math.PI * 2.25) * s * 0.6, ey = s * 0.1 + Math.sin(Math.PI * 2.25) * s * 0.6;
+      c.beginPath(); c.moveTo(ex + s * 0.36, ey - s * 0.12); c.lineTo(ex - s * 0.14, ey + s * 0.4); c.lineTo(ex - s * 0.3, ey - s * 0.2); c.closePath(); c.fill();
+      break;
+    }
+    case 'orbit': // TWIN ORBIT — two relics riding one orbit
+      c.save(); c.rotate(-0.45);
+      c.beginPath(); c.ellipse(0, 0, s * 0.92, s * 0.46, 0, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.arc(s * 0.92, 0, s * 0.24, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(-s * 0.92, 0, s * 0.24, 0, Math.PI * 2); c.fill();
+      c.restore();
+      c.beginPath(); c.arc(0, 0, s * 0.16, 0, Math.PI * 2); c.fill();
+      break;
+    case 'crown': // CROWNED RELIC — a crown
+      c.beginPath();
+      c.moveTo(-s * 0.85, s * 0.55); c.lineTo(-s * 0.85, -s * 0.5); c.lineTo(-s * 0.42, -s * 0.05);
+      c.lineTo(0, -s * 0.8); c.lineTo(s * 0.42, -s * 0.05); c.lineTo(s * 0.85, -s * 0.5);
+      c.lineTo(s * 0.85, s * 0.55); c.closePath(); c.fill();
+      c.fillRect(-s * 0.85, s * 0.66, s * 1.7, s * 0.22);
+      break;
+    case 'meteor': // METEOR MATRIX — strikes falling at an angle
+      c.beginPath(); c.arc(-s * 0.35, s * 0.4, s * 0.38, 0, Math.PI * 2); c.fill();
+      c.beginPath();
+      c.moveTo(-s * 0.05, s * 0.05); c.lineTo(s * 0.55, -s * 0.6);
+      c.moveTo(-s * 0.55, -s * 0.15); c.lineTo(-s * 0.05, -s * 0.8);
+      c.moveTo(s * 0.18, s * 0.5); c.lineTo(s * 0.85, -s * 0.15);
+      c.stroke();
+      break;
+    case 'vortex': { // EVENT HORIZON — a well that pulls inward
+      c.beginPath();
+      for (let k = 0; k <= 40; k++) {
+        const a = k / 40 * Math.PI * 3.2, rr = s * (0.12 + 0.82 * k / 40);
+        c[k ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      c.stroke();
+      c.beginPath(); c.arc(0, 0, s * 0.16, 0, Math.PI * 2); c.fill();
+      break;
+    }
+    case 'implode': // SINGULARITY LENS — the blast folds in on itself
+      c.beginPath(); c.arc(0, 0, s * 0.22, 0, Math.PI * 2); c.fill();
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + Math.PI / 4, ca = Math.cos(a), sa = Math.sin(a);
+        c.beginPath(); c.moveTo(ca * s * 0.95, sa * s * 0.95); c.lineTo(ca * s * 0.5, sa * s * 0.5); c.stroke();
+        const tx = ca * s * 0.42, ty = sa * s * 0.42, nx = -sa * s * 0.2, ny = ca * s * 0.2;
+        c.beginPath(); c.moveTo(tx, ty); c.lineTo(ca * s * 0.66 + nx, sa * s * 0.66 + ny); c.lineTo(ca * s * 0.66 - nx, sa * s * 0.66 - ny); c.closePath(); c.fill();
+      }
+      break;
+    case 'drones': // ESCORT DRONES — two small escorts firing
+      for (const dx of [-0.48, 0.48]) {
+        c.beginPath();
+        c.moveTo(s * dx, s * 0.05); c.lineTo(s * (dx + 0.36), s * 0.75); c.lineTo(s * dx, s * 0.55); c.lineTo(s * (dx - 0.36), s * 0.75);
+        c.closePath(); c.fill();
+        c.beginPath(); c.moveTo(s * dx, -s * 0.15); c.lineTo(s * dx, -s * 0.9); c.stroke();
+      }
+      break;
+    case 'squadron': // VICTORY FORMATION — three ships in a V
+      for (const [dx, dy] of [[0, -0.55], [-0.58, 0.25], [0.58, 0.25]]) {
+        c.beginPath();
+        c.moveTo(s * dx, s * (dy - 0.38)); c.lineTo(s * (dx + 0.32), s * (dy + 0.3)); c.lineTo(s * dx, s * (dy + 0.14)); c.lineTo(s * (dx - 0.32), s * (dy + 0.3));
+        c.closePath(); c.fill();
+      }
+      break;
+    case 'bell': // SOOTHE BELL — a bell (score)
+      c.beginPath();
+      c.moveTo(-s * 0.78, s * 0.5);
+      c.quadraticCurveTo(-s * 0.55, s * 0.35, -s * 0.55, -s * 0.15);
+      c.quadraticCurveTo(-s * 0.55, -s * 0.82, 0, -s * 0.82);
+      c.quadraticCurveTo(s * 0.55, -s * 0.82, s * 0.55, -s * 0.15);
+      c.quadraticCurveTo(s * 0.55, s * 0.35, s * 0.78, s * 0.5);
+      c.closePath(); c.fill();
+      c.beginPath(); c.arc(0, s * 0.72, s * 0.2, 0, Math.PI * 2); c.fill();
+      break;
+    case 'comet': // COMET SHEPHERD — three seeds with tails
+      for (const [dx, dy] of [[0.45, -0.5], [-0.15, 0.05], [0.4, 0.6]]) {
+        c.beginPath(); c.arc(s * dx, s * dy, s * 0.2, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.moveTo(s * (dx - 0.22), s * dy); c.lineTo(s * (dx - 0.78), s * dy); c.stroke();
+      }
+      break;
+    case 'hexwall': // BULWARK BATTERY — a wall of hex segments
+      for (const dx of [-0.6, 0, 0.6]) {
+        c.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3;
+          c[i ? 'lineTo' : 'moveTo'](s * dx + Math.cos(a) * s * 0.32, Math.sin(a) * s * 0.32 + (dx ? s * 0.1 : -s * 0.1));
+        }
+        c.closePath(); c.fill();
+      }
+      break;
+    case 'mirror': // MIRROR SPECTRUM — a shot turned back
+      c.beginPath(); c.moveTo(s * 0.62, -s * 0.9); c.lineTo(s * 0.62, s * 0.9); c.stroke();
+      c.beginPath(); c.moveTo(-s * 0.8, -s * 0.7); c.lineTo(s * 0.3, 0); c.lineTo(-s * 0.5, s * 0.55); c.stroke();
+      c.beginPath(); c.moveTo(-s * 0.9, s * 0.78); c.lineTo(-s * 0.26, s * 0.74); c.lineTo(-s * 0.62, s * 0.26); c.closePath(); c.fill();
+      break;
+    case 'lance': // AEGIS LANCE — a spear that breaks armor
+      c.beginPath(); c.moveTo(-s * 0.8, s * 0.8); c.lineTo(s * 0.3, -s * 0.3); c.stroke();
+      c.beginPath(); c.moveTo(s * 0.92, -s * 0.92); c.lineTo(s * 0.5, -s * 0.06); c.lineTo(s * 0.06, -s * 0.5); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(-s * 0.55, s * 0.15); c.lineTo(-s * 0.15, s * 0.55); c.stroke();
+      break;
+    case 'gatling': // WAR MACHINE — a rotary barrel cluster
+      c.beginPath();
+      for (const dx of [-0.42, 0, 0.42]) { c.moveTo(s * dx, -s * 0.92); c.lineTo(s * dx, s * 0.45); }
+      c.stroke();
+      c.fillRect(-s * 0.72, -s * 0.2, s * 1.44, s * 0.3);
+      c.beginPath(); c.arc(0, s * 0.68, s * 0.3, 0, Math.PI * 2); c.fill();
+      break;
+    case 'mystery': // an undiscovered recipe
+      c.beginPath(); c.arc(0, -s * 0.32, s * 0.42, Math.PI * 1.05, Math.PI * 2.4, false);
+      c.quadraticCurveTo(0, s * 0.05, 0, s * 0.3); c.stroke();
+      c.beginPath(); c.arc(0, s * 0.74, s * 0.15, 0, Math.PI * 2); c.fill();
+      break;
     default:
       c.beginPath(); c.arc(0, 0, s * 0.6, 0, Math.PI * 2); c.fill();
   }
@@ -571,7 +760,7 @@ const PATHS = {
     { key: 'intercept', icon: 'target', name: 'INTERCEPTOR', cname: 'RALLY GUARD',
       desc: 'RALLY BARRIER +1 CHARGE', sdesc: 'BOLTS DESTROY +1 ENEMY SHOT BEFORE FADING',
       visual: 'CYAN TARGETING PRONGS FRAME THE MUZZLE' },
-    { key: 'twin',      icon: 'multi',  name: 'TWIN CANNON', cname: 'TWIN ORB',
+    { key: 'twin',      icon: 'twinbolt',  name: 'TWIN CANNON', cname: 'TWIN ORB',
       desc: 'MULTIBALL — SERVE WITH A SECOND BALL',
       sdesc: 'FIRE TWO BOLTS · EACH DEALS 60% DAMAGE', visual: 'TWO SEPARATE CYAN FIRING POINTS' },
     { key: 'hyper',     icon: 'swift',  name: 'HYPER CYCLE', cname: 'WIDE ARRAY',
@@ -580,14 +769,14 @@ const PATHS = {
   ]},
   impact: { name: 'IMPACT', role: 'HEAVY & CHARGE', crole: 'BALL POWER', family: 'offense', color: '#ff8a65',
     summary: 'FEWER, HEAVIER SHOTS · CHARGED HITS DETONATE', csummary: 'HEAVIER BALL · BIGGER HITS', tell: 'AMBER HEAVY-BOLT CORE', tiers: [
-    { key: 'heavy',   icon: 'target', name: 'HEAVY BOLT', cname: 'HEAVY CORE',
+    { key: 'heavy',   icon: 'shell', name: 'HEAVY BOLT', cname: 'HEAVY CORE',
       desc: 'BALL 18% LARGER · BRICK DAMAGE +15%',
       sdesc: 'BOLTS 30% WIDER · DAMAGE +15% · CHARGE BUILDS 35% FASTER',
       visual: 'AMBER HEAVY-BORE RING AROUND THE MUZZLE' },
-    { key: 'demo',    icon: 'fire',   name: 'SPLASH CHARGE', cname: 'IMPACT CHARGE',
+    { key: 'demo',    icon: 'blast',   name: 'SPLASH CHARGE', cname: 'IMPACT CHARGE',
       desc: 'BALL BRICK DAMAGE +25%', sdesc: 'CHARGED SHOTS DETONATE — SPLASH DAMAGE AROUND THE HIT',
       visual: 'TWO AMBER CHARGE MOTES ORBIT THE HEAVY BORE' },
-    { key: 'pulse',   icon: 'laser',  name: 'PULSE ROUND', cname: 'POWER CORE',
+    { key: 'pulse',   icon: 'pierce',  name: 'PULSE ROUND', cname: 'POWER CORE',
       desc: 'BALL BRICK DAMAGE +30%',
       sdesc: 'EVERY 5TH VOLLEY PIERCES 2 TARGETS', visual: 'FOUR AMBER PULSE NOTCHES MARK THE BARREL' },
     { key: 'impactX', icon: 'star',   name: 'NOVA ROUND', cname: 'SHATTER CORE',
@@ -603,18 +792,18 @@ const PATHS = {
       visual: 'A SECOND PRISM FACET CREATES A SHARP STAR GLINT' },
     { key: 'transfuse', icon: 'fairy',    name: 'TRANSFUSE', desc: 'ELEMENT ORBS ARRIVE 40% SOONER · BAD MATCHUPS NEVER BURN YOUR ELEMENT OFF',
       visual: 'THREE FACETS TURN AS AN ELEMENT COMPASS' },
-    { key: 'prismX',    icon: 'dragon',   name: 'OMNI LENS', desc: 'RESISTANCES IGNORED — NOTHING SHRUGS OFF YOUR ELEMENT',
+    { key: 'prismX',    icon: 'lens',   name: 'OMNI LENS', desc: 'RESISTANCES IGNORED — NOTHING SHRUGS OFF YOUR ELEMENT',
       visual: 'A COMPLETE FOUR-FACET OMNI LENS FRAMES THE PILOT' },
   ]},
   aegis: { name: 'AEGIS', role: 'SURVIVAL', family: 'defense', color: '#66bb6a',
     summary: 'SHIELDS ABSORB LETHAL HITS · RECHARGING DEFENSE', tell: 'GREEN ARMOR SOCKETS + SHIELD BUBBLE', tiers: [
     { key: 'guard',     icon: 'shield', name: 'HOME GUARD',   desc: 'START WAVES SHIELDED · SHIELDS SAVE BALLS & BLOCK HITS',
       sdesc: 'START WAVES SHIELDED · A SHIELD ABSORBS ONE HIT', visual: 'GREEN SHIELD SOCKET ABOVE THE PILOT' },
-    { key: 'bulwark',   icon: 'shield', name: 'BULWARK',      desc: 'SHIELD CAPACITY 3 → 5',
+    { key: 'bulwark',   icon: 'bulwark', name: 'BULWARK',      desc: 'SHIELD CAPACITY 3 → 5',
       visual: 'SEGMENTED GREEN ARMOR PLATES WIDEN THE SHIELD ARC' },
     { key: 'wide',      icon: 'wide',   name: 'LONG FRAME',   desc: 'PADDLE PERMANENTLY 18% WIDER',
       sdesc: 'CATCH REACH +18% · YOUR HURTBOX STAYS SMALL', visual: 'GREEN SIDE WINGS EXTEND YOUR COLLECTION REACH' },
-    { key: 'aegisX',    icon: 'shield', name: 'SUPER SHIELD', desc: 'A SHIELD CHARGE REGROWS EVERY 10 SECONDS · +1 MAX LIFE NOW · A MISSING SEGMENT RESTORED EACH REGION',
+    { key: 'aegisX',    icon: 'shieldregen', name: 'SUPER SHIELD', desc: 'A SHIELD CHARGE REGROWS EVERY 10 SECONDS · +1 MAX LIFE NOW · A MISSING SEGMENT RESTORED EACH REGION',
       visual: 'A ROTATING REGENERATOR MARK TRAVELS THE SHIELD CROWN' },
   ]},
   surge: { name: 'SURGE', role: 'MEGA TEMPO', family: 'tempo', color: '#ffd54f',
@@ -636,13 +825,13 @@ const PATHS = {
   // and the periodic extra life lives on the AEGIS capstone now.
   bond: { name: 'RELIC', role: 'RETURNING GLAIVE', family: 'utility', color: '#ec407a',
     summary: 'A GLAIVE THAT FLIES OUT AND RETURNS · COVERS NEW LANES', tell: 'PINK RELIC BLADE RACK', tiers: [
-    { key: 'magnetize', icon: 'magnet',   name: 'RELIC GLAIVE',  desc: 'EVERY 6TH BALL HIT LAUNCHES A RELIC ARC THAT SWEEPS ABOVE AND RETURNS',
+    { key: 'magnetize', icon: 'glaive',   name: 'RELIC GLAIVE',  desc: 'EVERY 6TH BALL HIT LAUNCHES A RELIC ARC THAT SWEEPS ABOVE AND RETURNS',
       sdesc: 'EVERY 4TH SHOT ALSO LAUNCHES A RETURNING RELIC GLAIVE', visual: 'A CURVED RELIC BLADE RACKS BESIDE THE PILOT' },
-    { key: 'bond',      icon: 'pokeball', name: 'RECALL EDGE',   desc: 'THE RETURN PASS DEALS DOUBLE DAMAGE',
+    { key: 'bond',      icon: 'recall', name: 'RECALL EDGE',   desc: 'THE RETURN PASS DEALS DOUBLE DAMAGE',
       sdesc: 'THE RETURN PASS DEALS DOUBLE DAMAGE AND INTERCEPTS ONE ENEMY SHOT', visual: 'THE BLADE TRAILS A BRIGHT RECALL EDGE' },
-    { key: 'fortune',   icon: 'coin',     name: 'TWIN ORBIT',    desc: 'TWO RELICS FLY ON OFFSET ARCS',
+    { key: 'fortune',   icon: 'orbit',     name: 'TWIN ORBIT',    desc: 'TWO RELICS FLY ON OFFSET ARCS',
       visual: 'A SECOND BLADE RACKS ON THE OTHER WING' },
-    { key: 'revive',    icon: 'heart',    name: 'CROWNED RELIC', desc: 'MEGA IGNITION ALSO FANS OUT EVERY BANKED RELIC',
+    { key: 'revive',    icon: 'crown',    name: 'CROWNED RELIC', desc: 'MEGA IGNITION ALSO FANS OUT EVERY BANKED RELIC',
       sdesc: 'A FULL CHARGE ALSO FANS OUT EVERY BANKED RELIC', visual: 'A CROWN OF RELIC BLADES ORBITS THE RIG' },
   ]},
 };
@@ -697,7 +886,7 @@ function tierComparison(pathKey, tierIdx) {
 const STACK_ITEMS = [
   { key: 'orb',  name: 'LIFE ORB',       icon: 'mega',   color: '#b388ff', desc: 'ALL ATTACK DAMAGE +6% — STACKS FOREVER' },
   { key: 'ice',  name: 'NEVER-MELT ICE', icon: 'slow',   color: '#80deea', desc: 'BLASTER HEAT −6% PER SHOT — STACKS FOREVER' },
-  { key: 'bell', name: 'SOOTHE BELL',    icon: 'heart',  color: '#f48fb1', desc: 'ALL SCORE +6% — STACKS FOREVER' },
+  { key: 'bell', name: 'SOOTHE BELL',    icon: 'bell',  color: '#f48fb1', desc: 'ALL SCORE +6% — STACKS FOREVER' },
   // ---- AFFINITY satellites (Round S6). A skin with SKIN.affinities lets
   // the player pick LIGHT or DARK at setup; the pick swaps which trio fills
   // empty draft slots (activeSatellites) — same machinery, same slot rules,
@@ -754,7 +943,7 @@ const WEB_BRIDGES = [
     sdesc: 'A SPENT CHARGED SHOT PRIMES YOUR NEXT 3 VOLLEYS — +60% DAMAGE',
     visual: 'TWIN CALIBRATION RAILS BRIDGE THE MUZZLE HARDWARE',
     proc: 'PRIMED SHOTS RUN WHITE-HOT · "CALIBRATED!" FLASH' },
-  { key: 'singularity', name: 'SINGULARITY LENS', icon: 'warp', color: '#b388ff', paths: ['impact', 'prism'],
+  { key: 'singularity', name: 'SINGULARITY LENS', icon: 'implode', color: '#b388ff', paths: ['impact', 'prism'],
     desc: 'EVERY 5TH BRICK BROKEN IMPLODES — TYPED SPLASH DAMAGE AROUND IT',
     sdesc: 'CHARGED DETONATIONS LEAVE A TYPED IMPLOSION THAT KEEPS BURNING',
     visual: 'A DARK PRISM ORB SEATS INSIDE THE HEAVY BORE',
@@ -771,7 +960,7 @@ const WEB_BRIDGES = [
     desc: 'MAX POTIONS ALSO RESTORE +1 SHIELD · EVERY 6 RELIC RETURNS GROW +1 SHIELD',
     visual: 'A PINK-GREEN LIFELINE COILS AROUND THE RELIC RACK',
     proc: 'A SHIELD PIP LIGHTS WITH A HEARTBEAT RING ON EACH WARD' },
-  { key: 'salvage', name: 'ESCORT DRONES', icon: 'magnet', color: '#ea80fc', paths: ['bond', 'arsenal'],
+  { key: 'salvage', name: 'ESCORT DRONES', icon: 'drones', color: '#ea80fc', paths: ['bond', 'arsenal'],
     desc: 'EVERY 3 RELIC LAUNCHES: DRONES INTERCEPT THE NEXT ENEMY SHOT (STORES 2)',
     sdesc: 'EVERY 3 RELIC LAUNCHES: DRONES FIRE A SEEKING COUNTER-VOLLEY',
     visual: 'TWO SMALL ESCORT DRONES DOCK OFF THE RELIC RACK',
@@ -787,7 +976,7 @@ const WEB_BRIDGES = [
 // structural safeguard that keeps late runs specialized instead of complete.
 const WEB_FUSIONS = [
   // ---- the six adjacent (bridge-backed) fusions ----
-  { key: 'meteor', name: 'METEOR MATRIX', icon: 'multi', color: '#40c4ff', paths: ['arsenal', 'impact'], bridge: 'calibrated',
+  { key: 'meteor', name: 'METEOR MATRIX', icon: 'meteor', color: '#40c4ff', paths: ['arsenal', 'impact'], bridge: 'calibrated',
     role: 'CROWD BURST',
     desc: 'LINED-UP HITS FILL THE MATRIX — MEGA EVOLUTION UNLEASHES A 6-STRIKE METEOR RAIN',
     sdesc: 'BASIC HITS FILL THE MATRIX — A FULL CHARGE UNLEASHES A 6-STRIKE METEOR RAIN',
@@ -795,7 +984,7 @@ const WEB_FUSIONS = [
     visual: 'DEPLOYED SIDE RACKS FLANK THE MUZZLES, MOTES ORBITING',
     proc: 'ELEMENT-COLORED METEORS STREAK DOWN ONTO TARGETS',
     limit: 'THE RAIN NEEDS A FULL MATRIX — NEVER EVERY CHARGE' },
-  { key: 'horizon', name: 'EVENT HORIZON', icon: 'warp', color: '#ff7043', paths: ['impact', 'prism'], bridge: 'singularity',
+  { key: 'horizon', name: 'EVENT HORIZON', icon: 'vortex', color: '#ff7043', paths: ['impact', 'prism'], bridge: 'singularity',
     role: 'GROUPING & CONTROL',
     desc: 'YOUR IMPLOSIONS BECOME GRAVITY WELLS THAT ERASE ENEMY FIRE — EACH TARGET BURNS ONCE',
     ready: 'THE ACCRETION RIM STAYS LIT WHILE A WELL CAN FORM',
@@ -846,7 +1035,7 @@ const WEB_FUSIONS = [
     visual: 'CYAN BARRELS SPIN INSIDE A GOLD MEGA CROWN',
     proc: 'ECHO BOLTS SNAP OUT OF EVERY INTERCEPTION',
     limit: 'PEAK +30% SUSTAIN · STAGE THREE RUNS DANGEROUSLY HOT' },
-  { key: 'battery', name: 'BULWARK BATTERY', icon: 'wide', color: '#a5d6a7', paths: ['arsenal', 'aegis'],
+  { key: 'battery', name: 'BULWARK BATTERY', icon: 'hexwall', color: '#a5d6a7', paths: ['arsenal', 'aegis'],
     role: 'FORTIFIED FIRE',
     desc: 'INTERCEPTIONS BUILD A 3-SEGMENT HEX WALL AHEAD OF YOU · A FULL WALL TURNS YOUR NEXT RELEASE INTO A COUNTERBEAM',
     ready: 'WALL SEGMENTS FLOAT AHEAD OF THE PILOT (0-3)',
@@ -861,7 +1050,7 @@ const WEB_FUSIONS = [
     visual: 'A COLLAPSED REACTOR RING ORBITS THE CHARGE CHAMBER',
     proc: 'THE SCREEN DIMS, THEN A GOLD-ORANGE RING SWEEPS IT',
     limit: '20s COOLDOWN · BOSSES TAKE ONLY A SLIVER' },
-  { key: 'lance', name: 'AEGIS LANCE', icon: 'target', color: '#d4e157', paths: ['impact', 'aegis'],
+  { key: 'lance', name: 'AEGIS LANCE', icon: 'lance', color: '#d4e157', paths: ['impact', 'aegis'],
     role: 'ARMOR BREAKER',
     desc: 'MEGA + A SHIELD: YOUR ATTACKS BECOME THE LANCE FOR THE WINDOW — PIERCING, ARMOR-BREAKING',
     sdesc: 'WHILE SHIELDED, A FULL CHARGE CONSUMES ONE SHIELD — AN UNSTOPPABLE ARMOR-BREAKING LANCE',
@@ -869,14 +1058,14 @@ const WEB_FUSIONS = [
     visual: 'SHIELD PLATES FORM AN ARMORED BARREL AROUND THE BORE',
     proc: 'THE LANCE PIERCES EVERYTHING ON ITS LINE',
     limit: 'COSTS A REAL SHIELD CHARGE EVERY TIME' },
-  { key: 'shepherd', name: 'COMET SHEPHERD', icon: 'coin', color: '#ffab91', paths: ['impact', 'bond'],
+  { key: 'shepherd', name: 'COMET SHEPHERD', icon: 'comet', color: '#ffab91', paths: ['impact', 'bond'],
     role: 'ECONOMY BURST',
     desc: 'RELIC RETURNS BANK COMET SEEDS (MAX 3) — YOUR NEXT RELEASE SENDS THEM AT SEPARATE TARGETS',
     ready: 'SEED STARS ORBIT THE REAR RIG (0-3)',
     visual: 'HELD-ITEM GLYPHS BECOME SMALL ORBITING SEED STARS',
     proc: 'CURVED COMET TRAILS PEEL AWAY TOWARD TARGETS',
     limit: 'SEEDS HIT ELITES AND BOSSES SOFTLY' },
-  { key: 'mirror', name: 'MIRROR SPECTRUM', icon: 'ice', color: '#80cbc4', paths: ['prism', 'aegis'],
+  { key: 'mirror', name: 'MIRROR SPECTRUM', icon: 'mirror', color: '#80cbc4', paths: ['prism', 'aegis'],
     role: 'REFLECTED DEFENSE',
     desc: 'DEFLECTED SHOTS AND SHIELD SAVES STORE FACETS (MAX 3) — YOUR NEXT RELEASE FIRES THEM BACK, TYPED',
     ready: 'COLORED PRISM PLATES RING THE SHIELD (0-3)',
@@ -890,7 +1079,7 @@ const WEB_FUSIONS = [
     visual: 'FAINT MON CONSTELLATIONS ORBIT THE RELIC CREST',
     proc: 'THE OUTLINES CONVERGE INTO ONE ATTACK GLYPH',
     limit: 'ONCE PER WAVE' },
-  { key: 'formation', name: 'VICTORY FORMATION', icon: 'pokeball', color: '#ffd180', paths: ['surge', 'bond'],
+  { key: 'formation', name: 'VICTORY FORMATION', icon: 'squadron', color: '#ffd180', paths: ['surge', 'bond'],
     role: 'SQUADRON CALL',
     desc: 'RELIC LAUNCHES FILL SYNC (8) — MEGA AT FULL SYNC CALLS A PARTNER SQUADRON FOR 8s',
     ready: 'THE SYNC METER RIDES YOUR POWER RING',
@@ -903,7 +1092,7 @@ const WEB_FUSIONS = [
 // paths), nine total ranks across those paths, and the single Apex slot.
 // Apexes change how the rig FLOWS, never just its numbers.
 const WEB_APEXES = [
-  { key: 'warmachine', name: 'WAR MACHINE', icon: 'steel', color: '#ff6e40', paths: ['arsenal', 'impact', 'surge'], mapSlot: 0.5,
+  { key: 'warmachine', name: 'WAR MACHINE', icon: 'gatling', color: '#ff6e40', paths: ['arsenal', 'impact', 'surge'], mapSlot: 0.5,
     role: 'FLUID WEAPON FORMS',
     desc: 'THE RIG FOLDS BETWEEN GATLING AND RAIL: BASIC HITS BUILD RAIL PRESSURE · SPENDING IT RUNS COOLER AND NEVER RESETS YOUR CADENCE',
     ready: 'THE PRESSURE GAUGE CLIMBS ALONG THE BARREL',
@@ -1011,6 +1200,118 @@ function webLockReason(node, kind) {
     if (pathLvl(node.path) < 4) reasons.push('UNLOCKS WHEN ' + PATHS[node.path].name + ' IS MASTERED (4/4)');
   }
   return reasons;
+}
+// THE ROUTE (2026-12-12, owner: "use the unused space on the chooser to
+// orient the user with a useful subset of the upgrade tree, so they know
+// which one to get to help guide a future decision"). For ONE draft offer:
+// what it leads to — the next rank on its path and the nearest
+// transformation(s) it moves toward, each with the SHORT list of what is
+// still missing, judged by the REAL gate logic AS IF the offer were already
+// installed. The hypothetical is applied to G.path / G.upg inside a
+// try/finally and undone before returning: the route reads state, it never
+// installs, never touches gameRand, and never changes what a hand deals.
+function webRouteNeeds(node, kind) {
+  const n = [], nm = pk => skinPathName(pk);
+  if (kind === 'bridge') {
+    if (webForm() < 2) n.push('FORM II');
+    for (const pk of node.paths) if (pathLvl(pk) < 1) n.push('ANY ' + nm(pk));
+  } else if (kind === 'fusion') {
+    if (webForm() < 3) n.push('FINAL FORM');
+    for (const pk of node.paths) if (pathLvl(pk) < 3) n.push(nm(pk) + ' ' + pathLvl(pk) + '/3');
+    if (!node.paths.some(pk => pathLvl(pk) >= 4)) n.push('A CAPSTONE');
+    if (node.bridge && !upgN(node.bridge)) n.push('BRIDGE: ' + webBridge(node.bridge).name);
+    if (fusionsOwnedCount() >= 2) n.push('FUSION SLOTS FULL');
+  } else if (kind === 'apex') {
+    if (G.level < 24) n.push('STAGE 24+');
+    const own = apexCompatFusions(node).filter(f => upgN(f.key)).length;
+    if (own < 2) n.push('FUSIONS ' + own + '/2');
+    if (apexRankSum(node) < 9) n.push('RANKS ' + apexRankSum(node) + '/9');
+    if (apexOwnedCount() >= 1) n.push('APEX SLOT TAKEN');
+  }
+  return n;
+}
+function webRouteStep(node, kind) {
+  const needs = webRouteNeeds(node, kind);
+  const hidden = kind === 'fusion' && !fusionDiscovered(node); // the journal's ??? rule
+  return {
+    kind, key: node.key, needs, state: needs.length ? 'locked' : 'ready',
+    label: kind === 'bridge' ? 'BRIDGE' : kind === 'fusion' ? '★ FUSION' : '★★ APEX',
+    name: hidden ? '???' : node.name, icon: hidden ? 'mystery' : node.icon, color: hidden ? '#78909c' : node.color,
+  };
+}
+function fusionDiscovered(f) { return !!upgN(f.key) || f.paths.every(pk => pathLvl(pk) >= 2); }
+function webRouteFor(c) {
+  if (!c || c.reforge || c.secret) return null;
+  if (c.stack) return { steps: [], note: 'MASTERY · STACKS FOREVER · FULL VALUE TO ×5, HALF TO ×10' };
+  if (!G.path) G.path = {};
+  const undo = [];
+  const setPath = (k, v) => { const o = G.path[k]; undo.push(() => { if (o === undefined) delete G.path[k]; else G.path[k] = o; }); G.path[k] = v; };
+  const setUpg = k => { const o = G.upg[k]; undo.push(() => { if (o === undefined) delete G.upg[k]; else G.upg[k] = o; }); G.upg[k] = 1; };
+  const rank = { bridge: 0, fusion: 1, apex: 2 };
+  const best = (cands, n) => cands
+    .map(x => webRouteStep(x.node, x.kind))
+    .sort((a, b) => a.needs.length - b.needs.length || rank[a.kind] - rank[b.kind])
+    .slice(0, n);
+  try {
+    const steps = [];
+    let note = null;
+    if (c.pathKey && c.tierIdx != null && !c.web && !c.stack) {
+      const k = c.pathKey, t = c.tierIdx;
+      setPath(k, t + 1);
+      if (t + 1 <= 3) {
+        steps.push({ kind: 'tier', label: t + 1 === 3 ? 'CAPSTONE' : 'RANK ' + (t + 2), state: 'next', needs: [],
+          name: junkieTierName(k, t + 1), icon: PATHS[k].tiers[t + 1].icon, color: PATHS[k].color });
+      } else {
+        const sat = activeSatellites().find(s => s.path === k), it = sat && stackItem(sat.stackKey);
+        if (it) steps.push({ kind: 'sat', label: 'MASTERY', state: 'ready', needs: [], name: it.name, icon: it.icon, color: it.color });
+      }
+      // a FULL slot closes its whole tier of the web — say so once instead
+      // of listing transformations that can never be taken (MAX 2 / MAX 1)
+      const fusOpen = fusionsOwnedCount() < 2, apxOpen = apexOwnedCount() < 1;
+      const cands = [
+        ...WEB_BRIDGES.filter(b => !upgN(b.key) && b.paths.includes(k)).map(node => ({ node, kind: 'bridge' })),
+        ...(fusOpen ? WEB_FUSIONS.filter(f => !upgN(f.key) && f.paths.includes(k)).map(node => ({ node, kind: 'fusion' })) : []),
+        // an apex is on the route only while its two compatible fusions can
+        // still be held (owned ones + the free fusion slots ≥ 2)
+        ...(apxOpen && fusionsOwnedCount() ? WEB_APEXES.filter(x => !upgN(x.key) && x.paths.includes(k)
+          && apexCompatFusions(x).filter(f => upgN(f.key)).length + (2 - fusionsOwnedCount()) >= 2).map(node => ({ node, kind: 'apex' })) : []),
+      ];
+      steps.push(...best(cands, 2));
+      if (!fusOpen) note = 'FUSION SLOTS 2/2' + (apxOpen ? '' : ' · APEX 1/1');
+    } else if (c.web) {
+      const key = c.web.key;
+      setUpg(key);
+      // a transformation's route continues on the PATHS that feed what it
+      // leads to: the next rank on each one still short of the recipe
+      const rankStep = pk => pathLvl(pk) >= 4 ? null : { kind: 'tier', label: pathLvl(pk) === 3 ? 'CAPSTONE' : 'RANK ' + (pathLvl(pk) + 1),
+        state: 'next', needs: [], name: junkieTierName(pk, pathLvl(pk)), icon: PATHS[pk].tiers[pathLvl(pk)].icon, color: PATHS[pk].color, pk };
+      if (c.webKind === 'bridge') {
+        const f = WEB_FUSIONS.find(ff => ff.bridge === key);
+        if (f && !upgN(f.key)) {
+          steps.push(webRouteStep(f, 'fusion'));
+          const cap = f.paths.some(pk => pathLvl(pk) >= 4);
+          for (const pk of f.paths.slice().sort((a, b) => pathLvl(a) - pathLvl(b))) {
+            if (pathLvl(pk) < 3 || (!cap && pathLvl(pk) < 4)) { const r = rankStep(pk); if (r) steps.push(r); }
+          }
+        }
+      } else if (c.webKind === 'fusion') {
+        const apx = best(WEB_APEXES.filter(x => !upgN(x.key) && apexCompatFusions(x).some(f => f.key === key))
+          .map(node => ({ node, kind: 'apex' })), 2);
+        steps.push(...apx);
+        const x0 = apx.length && WEB_APEXES.find(x => x.key === apx[0].key);
+        if (x0 && apexRankSum(x0) < 9) {
+          for (const pk of x0.paths.slice().sort((a, b) => pathLvl(a) - pathLvl(b))) { const r = rankStep(pk); if (r) { steps.push(r); break; } }
+        }
+        note = 'FUSION SLOT ' + fusionsOwnedCount() + '/2';
+      } else {
+        note = 'THE ONE APEX — NOTHING SITS ABOVE IT';
+      }
+    }
+    if (!steps.length && !note) note = 'THE END OF THIS LINE';
+    return { steps, note };
+  } finally {
+    for (let i = undo.length - 1; i >= 0; i--) undo[i]();
+  }
 }
 function ownedWebNodeCount() {
   return [...WEB_BRIDGE_KEYS, ...WEB_FUSION_KEYS, ...WEB_APEX_KEYS]

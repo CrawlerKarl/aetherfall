@@ -779,8 +779,31 @@ function iconBadge(glyph, color, r, tone = 'lit') {
   // bright rim
   cc.beginPath(); cc.arc(cx, cy, r - 0.5, 0, Math.PI * 2);
   cc.lineWidth = Math.max(1, r * 0.08); cc.strokeStyle = `rgba(255,255,255,${dim ? 0.18 : 0.35})`; cc.stroke();
-  // the symbol, white for contrast on the colored body
-  drawGlyph(cc, glyph, cx, cy + r * 0.02, r * 0.6, dim ? 'rgba(255,255,255,0.72)' : '#ffffff');
+  // the symbol, white on the coloured body — over a DARK OUTLINE (2026-12-12,
+  // owner: "hard to make out against a bright background"): a white glyph on
+  // a gold or pale-cyan disc all but vanished. The glyph is baked on its own
+  // canvas (its destination-out cut-outs used to punch holes through the
+  // disc), a dark copy is stamped around it as an outline, then the white
+  // glyph lands on top. Baked once per badge — no per-frame cost.
+  const gw = document.createElement('canvas'); gw.width = gw.height = size;
+  const gx = gw.getContext('2d');
+  drawGlyph(gx, glyph, cx, cy + r * 0.02, r * 0.6, '#ffffff');
+  const gd = document.createElement('canvas'); gd.width = gd.height = size;
+  const gdx = gd.getContext('2d');
+  gdx.drawImage(gw, 0, 0);
+  gdx.globalCompositeOperation = 'source-in';
+  gdx.fillStyle = '#050a1c'; gdx.fillRect(0, 0, size, size);
+  cc.save();
+  cc.beginPath(); cc.arc(cx, cy, r - 0.5, 0, Math.PI * 2); cc.clip();
+  const ow = Math.max(1, r * 0.11);
+  cc.globalAlpha = dim ? 0.5 : 0.62;
+  for (let k = 0; k < 8; k++) {
+    const a = k * Math.PI / 4;
+    cc.drawImage(gd, Math.cos(a) * ow, Math.sin(a) * ow + ow * 0.35);
+  }
+  cc.globalAlpha = dim ? 0.78 : 1;
+  cc.drawImage(gw, 0, 0);
+  cc.restore();
   fxCache[ck] = c;
   return c;
 }
@@ -2134,6 +2157,10 @@ function lifePrepass() {
       if (G.mode !== 'classic') { // a Sovereign: body + a half-size shadow and rim (soft silhouettes)
         const sb = Math.max(br.w * 1.15, br.h * 1.9) * ds; // drawBossMon's `s`
         lifePreSizes.push(sb, sb * 0.5, sb * 0.5);
+        if (bossMorphK(br) >= 0) { // PHASE MORPH: the old rim + (unless calm) the white seam
+          lifePreSizes.push(sb * 0.5);
+          if (!SETTINGS.reduceFlash) lifePreSizes.push(sb * 0.5);
+        }
         bosses.push(br, img);
         continue;
       }
@@ -2178,12 +2205,20 @@ function lifePrepass() {
     const ph = br.phase || 1;
     const glow = br.flash > 0.3 ? Math.min(1, (br.flash - 0.3) * 0.9) : 0;
     const cueA = actorCueA(br) * 0.8; // LIGHT CUES on a Sovereign: a touch softer
+    const mk = bossMorphK(br), turnGlow = bossMorphGlow(mk); // PHASE MORPH onset glow
     const body = AetherLife.render(img, id, R, 0, { dyn, tex: lifeTex(img, L, 0), sheen: lifeSheenAt(L, lifeSheenT(br.wobble, 4.2)),
-      flash: Math.max(cueA, glow), tint: cueA ? cueTint(cueCol) : null });
+      flash: Math.max(cueA, glow, turnGlow), tint: cueA && !(turnGlow > cueA) ? cueTint(cueCol) : null });
     if (!body) continue;
-    lifeBossPre.set(br, { body,
+    const P = { body,
       shadow: AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: [0.02, 0.04, 0.09] }),
-      rim: AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: AetherLife.tint(ph >= 2 ? '#ff5252' : TYPE_COLORS[br.poke.t]) }) });
+      rim: AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: AetherLife.tint(ph >= 2 ? '#ff5252' : TYPE_COLORS[br.poke.t]) }),
+      rimOld: null, seam: null };
+    if (mk >= 0) { // the form it is leaving, and the seam's white core
+      const from = Math.min(ph, br.morphFrom || ph - 1);
+      P.rimOld = AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: AetherLife.tint(from >= 2 ? '#ff5252' : TYPE_COLORS[br.poke.t]) });
+      if (!SETTINGS.reduceFlash) P.seam = AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: [1, 1, 1] });
+    }
+    lifeBossPre.set(br, P);
   }
 }
 const lifeBossPre = new Map();
@@ -2242,6 +2277,150 @@ function lifeRecoil(br) {
   return dt >= 0 && dt < 0.3 ? 1 - dt / 0.3 : 0;
 }
 
+// ---- PHASE MORPH (owner, 2026-12-12: "when the boss changes stages … it
+// should be a smooth transition that's more of a morph instead of just
+// suddenly shifting into the new one"). A Sovereign's phase turn used to SNAP:
+// the body dropped to a 35% flickering ghost for the 0.78s damage gate and
+// popped back, aura / rim / ring / armour colours switched in one frame, the
+// ring and breath clocks jumped (speed × absolute time), and the body shook at
+// 20 Hz. Now the turn is ONE morph over BOSS_MORPH_DUR: an energy seam rises
+// through the body — the old form above it, the new form below — while the
+// aura crossfades, colours and clocks ease, the body swells once and settles,
+// and the gate reads as a steady soft dip instead of a flicker.
+// PRESENTATION ONLY: it reads the stamps damageBrick writes (br.morphAt /
+// morphFrom / morphGhost) and never writes the sim; the phase, the gate, the
+// hitbox and every timer are untouched. AETHERFALL only (livingArtOn) — the
+// seam, no glow, no glints). Baked bands, no per-frame gradients or blur.
+const BOSS_MORPH_DUR = 0.95;
+function morphEase(x) { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
+// 0..1 progress of the current phase morph, or -1 when none is playing
+function bossMorphK(br) {
+  if (br.morphAt == null || !livingArtOn()) return -1;
+  const k = (G.time - br.morphAt) / BOSS_MORPH_DUR;
+  return k >= 0 && k < 1 ? k : -1;
+}
+// is br.phaseT the phase-turn's own damage gate (not a ghost ability)? Then
+// the body stays solid — the morph IS the tell — instead of flickering out.
+function bossGateIsMorph(br) {
+  return livingArtOn() && br.morphAt != null && !br.morphGhost && G.time - br.morphAt < 2.5;
+}
+// body alpha while the gate holds: a soft dip that breathes back to full
+function bossMorphAlpha(br, ghostA) {
+  if (!(br.phaseT > 0)) return 1;
+  if (!bossGateIsMorph(br)) return ghostA;
+  const k = bossMorphK(br);
+  return k < 0 ? 1 : 1 - 0.16 * Math.sin(Math.PI * k);
+}
+// continuous presentation clocks (ring spin, breath): speed × absolute time
+// jumped the moment the speed changed, so the ring TELEPORTED at every phase
+// turn. Accumulated here instead — render-side state, never sim.
+const bossClocks = new WeakMap();
+function bossClock(br, key, speed) {
+  let c = bossClocks.get(br);
+  if (!c) { c = { t: G.time }; bossClocks.set(br, c); }
+  if (c[key] == null) { c[key] = G.time * speed; c['t' + key] = G.time; }
+  const dt = G.time - c['t' + key];
+  c['t' + key] = G.time;
+  if (dt > 0 && dt < 0.25) c[key] += dt * speed;
+  else if (dt !== 0) c[key] = G.time * speed; // a new run / a long gap: resync
+  return c[key];
+}
+// a Sovereign's look per phase (drawBossMon). Two reusable records, no churn.
+const bossLookA = {}, bossLookB = {};
+function bossMonLook(br, p, out) {
+  const last = p >= bossPhaseCount(br), col = TYPE_COLORS[br.poke.t];
+  out.last = last;
+  out.ph = last ? '#ff1744' : p === 2 ? '#ff8a65' : col;
+  out.rim = p >= 2 ? '#ff5252' : col;
+  out.auraA = p >= 2 ? 0.95 : 0.75;
+  out.rimA = 0.42 + (last ? 0.22 * Math.abs(Math.sin(G.time * 6)) : p === 2 ? 0.14 : 0);
+  out.spin = 0.7 + p * 0.4;
+  out.breath = last ? 2.6 : p >= 2 ? 1.9 : 1.3;
+  return out;
+}
+// the seam band: a soft vertical bell, white, baked once
+function morphBandSprite() {
+  if (fxCache.morphBand) return fxCache.morphBand;
+  const c = document.createElement('canvas'); c.width = 8; c.height = 64;
+  const q = c.getContext('2d'), g = q.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.38, 'rgba(255,255,255,0.55)');
+  g.addColorStop(0.5, 'rgba(255,255,255,1)'); g.addColorStop(0.62, 'rgba(255,255,255,0.55)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  q.fillStyle = g; q.fillRect(0, 0, 8, 64);
+  return (fxCache.morphBand = c);
+}
+// the seam's light, masked to the creature's own shape: the band is laid
+// into a small scratch canvas and the silhouette is kept only where the band
+// is (source-in), then the result is added onto the body. `drawSil(q, x, y,
+// size)` paints the silhouette (a still silhouette or a posed rig tile).
+// Scratch = 160px: the 128px art square plus a 16px margin for posed limbs.
+const MORPH_SCR = 160, MORPH_ART = 128, MORPH_PAD = 16;
+function morphSeamLayer(drawSil, s, seamY, bandH, alpha) {
+  if (alpha <= 0.01) return;
+  let sc = fxCache.morphScratch;
+  if (!sc) { sc = fxCache.morphScratch = document.createElement('canvas'); sc.width = sc.height = MORPH_SCR; }
+  const q = sc.getContext('2d');
+  q.globalCompositeOperation = 'source-over'; q.globalAlpha = 1;
+  q.clearRect(0, 0, MORPH_SCR, MORPH_SCR);
+  const k = MORPH_ART / s, yc = MORPH_PAD + MORPH_ART / 2 + seamY * k, h = Math.max(6, bandH * k);
+  q.drawImage(morphBandSprite(), 0, yc - h / 2, MORPH_SCR, h);
+  q.globalCompositeOperation = 'source-in';
+  drawSil(q, MORPH_PAD, MORPH_PAD, MORPH_ART);
+  q.globalCompositeOperation = 'source-over';
+  const ds = s * MORPH_SCR / MORPH_ART;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(sc, -ds / 2, -ds / 2, ds, ds);
+  ctx.restore();
+}
+// The morph overlay for a Sovereign drawn at the local origin (art square
+// -s/2..s/2), in two passes around the body. RIM (before the body): the old
+// colour above the seam, the new below — reduce-flash gets a plain crossfade.
+// SEAM (after the body): a wide band in the new colour plus a white core,
+// both masked to the creature's own shape, with three glints on the line.
+function bossMorphSeamY(s, k) { return s * (0.46 - 0.98 * morphEase((k - 0.04) / 0.8)); } // feet → crown
+function drawBossMorphRim(s, k, look0, look1, rimOld, rimNew, baseA) {
+  const rs = s * 1.07, seamY = bossMorphSeamY(s, k);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  if (SETTINGS.reduceFlash) {
+    const e = morphEase(k);
+    ctx.globalAlpha = baseA * look0.rimA * (1 - e); rimOld(-rs / 2, -rs / 2 - 2, rs);
+    ctx.globalAlpha = baseA * look1.rimA * e; rimNew(-rs / 2, -rs / 2 - 2, rs);
+  } else {
+    const boost = 0.28 * Math.sin(Math.PI * k); // the rim brightens through the turn
+    ctx.save(); ctx.beginPath(); ctx.rect(-s, -s, s * 2, s + seamY); ctx.clip();
+    ctx.globalAlpha = baseA * Math.min(1, look0.rimA + boost); rimOld(-rs / 2, -rs / 2 - 2, rs);
+    ctx.restore();
+    ctx.beginPath(); ctx.rect(-s, seamY, s * 2, s * 2); ctx.clip();
+    ctx.globalAlpha = baseA * Math.min(1, look1.rimA + boost); rimNew(-rs / 2, -rs / 2 - 2, rs);
+  }
+  ctx.restore();
+}
+function drawBossMorphSeam(s, k, colSil, whiteSil, baseA) {
+  if (SETTINGS.reduceFlash) return;
+  const seamY = bossMorphSeamY(s, k);
+  const bell = Math.sin(Math.PI * Math.min(1, k / 0.92)); // strongest mid-sweep, gone by the end
+  ctx.save();
+  ctx.globalAlpha = baseA;
+  if (colSil) morphSeamLayer(colSil, s, seamY, s * 0.34, 0.85 * bell);
+  if (whiteSil) morphSeamLayer(whiteSil, s, seamY, s * 0.12, 0.95 * bell);
+  // glints riding the line (deterministic in time — cosmetic, no rand)
+  const gl = glintSprite();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 3; i++) {
+    const gx = s * (-0.2 + 0.2 * i) + Math.sin(G.time * 5 + i * 2.1) * s * 0.05;
+    const gs = s * (0.16 + 0.06 * Math.sin(G.time * 13 + i * 1.7)) * bell;
+    if (gs < 2) continue;
+    ctx.globalAlpha = baseA * 0.8 * bell;
+    ctx.drawImage(gl, gx - gs / 2, seamY - gs / 2, gs, gs);
+  }
+  ctx.restore();
+}
+// the onset glow: the body lights from within as the turn begins
+function bossMorphGlow(k) { return SETTINGS.reduceFlash || k < 0 || k > 0.32 ? 0 : 0.5 * Math.pow(1 - k / 0.32, 2); }
+
 // gait families for the free-flyers: the TYPE decides how a mon travels —
 // wing-beats, swimming undulation, an eerie hover, or a padding ground gait
 const GAIT_FLAP = new Set(['flying', 'dragon', 'bug']);
@@ -2259,10 +2438,17 @@ function drawBossMon(br, x, y) {
   const phCol = lastStand ? '#ff1744' : ph === 2 ? '#ff8a65' : col;
   const t = G.time;
   const s = Math.max(br.w * 1.15, br.h * 1.9);
+  // PHASE MORPH (AETHERFALL): the outgoing look L0 eases into the new one L1
+  const mk = bossMorphK(br), morph = mk >= 0, me = morph ? morphEase(mk) : 1;
+  const L1 = morph ? bossMonLook(br, ph, bossLookB) : null;
+  const L0 = morph ? bossMonLook(br, Math.min(ph, br.morphFrom || ph - 1), bossLookA) : null;
+  const ringCol = morph ? mixHex(L0.ph, L1.ph, me) : phCol;
   // PHASE ENRAGE garnish (br.enrageAnimT set on transition, decayed in update):
   // a scale-pulse on the silhouette + speed-lines behind it. Motion/shape only.
+  // AETHERFALL swaps the 20 Hz shudder for ONE swell that settles (the morph).
   const enr = Math.max(0, br.enrageAnimT || 0), enrK = enr / 0.9;
-  const enrSc = 1 + 0.06 * Math.sin(t * 20) * enrK;
+  const enrSc = livingArtOn() ? 1 + (morph ? 0.065 * Math.sin(Math.PI * me) * (SETTINGS.reduceFlash ? 0.5 : 1) : 0)
+    : 1 + 0.06 * Math.sin(t * 20) * enrK;
   // legendaries move like themselves too
   let bobY = Math.sin(t * 1.6 + br.wobble) * 5, gaitRot = Math.sin(t * 1.1 + br.wobble) * 0.03, sclY = 1;
   if (GAIT_FLAP.has(br.poke.t)) { bobY = Math.sin(t * 4.2 + br.wobble) * 6.5; sclY = 1 + 0.045 * Math.sin(t * 8.4 + br.wobble); }
@@ -2273,10 +2459,11 @@ function drawBossMon(br, x, y) {
   const living = livingArtOn();
   let lifeX = 1, lifeY = 1, lifeW = 0;
   if (living) {
-    const rate = lastStand ? 2.6 : ph >= 2 ? 1.9 : 1.3;
+    const rate = morph ? L0.breath + (L1.breath - L0.breath) * me : lastStand ? 2.6 : ph >= 2 ? 1.9 : 1.3;
     const br8 = SETTINGS.reduceFlash ? 0.4 : 1;
-    // a rigged Sovereign breathes through its own skeleton
-    const breath = lifeRigged(getSprite(br.poke.id), br.poke.id) ? 0 : Math.sin(t * rate + br.wobble) * br8;
+    // a rigged Sovereign breathes through its own skeleton; a still one on a
+    // continuous clock, so a phase's faster breath never jumps the swell
+    const breath = lifeRigged(getSprite(br.poke.id), br.poke.id) ? 0 : Math.sin(bossClock(br, 'breath', rate) + br.wobble) * br8;
     lifeY = 1 + 0.025 * breath; lifeX = 1 + 0.012 * breath;
     const w = lifeWindup ? (lifeWindup.get(br) || 0) : 0, e = w * w, r = lifeRecoil(br);
     lifeW = e;
@@ -2286,7 +2473,8 @@ function drawBossMon(br, x, y) {
   }
   const yb = y + bobY - s * 0.06;
   ctx.save();
-  const phased = br.phaseT > 0 ? 0.35 + 0.1 * Math.sin(t * 6) : 1; // Lunala phases out
+  // Lunala phases out; a phase turn's own gate holds a soft dip (the morph)
+  const phased = bossMorphAlpha(br, 0.35 + 0.1 * Math.sin(t * 6));
   const introAlpha = br.introAlpha == null ? 1 : br.introAlpha;
   ctx.globalAlpha = phased * introAlpha;
   if (br.introScale != null || br.introRot) {
@@ -2295,16 +2483,26 @@ function drawBossMon(br, x, y) {
   // arena aura — a big breathing glow that reddens with the fight
   // (cached sprite, scaled: no per-frame gradient on the biggest fill)
   const ar = s * (0.72 + 0.05 * Math.sin(t * 2.4) + 0.12 * lifeW);
-  ctx.globalAlpha = phased * introAlpha * (ph >= 2 ? 0.95 : 0.75);
-  const bAur = auraSprite(phCol);
-  ctx.drawImage(bAur, x - ar, yb - ar, ar * 2, ar * 2);
+  if (morph) { // the two auras crossfade
+    ctx.globalAlpha = phased * introAlpha * L0.auraA * (1 - me);
+    ctx.drawImage(auraSprite(L0.ph), x - ar, yb - ar, ar * 2, ar * 2);
+    ctx.globalAlpha = phased * introAlpha * L1.auraA * me;
+    ctx.drawImage(auraSprite(L1.ph), x - ar, yb - ar, ar * 2, ar * 2);
+  } else {
+    ctx.globalAlpha = phased * introAlpha * (ph >= 2 ? 0.95 : 0.75);
+    const bAur = auraSprite(phCol);
+    ctx.drawImage(bAur, x - ar, yb - ar, ar * 2, ar * 2);
+  }
   ctx.globalAlpha = phased * introAlpha;
-  // orbiting energy ring — two arcs, faster and angrier each phase
-  const rr = s * 0.58, spin = t * (0.7 + ph * 0.4);
+  // orbiting energy ring — two arcs, faster and angrier each phase (on a
+  // continuous clock in AETHERFALL: a faster phase speeds it up, never jumps it)
+  const rr = s * 0.58, spin = livingArtOn() ? bossClock(br, 'ring', morph ? L0.spin + (L1.spin - L0.spin) * me : 0.7 + ph * 0.4)
+    : t * (0.7 + ph * 0.4);
+  const ringPh = morph ? (br.morphFrom || ph - 1) + (ph - (br.morphFrom || ph - 1)) * me : ph;
   ctx.lineWidth = 2.5; ctx.lineCap = 'round';
   for (let i = 0; i < 2; i++) {
-    ctx.globalAlpha = phased * introAlpha * (0.4 + 0.1 * ph);
-    ctx.strokeStyle = phCol;
+    ctx.globalAlpha = phased * introAlpha * (0.4 + 0.1 * ringPh);
+    ctx.strokeStyle = ringCol;
     ctx.beginPath();
     ctx.ellipse(x, yb, rr, rr * 0.42, 0, spin + i * Math.PI, spin + i * Math.PI + Math.PI * 0.55);
     ctx.stroke();
@@ -2314,7 +2512,7 @@ function drawBossMon(br, x, y) {
   // growing + fading as the timer decays (source-over strokes — no glow flash)
   if (enr > 0) {
     ctx.save();
-    ctx.strokeStyle = phCol; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    ctx.strokeStyle = ringCol; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
     ctx.globalAlpha = phased * introAlpha * 0.5 * enrK;
     const spin2 = t * 2, r1 = s * (0.5 + 0.12 * (1 - enrK)), r2 = s * (0.78 + 0.2 * (1 - enrK));
     for (let i = 0; i < 8; i++) {
@@ -2333,7 +2531,7 @@ function drawBossMon(br, x, y) {
     for (let i = 0; i < 3; i++) {
       const a2 = t * 7 + i * 2.1 + br.wobble;
       const sx2 = x + Math.cos(a2) * s * 0.42, sy2 = yb + Math.sin(a2 * 1.3) * s * 0.34;
-      ctx.globalAlpha = phased * introAlpha * (0.3 + 0.5 * Math.abs(Math.sin(t * 11 + i * 3)));
+      ctx.globalAlpha = phased * introAlpha * (0.3 + 0.5 * Math.abs(Math.sin(t * 11 + i * 3))) * (morph && !L0.last ? me : 1);
       ctx.beginPath();
       ctx.moveTo(sx2 - 5, sy2 + 5); ctx.lineTo(sx2 + 2, sy2 - 1); ctx.lineTo(sx2 - 2, sy2 - 2); ctx.lineTo(sx2 + 5, sy2 - 8);
       ctx.stroke();
@@ -2362,23 +2560,35 @@ function drawBossMon(br, x, y) {
     if (pre) {
       ctx.globalAlpha = phased * introAlpha * 0.35;
       AetherLife.blit(ctx, pre.shadow, -s / 2 + 7, -s / 2 + 10, s);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = phased * introAlpha * (0.42 + (lastStand ? 0.22 * Math.abs(Math.sin(t * 6)) : ph === 2 ? 0.14 : 0));
-      const rs = s * 1.07;
-      AetherLife.blit(ctx, pre.rim, -rs / 2, -rs / 2 - 2, rs);
-      ctx.globalCompositeOperation = 'source-over';
+      if (morph && pre.rimOld) { // PHASE MORPH: old rim above the seam, new below
+        drawBossMorphRim(s, mk, L0, L1, (dx, dy, ds) => AetherLife.blit(ctx, pre.rimOld, dx, dy, ds),
+          (dx, dy, ds) => AetherLife.blit(ctx, pre.rim, dx, dy, ds), phased * introAlpha);
+      } else {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = phased * introAlpha * (0.42 + (lastStand ? 0.22 * Math.abs(Math.sin(t * 6)) : ph === 2 ? 0.14 : 0));
+        const rs = s * 1.07;
+        AetherLife.blit(ctx, pre.rim, -rs / 2, -rs / 2 - 2, rs);
+        ctx.globalCompositeOperation = 'source-over';
+      }
     }
     ctx.globalAlpha = phased * introAlpha;
     if (!drawLivingSprite(img, s, 1, { sheenT: lifeSheenT(br.wobble, 4.2), life: pre ? { id: br.poke.id, t: 0, flash: glow, slot: pre.body } : null })) {
       if (glow) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = phased * introAlpha * glow; ctx.drawImage(flashS, -s / 2, -s / 2, s, s); ctx.globalCompositeOperation = 'source-over'; }
     }
+    if (morph && pre) // the seam rides the posed body (the onset glow is in the prepass flash)
+      drawBossMorphSeam(s, mk, (q, dx, dy, ds) => AetherLife.blit(q, pre.rim, dx, dy, ds),
+        pre.seam ? (q, dx, dy, ds) => AetherLife.blit(q, pre.seam, dx, dy, ds) : null, phased * introAlpha);
     ctx.restore();
   } else {
   if (shadow) {
     ctx.globalAlpha = phased * introAlpha * 0.35;
     ctx.drawImage(shadow, -s / 2 + 7, -s / 2 + 10, s, s * 0.97);
   }
-  if (rim) {
+  const rimOld = morph && rim ? getSilhouette(br.poke.id, L0.rim) : null;
+  if (rimOld) { // PHASE MORPH: old rim above the seam, new below
+    drawBossMorphRim(s, mk, L0, L1, (dx, dy, ds) => ctx.drawImage(rimOld, dx, dy, ds, ds),
+      (dx, dy, ds) => ctx.drawImage(rim, dx, dy, ds, ds), phased * introAlpha);
+  } else if (rim) {
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = phased * introAlpha * (0.42 + (lastStand ? 0.22 * Math.abs(Math.sin(t * 6)) : ph === 2 ? 0.14 : 0));
     const rs = s * 1.07;
@@ -2392,12 +2602,16 @@ function drawBossMon(br, x, y) {
     if (living) drawLivingSprite(img, s, 1, { sheenT: lifeSheenT(br.wobble, 4.2) });
     else ctx.drawImage(img, -s / 2, -s / 2, s, s);
   } else drawGlyph(ctx, SKIN.strings.dexGlyph, 0, 0, br.h * 0.4, '#ffffff33');
-  if (flashS && br.flash > 0.3) { // hits light the legendary up from within
+  const hitGlow = flashS && br.flash > 0.3 ? (br.flash - 0.3) * 0.9 : 0;
+  const turnGlow = flashS && morph ? bossMorphGlow(mk) : 0; // the turn lights the body from within
+  if (hitGlow > 0 || turnGlow > 0) { // hits light the legendary up from within
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = phased * introAlpha * (br.flash - 0.3) * 0.9;
+    ctx.globalAlpha = phased * introAlpha * Math.max(hitGlow, turnGlow);
     ctx.drawImage(flashS, -s / 2, -s / 2, s, s);
     ctx.globalCompositeOperation = 'source-over';
   }
+  if (morph && ok && rim) drawBossMorphSeam(s, mk, (q, dx, dy, ds) => q.drawImage(rim, dx, dy, ds, ds),
+    flashS ? (q, dx, dy, ds) => q.drawImage(flashS, dx, dy, ds, ds) : null, phased * introAlpha);
   const cueB = ok ? actorCueA(br) * 0.8 : 0; // LIGHT CUES: the Sovereign's own shape, recoloured
   if (cueB) {
     const sil = getSilhouette(br.poke.id, cueCol);
@@ -2453,9 +2667,13 @@ function drawBossMon(br, x, y) {
   ctx.restore();
 }
 
+const VMAX_PH_COL = ['#58e7ff', '#58e7ff', '#d780ff', '#ff4f9a'];
 function drawMewVmax(br, x, y) {
   const ph = br.phase || 1, t = G.time;
   const phCol = ph === 3 ? '#ff4f9a' : ph === 2 ? '#d780ff' : '#58e7ff';
+  // PHASE MORPH (AETHERFALL): the old colour eases into the new one
+  const mk = bossMorphK(br), morph = mk >= 0, me = morph ? morphEase(mk) : 1;
+  const col0 = morph ? VMAX_PH_COL[Math.max(1, Math.min(3, br.morphFrom || ph - 1))] : phCol;
   const pulse = 1 + Math.sin(t * 2.2 + br.wobble) * 0.035;
   const s = Math.min(W * 0.5, H * 0.43, Math.max(br.w * 1.35, br.h * 1.72)) * pulse;
   const yy = y + Math.sin(t * 1.7 + br.wobble) * 7;
@@ -2466,10 +2684,14 @@ function drawMewVmax(br, x, y) {
     ctx.translate(x, y); ctx.rotate(br.introRot || 0); ctx.scale(br.introScale ?? 1, br.introScale ?? 1); ctx.translate(-x, -y);
   }
   ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 0.72 * introAlpha;
+  if (morph) { // the two auras crossfade
+    ctx.globalAlpha = 0.72 * introAlpha * (1 - me);
+    ctx.drawImage(auraSprite(col0), x - s * 0.72, yy - s * 0.72, s * 1.44, s * 1.44);
+  }
+  ctx.globalAlpha = 0.72 * introAlpha * me;
   ctx.drawImage(auraSprite(phCol), x - s * 0.72, yy - s * 0.72, s * 1.44, s * 1.44);
   ctx.globalAlpha = 0.55 * introAlpha;
-  ctx.strokeStyle = phCol; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.strokeStyle = morph ? mixHex(col0, phCol, me) : phCol; ctx.lineWidth = 3; ctx.lineCap = 'round';
   for (let i = 0; i < 3; i++) {
     const rr = s * (0.37 + i * 0.09);
     ctx.beginPath();
@@ -2481,11 +2703,19 @@ function drawMewVmax(br, x, y) {
   const vimg = SKIN.id === 'pokemon' ? MEW_VMAX_IMG : getSprite(SKIN.secret.id);
   if (vimg && vimg.complete && vimg.naturalWidth) {
     ctx.drawImage(vimg, x - s / 2, yy - s / 2, s, s);
-    if (br.flash > 0.35) {
+    const turnGlow = morph ? bossMorphGlow(mk) : 0;
+    if (br.flash > 0.35 || turnGlow > 0) {
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = (br.flash - 0.35) * 0.65;
+      ctx.globalAlpha = Math.max(br.flash > 0.35 ? (br.flash - 0.35) * 0.65 : 0, turnGlow);
       ctx.drawImage(vimg, x - s / 2, yy - s / 2, s, s);
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = introAlpha;
+    }
+    if (morph) { // the seam rises through the ascendant, masked to its shape
+      const cs = getSilhouette(SKIN.secret.id, phCol), ws = getSilhouette(SKIN.secret.id, '#ffffff');
+      ctx.save(); ctx.translate(x, yy);
+      drawBossMorphSeam(s, mk, cs ? (q, dx, dy, ds) => q.drawImage(cs, dx, dy, ds, ds) : null,
+        ws ? (q, dx, dy, ds) => q.drawImage(ws, dx, dy, ds, ds) : null, introAlpha);
+      ctx.restore();
     }
   } else drawGlyph(ctx, 'psychic', x, yy, s * 0.2, '#d780ff');
   const frac = Math.max(0, br.hp / br.maxHp), barW = Math.min(W * 0.55, Math.max(190, br.w * 1.12));
@@ -2520,52 +2750,79 @@ function drawMewVmax(br, x, y) {
 // one oversized, animated boss brick. The brick patrols with its authored boss
 // movement, changes armor at each phase, fires attacks, and calls orbiting
 // brick guards in its last stand.
+function bossBrickShell(col, last) {
+  const key = 'bossShell_' + col + '_' + (last ? 1 : 0);
+  let shell = fxCache[key];
+  if (!shell) {
+    shell = ctx.createLinearGradient(0, 0, 0, 1);
+    shell.addColorStop(0, last ? '#ff6b75' : mixHex(col, '#ffffff', 0.3));
+    shell.addColorStop(0.18, col);
+    shell.addColorStop(1, mixHex(col, '#070b19', 0.72));
+    fxCache[key] = shell;
+  }
+  return shell;
+}
+function bossBrickPhCol(col, p) { return p === 3 ? '#ff1744' : p === 2 ? '#ff8a65' : col; }
 function drawBossBrick(br, x, y) {
   const col = TYPE_COLORS[br.poke.t];
   const ph = br.phase || 1;
   const phCol = ph === 3 ? '#ff1744' : ph === 2 ? '#ff8a65' : col;
   const hw = br.w / 2, hh = br.h / 2, depth = 12;
   const t = G.time, frac = Math.max(0, br.hp / br.maxHp);
-  const phased = br.phaseT > 0 ? 0.38 + 0.12 * Math.sin(t * 7) : 1;
+  // PHASE MORPH (AETHERFALL): the armour turns over BOSS_MORPH_DUR — the gate
+  // holds a soft dip (no flicker), colours and armour crossfade, a seam of
+  // light rises up the face. p0 = the form it is leaving.
+  const mk = bossMorphK(br), morph = mk >= 0, me = morph ? morphEase(mk) : 1;
+  const p0 = morph ? Math.min(ph, br.morphFrom || ph - 1) : ph, col0 = bossBrickPhCol(col, p0);
+  const mixCol = morph ? mixHex(col0, phCol, me) : phCol;
+  const phased = bossMorphAlpha(br, 0.38 + 0.12 * Math.sin(t * 7));
   ctx.save();
   ctx.globalAlpha = phased;
 
   // Breathing arena glow and four moving corner sentries make each phase feel
   // active while preserving an unmistakably rectangular brick silhouette.
   const ar = Math.max(br.w, br.h) * (0.72 + 0.04 * Math.sin(t * 2.5));
-  ctx.globalAlpha = phased * (ph === 3 ? 0.82 : 0.55);
+  if (morph) {
+    ctx.globalAlpha = phased * (p0 === 3 ? 0.82 : 0.55) * (1 - me);
+    ctx.drawImage(auraSprite(col0), x - ar, y - ar, ar * 2, ar * 2);
+  }
+  ctx.globalAlpha = phased * (ph === 3 ? 0.82 : 0.55) * me;
   ctx.drawImage(auraSprite(phCol), x - ar, y - ar, ar * 2, ar * 2);
   ctx.globalAlpha = phased;
+  const sentA = livingArtOn() ? bossClock(br, 'sent', 0.7 + (morph ? p0 + (ph - p0) * me : ph) * 0.28) : t * (0.7 + ph * 0.28);
   for (let i = 0; i < 4; i++) {
-    const a = t * (0.7 + ph * 0.28) + i * Math.PI / 2;
+    const a = sentA + i * Math.PI / 2;
     const px = x + Math.cos(a) * (hw + 10);
     const py = y + Math.sin(a) * (hh + 8) * 0.65;
-    ctx.beginPath(); ctx.arc(px, py, ph === 3 ? 4.5 : 3.4, 0, Math.PI * 2);
-    ctx.fillStyle = i < ph + 1 ? phCol : 'rgba(255,255,255,0.22)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, ph === 3 ? (morph && p0 < 3 ? 3.4 + 1.1 * me : 4.5) : 3.4, 0, Math.PI * 2);
+    if (morph && i >= p0 + 1 && i < ph + 1) { // a newly lit sentry kindles
+      ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fill();
+      ctx.globalAlpha = phased * me; ctx.fillStyle = phCol; ctx.fill(); ctx.globalAlpha = phased;
+    } else { ctx.fillStyle = i < ph + 1 ? mixCol : 'rgba(255,255,255,0.22)'; ctx.fill(); }
   }
 
   // Contact shadow, deep sidewall, and beveled top face.
   ctx.fillStyle = 'rgba(0,0,8,0.42)';
   roundRect(x - hw + 5, y - hh + depth + 7, br.w, br.h, 18); ctx.fill();
   roundRect(x - hw, y - hh + depth, br.w, br.h, 18);
-  ctx.fillStyle = ph === 3 ? '#5b101f' : '#10162a'; ctx.fill();
+  ctx.fillStyle = morph && (p0 === 3) !== (ph === 3) ? mixHex(p0 === 3 ? '#5b101f' : '#10162a', ph === 3 ? '#5b101f' : '#10162a', me)
+    : ph === 3 ? '#5b101f' : '#10162a';
+  ctx.fill();
   // shell bevel cached per (colour, last-stand) in local space — the boss
-  // brick redraws every frame of a BREAKER finale (AFT-018 rule)
-  let shell = fxCache['bossShell_' + col + '_' + (ph === 3 ? 1 : 0)];
-  if (!shell) {
-    shell = ctx.createLinearGradient(0, 0, 0, 1);
-    shell.addColorStop(0, ph === 3 ? '#ff6b75' : mixHex(col, '#ffffff', 0.3));
-    shell.addColorStop(0.18, col);
-    shell.addColorStop(1, mixHex(col, '#070b19', 0.72));
-    fxCache['bossShell_' + col + '_' + (ph === 3 ? 1 : 0)] = shell;
-  }
+  // brick redraws every frame of a BREAKER finale (AFT-018 rule); a morph
+  // into the last stand crossfades the two cached shells
+  const shell = bossBrickShell(col, ph === 3);
   roundRect(x - hw, y - hh, br.w, br.h, 18);
   ctx.save();
   ctx.translate(0, y - hh); ctx.scale(1, br.h);
+  if (morph && (p0 === 3) !== (ph === 3)) {
+    ctx.fillStyle = bossBrickShell(col, p0 === 3); ctx.fill();
+    ctx.globalAlpha = phased * me;
+  }
   ctx.fillStyle = shell; ctx.fill();
   ctx.restore();
-  ctx.lineWidth = ph === 3 ? 4 : 3;
-  ctx.strokeStyle = br.flash > 0 ? '#ffffff' : phCol;
+  ctx.lineWidth = ph === 3 ? (morph && p0 < 3 ? 3 + me : 4) : 3;
+  ctx.strokeStyle = br.flash > 0 ? '#ffffff' : mixCol;
   roundRect(x - hw, y - hh, br.w, br.h, 18); ctx.stroke();
 
   // free-floating enemy. Phase rails close inward as the armor breaks down.
@@ -2584,29 +2841,50 @@ function drawBossBrick(br, x, y) {
       ctx.drawImage(img, x - s / 2, y - s / 2 - 3, s, s);
   } else drawGlyph(ctx, SKIN.strings.dexGlyph, x, y, hh * 0.38, '#ffffff55');
   ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 0.12 + br.flash * 0.34;
+  ctx.globalAlpha = 0.12 + Math.max(br.flash * 0.34, morph ? bossMorphGlow(mk) * 0.8 : 0);
   ctx.drawImage(glowSprite(), x - hw, y - hh, br.w, br.h * 0.75);
   ctx.restore();
+  if (morph && !SETTINGS.reduceFlash) { // the seam of light rises up the face
+    const bell = Math.sin(Math.PI * Math.min(1, mk / 0.92));
+    const sy = y + hh - br.h * morphEase((mk - 0.04) / 0.8), bh = br.h * 0.5;
+    ctx.save();
+    roundRect(x - hw, y - hh, br.w, br.h, 18); ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = phased * 0.55 * bell;
+    ctx.drawImage(morphBandSprite(), x - hw, sy - bh / 2, br.w, bh);
+    ctx.globalAlpha = phased * 0.9 * bell;
+    ctx.drawImage(morphBandSprite(), x - hw, sy - bh * 0.12, br.w, bh * 0.24);
+    ctx.restore();
+  }
 
   // Segmented phase rails and deterministic crack lines tell the player how
   // dangerous the brick has become without obscuring the sprite.
   for (let i = 0; i < 3; i++) {
     const rw = (br.w - 28) / 3 - 4;
     roundRect(x - hw + 14 + i * (rw + 4), y + hh - 12, rw, 4, 2);
-    ctx.fillStyle = i < ph ? phCol : 'rgba(255,255,255,0.16)'; ctx.fill();
+    if (morph && i >= p0 && i < ph) { // the newly lit rail fills in
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill();
+      ctx.globalAlpha = phased * me; ctx.fillStyle = phCol; ctx.fill(); ctx.globalAlpha = phased;
+    } else { ctx.fillStyle = i < ph ? mixCol : 'rgba(255,255,255,0.16)'; ctx.fill(); }
   }
-  if (ph >= 2) {
-    ctx.strokeStyle = ph === 3 ? 'rgba(255,235,238,0.8)' : 'rgba(5,8,18,0.62)';
-    ctx.lineWidth = ph === 3 ? 2 : 1.4;
-    for (let i = 0; i < ph + 1; i++) {
-      const sx = x + (i - ph / 2) * br.w * 0.16;
+  // cracks: a morph crossfades the old crack set into the new one
+  const cracks = (p, a) => {
+    if (p < 2 || a <= 0) return;
+    ctx.globalAlpha = phased * a;
+    ctx.strokeStyle = p === 3 ? 'rgba(255,235,238,0.8)' : 'rgba(5,8,18,0.62)';
+    ctx.lineWidth = p === 3 ? 2 : 1.4;
+    for (let i = 0; i < p + 1; i++) {
+      const sx = x + (i - p / 2) * br.w * 0.16;
       ctx.beginPath();
       ctx.moveTo(sx, y - hh + 4);
       ctx.lineTo(sx + (i % 2 ? 9 : -8), y - 9);
       ctx.lineTo(sx + (i % 2 ? 2 : -1), y + hh - 5);
       ctx.stroke();
     }
-  }
+    ctx.globalAlpha = phased;
+  };
+  if (morph && p0 !== ph) { cracks(p0, 1 - me); cracks(ph, me); }
+  else cracks(ph, 1);
 
   // Nameplate and segmented boss health remain locked to the brick hitbox.
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -8252,6 +8530,16 @@ function fitLabel(text, x, y, o = {}) {
   if (zoneLog) { b.zone = o.zone || null; zoneLog.push(b); }
   return b;
 }
+// would fitLabel set `text` WHOLE within maxW at `size` (no ellipsis)? —
+// secondary copy asks before drawing, and collapses instead of truncating
+function labelFitsAt(text, maxW, size, weight = 800) {
+  const force0 = TYPE_FORCE;
+  TYPE_FORCE = typeFaceFor(size);
+  ctx.font = `${weight} ${size}px Orbitron, sans-serif`;
+  const ok = ctx.measureText(String(text)).width <= maxW;
+  TYPE_FORCE = force0;
+  return ok;
+}
 // AFT-022 F2: greedy word wrap at a fixed size — the shared computation
 // behind fitLabelWrap and its line-count predictor (the two must agree, or
 // a band sized by the predictor draws a different number of lines).
@@ -10984,8 +11272,11 @@ function drawTreeCameraControls(T) {
     }
   }
   const last = T.list, room = treeListMode && treeListLayout(T).inline ? 0 : T.map.x + T.map.w - (last.x + last.w + 14);
-  if (room > 96) fitLabel(treeListMode ? 'DRAG SCROLLS' : Math.round(treeZoom * 100) + '% · DRAG · PINCH',
-    last.x + last.w + 8, last.y + last.h / 2 + 1, { size: 8.5, min: 7, weight: 700, color: UI.mute, align: 'left', maxW: room });
+  // the camera hint is secondary: the longest form that fits WHOLE, never
+  // an ellipsized "130% · DRAG · PI…"
+  const camHint = treeListMode ? ['DRAG SCROLLS'] : [Math.round(treeZoom * 100) + '% · DRAG · PINCH', Math.round(treeZoom * 100) + '%'];
+  const ch = camHint.find(t => labelFitsAt(t, room, 8, 700));
+  if (room > 30 && ch) fitLabel(ch, last.x + last.w + 8, last.y + last.h / 2 + 1, { size: 8.5, min: 8, weight: 700, color: UI.mute, align: 'left', maxW: room });
   ctx.restore();
 }
 
@@ -11004,10 +11295,33 @@ function drawTreeDetailButtons(T, offered, chosen, offer, accent) {
   const hasHand = !!G.upgradeChoices;
   // the return slab turns PRIMARY (in the picked offer's colour) once an
   // offer is selected — the one action that leads to its install
-  uiButton(cf, hasHand ? (chosen ? 'BACK TO CARDS — INSTALL THERE' : 'BACK TO CARDS') : 'CLOSE JOURNAL',
+  const backLong = 'BACK TO CARDS — INSTALL THERE'; // phones: the short form, never "INST…"
+  uiButton(cf, hasHand ? (chosen ? (labelFitsAt(backLong, cf.w - 18, 10, 900) ? backLong : 'BACK TO INSTALL') : 'BACK TO CARDS') : 'CLOSE JOURNAL',
     { primary: chosen, accent: chosen ? accent : UI.ink, size: 11 });
 }
 
+// the detail sheet's three header lines (heading · name · status) beside
+// the badge — fitted labels (shrink, then ellipsize), never fillText's
+// maxWidth squish, which crushed long fusion headings into a smear
+function drawTreeDetailHead(T, d, pad, iconSize, heading, color, name, status, statusCol) {
+  const tx = d.x + pad + iconSize + 9, tw = d.w - pad * 2 - iconSize - 10;
+  ctx.textBaseline = 'middle';
+  fitLabel(heading, tx, d.y + pad + 7, { size: 9, min: 8, weight: 800, color, align: 'left', maxW: tw });
+  fitLabel(name, tx, d.y + pad + 25, { size: T.compact ? 15 : Math.min(18, d.w / 19), min: 10, weight: 900, color: UI.ink, align: 'left', maxW: tw });
+  fitLabel(status, tx, d.y + pad + (T.compact ? 40 : 45), { size: 8.5, min: 8, weight: 800, color: statusCol, align: 'left', maxW: tw });
+}
+// the effect copy: pills for a clause run, wrapped prose otherwise
+// `spare` is room the optional rig-tell lines below may cede: on a phone
+// sheet the effects outrank the flavour (the tell yields, the pills stay)
+function treeDetailDesc(text, x, y, w, maxH, T, color, spare = 0) {
+  ctx.save();
+  const o = { size: T.compact ? 11 : 12, min: 9, color, ink: UI.ink, prose: UI.ink, weight: 650 };
+  const cl = effectClauses(text);
+  if (spare > 0 && cl.length >= 2 && !effectPillLayout(cl, w, maxH, o).ok && effectPillLayout(cl, w, maxH + spare, o).ok) maxH += spare;
+  const h = uiEffectPills(text, x, y, w, maxH, o);
+  ctx.restore();
+  return h;
+}
 // Detail panel for the WEB nodes (bridges / superskills / satellites): name,
 // exact state, effect in THIS mode, the rig tells, and — when locked — every
 // unmet requirement spelled out. No guide required.
@@ -11079,27 +11393,21 @@ function drawTreeDetailWeb(T) {
   ctx.globalAlpha = detailState === 'offered' ? 1 : detailState === 'owned' ? 0.84 : detailState === 'reachable' ? 0.6 : 0.42;
   ctx.drawImage(db, d.x + pad, d.y + pad, iconSize, iconSize);
   ctx.globalAlpha = 1;
+  drawTreeDetailHead(T, d, pad, iconSize, heading, color, name, status, statusCol);
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-  ctx.font = `800 ${T.compact ? 9 : 9}px Orbitron, sans-serif`; ctx.fillStyle = color;
-  ctx.fillText(heading, d.x + pad + iconSize + 9, d.y + pad + 2, d.w - pad * 2 - iconSize - 10);
-  ctx.font = `900 ${T.compact ? 15 : Math.min(18, d.w / 19)}px Orbitron, sans-serif`; ctx.fillStyle = UI.ink;
-  ctx.fillText(name, d.x + pad + iconSize + 9, d.y + pad + 17, d.w - pad * 2 - iconSize - 10);
-  ctx.font = `800 ${T.compact ? 8.5 : 8}px Orbitron, sans-serif`; ctx.fillStyle = statusCol;
-  ctx.fillText(status, d.x + pad + iconSize + 9, d.y + pad + (T.compact ? 34 : 39), d.w - pad * 2 - iconSize - 10);
 
   let y = d.y + pad + Math.max(iconSize + 8, 54);
-  // description at body size with a height-aware line budget — same rule as
-  // the tier panel (the lock list below keeps first claim on its rows)
+  // description at body size with a height-aware budget — same rule as the
+  // tier panel (the lock list below keeps first claim on its rows); a run of
+  // ' · ' clauses reads as EFFECT PILLS, one effect per pill
   const lineH = T.compact ? 16 : 18;
-  ctx.font = bodyFont(T.compact ? 12 : 13, 650); ctx.fillStyle = UI.ink;
   const rowH = T.compact ? 13 : 14;
   const reserveW = locks.length
     ? rowH + Math.min(4, locks.length) * rowH + 10
     : rowH + (T.sideDetail ? 2 : 1) * rowH + (T.sideDetail && proc ? 2 * rowH + 8 : 10);
-  const maxDescW = Math.max(2, Math.floor((T.reroll.y - 10 - y - reserveW) / lineH));
-  const descLines = wrapText(desc, d.w - pad * 2).slice(0, maxDescW);
-  descLines.forEach((line, li) => ctx.fillText(line, d.x + pad, y + li * lineH, d.w - pad * 2));
-  y += descLines.length * lineH + (T.compact ? 5 : 10);
+  y += treeDetailDesc(desc, d.x + pad, y, d.w - pad * 2, Math.max(2 * lineH, T.reroll.y - 10 - y - reserveW), T, color,
+    locks.length || T.sideDetail ? 0 : rowH * 2) + (T.compact ? 5 : 10);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
 
   if (locks.length) {
     // exact lock reasons — the player never needs a guide to see the route
@@ -11115,7 +11423,7 @@ function drawTreeDetailWeb(T) {
       y += rowH;
     }
     y += 4;
-  } else {
+  } else if (y + rowH * 2 <= T.reroll.y - 4) { // the rig tell yields to the effects
     ctx.font = `800 ${T.compact ? 8.5 : 8}px Orbitron, sans-serif`; ctx.fillStyle = color;
     ctx.fillText(G.mode === 'junkie' ? 'VISIBLE ON PILOT' : 'VISIBLE ON RIG', d.x + pad, y, d.w - pad * 2);
     y += T.compact ? 13 : 14;
@@ -11156,33 +11464,30 @@ function drawTreeDetail(T) {
   ctx.globalAlpha = detailState === 'offered' ? 1 : detailState === 'owned' ? 0.84 : 0.58;
   ctx.drawImage(db, d.x + pad, d.y + pad, iconSize, iconSize);
   ctx.globalAlpha = 1;
+  drawTreeDetailHead(T, d, pad, iconSize, skinPathName(pk) + ' · ' + pathRole(pk) + ' · TIER ' + (ti + 1) + '/4' + (ti === 3 ? ' · CAPSTONE' : ''),
+    P.color, junkieTierName(pk, ti), status, statusCol);
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-  ctx.font = `800 ${T.compact ? 9 : 9}px Orbitron, sans-serif`; ctx.fillStyle = P.color;
-  ctx.fillText(skinPathName(pk) + ' · ' + pathRole(pk) + ' · TIER ' + (ti + 1) + '/4' + (ti === 3 ? ' · CAPSTONE' : ''), d.x + pad + iconSize + 9, d.y + pad + 2, d.w - pad * 2 - iconSize - 10);
-  ctx.font = `900 ${T.compact ? 15 : Math.min(18, d.w / 19)}px Orbitron, sans-serif`; ctx.fillStyle = UI.ink;
-  ctx.fillText(junkieTierName(pk, ti), d.x + pad + iconSize + 9, d.y + pad + 17, d.w - pad * 2 - iconSize - 10);
-  ctx.font = `800 ${T.compact ? 8.5 : 8}px Orbitron, sans-serif`; ctx.fillStyle = statusCol;
-  ctx.fillText(status, d.x + pad + iconSize + 9, d.y + pad + (T.compact ? 34 : 39), d.w - pad * 2 - iconSize - 10);
 
   let y = d.y + pad + Math.max(iconSize + 8, 54);
-  // the description is the panel's PAYLOAD: body size, and as many lines as
+  // the description is the panel's PAYLOAD: body size, and as much room as
   // the sheet's real height allows (tall maps reclaim a dead band into this
-  // panel — the old fixed 3-line cap left that space blank)
+  // panel — the old fixed 3-line cap left that space blank); a run of ' · '
+  // clauses reads as EFFECT PILLS, one effect per pill
   const lineH = T.compact ? 16 : 18;
-  ctx.font = bodyFont(T.compact ? 12 : 13, 650); ctx.fillStyle = UI.ink;
   const reserveT = (T.compact ? 13 : 14) + (T.sideDetail ? 3 : 1) * (T.compact ? 13 : 14) + (T.sideDetail ? 118 : 16);
-  const maxDescT = Math.max(2, Math.floor((T.reroll.y - 10 - y - reserveT) / lineH));
-  const descLines = wrapText(tierDesc(pk, ti), d.w - pad * 2).slice(0, maxDescT);
-  descLines.forEach((line, li) => ctx.fillText(line, d.x + pad, y + li * lineH, d.w - pad * 2));
-  y += descLines.length * lineH + (T.compact ? 5 : 10);
+  y += treeDetailDesc(tierDesc(pk, ti), d.x + pad, y, d.w - pad * 2, Math.max(2 * lineH, T.reroll.y - 10 - y - reserveT), T, P.color,
+    T.sideDetail ? 0 : (T.compact ? 13 : 14) * 2) + (T.compact ? 5 : 10);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
 
-  ctx.font = `800 ${T.compact ? 8.5 : 8}px Orbitron, sans-serif`; ctx.fillStyle = P.color;
-  ctx.fillText(G.mode === 'junkie' ? 'VISIBLE ON PILOT' : 'VISIBLE ON RIG', d.x + pad, y, d.w - pad * 2);
-  y += T.compact ? 13 : 14;
-  ctx.font = bodyFont(10.5, 650); ctx.fillStyle = UI.sub;
-  const visualLines = wrapText(tier.visual || P.tell, d.w - pad * 2).slice(0, T.sideDetail ? 3 : 1);
-  visualLines.forEach((line, li) => ctx.fillText(line, d.x + pad, y + li * (T.compact ? 13 : 14), d.w - pad * 2));
-  y += visualLines.length * (T.compact ? 13 : 14) + 7;
+  if (y + (T.compact ? 26 : 28) <= T.reroll.y - 4) { // the rig tell yields to the effects
+    ctx.font = `800 ${T.compact ? 8.5 : 8}px Orbitron, sans-serif`; ctx.fillStyle = P.color;
+    ctx.fillText(G.mode === 'junkie' ? 'VISIBLE ON PILOT' : 'VISIBLE ON RIG', d.x + pad, y, d.w - pad * 2);
+    y += T.compact ? 13 : 14;
+    ctx.font = bodyFont(10.5, 650); ctx.fillStyle = UI.sub;
+    const visualLines = wrapText(tier.visual || P.tell, d.w - pad * 2).slice(0, T.sideDetail ? 3 : 1);
+    visualLines.forEach((line, li) => ctx.fillText(line, d.x + pad, y + li * (T.compact ? 13 : 14), d.w - pad * 2));
+    y += visualLines.length * (T.compact ? 13 : 14) + 7;
+  }
 
   if (T.sideDetail && choice) {
     ctx.font = '800 7.5px Orbitron, sans-serif'; ctx.fillStyle = '#80d8ff';
@@ -11839,6 +12144,74 @@ function uiTextBlock(text, x, y, w, maxH, o = {}) {
   ctx.textAlign = pa;
   return used;
 }
+// EFFECT PILLS (2026-12-12, owner: "RAM PLATING · CHARGE BUILDS 35% FASTER
+// wraps to the next line — each effect could be in its own pill box"). An
+// upgrade's effect copy is a run of clauses joined with ' · '; wrapped as
+// prose, a clause broke mid-phrase across lines. Here every clause is ONE
+// pill on ONE line, flowed onto rows. The whole set shrinks together toward
+// the readable floor to fit its box; a clause too long for a full-width pill
+// even at the floor (rare) wraps INSIDE its own pill, never across pills.
+// A single-clause sentence is prose and keeps uiTextBlock. Render-only.
+function effectClauses(text) {
+  return String(text || '').split(/\s+·\s+/).map(s => s.trim()).filter(Boolean);
+}
+const PILL_FONT = "Verdana, 'Segoe UI', system-ui, sans-serif";
+function effectPillLayout(clauses, w, maxH, o = {}) {
+  const max = o.size || 10.5, min = Math.max(8, o.min || 8.5), gap = o.gap || 5;
+  for (let size = max; ; size = Math.max(min, size - 0.5)) {
+    ctx.font = `700 ${size}px ${PILL_FONT}`;
+    const ph = Math.round(size * 1.3 + 7), padX = Math.round(size * 0.75);
+    const lineH = Math.round(size * 1.25);
+    const pills = clauses.map(t => {
+      const tw = ctx.measureText(t).width;
+      if (tw + padX * 2 <= w) return { t, w: Math.ceil(tw + padX * 2), h: ph, two: false };
+      return { t, w, h: ph + lineH, two: true }; // wraps inside its own pill
+    });
+    const rows = [];
+    let row = null, rw = 0;
+    for (const p of pills) {
+      if (!row || rw + gap + p.w > w) { row = [p]; rows.push(row); rw = p.w; }
+      else { row.push(p); rw += gap + p.w; }
+    }
+    const h = rows.reduce((s, r) => s + Math.max(...r.map(p => p.h)), 0) + gap * (rows.length - 1);
+    if (h <= maxH || size <= min) return { size, rows, h, gap, ok: h <= maxH };
+  }
+}
+// draws the pills into the box {x,y,w,maxH}; returns the height used.
+// o: size, min, color (accent), ink, align ('left'|'center'), valign.
+function uiEffectPills(text, x, y, w, maxH, o = {}) {
+  const clauses = effectClauses(text);
+  const prose = { ...o, color: o.prose || '#d6deeb' };
+  if (clauses.length < 2 || w < 60) return uiTextBlock(text, x, y, w, maxH, prose);
+  const P = effectPillLayout(clauses, w, maxH, o);
+  if (!P.ok) return uiTextBlock(text, x, y, w, maxH, prose); // never clip a clause
+  const acc = o.color || UI.player;
+  const fill = fxCache['pillfill' + acc] || (fxCache['pillfill' + acc] = mixHex(acc.slice(0, 7), '#0b1024', 0.84));
+  let cy = y + (o.valign === 'middle' ? (maxH - P.h) / 2 : 0);
+  ctx.save();
+  for (const row of P.rows) {
+    const rw = row.reduce((s, p) => s + p.w, 0) + P.gap * (row.length - 1);
+    const rh = Math.max(...row.map(p => p.h));
+    let cx = o.align === 'center' ? x + (w - rw) / 2 : x;
+    for (const p of row) {
+      roundRect(cx, cy, p.w, p.h, Math.min(p.h / 2, 11));
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = acc + '66'; ctx.stroke();
+      ctx.textBaseline = 'middle';
+      if (p.two) {
+        fitLabelWrap(p.t, cx + p.w / 2, cy + p.h / 2 - Math.round(P.size * 1.25) / 2,
+          { size: P.size, min: P.size, weight: 700, family: PILL_FONT, color: o.ink || UI.ink, maxW: p.w - 12, maxLines: 2 });
+      } else {
+        fitLabel(p.t, cx + p.w / 2, cy + p.h / 2 + 0.5,
+          { size: P.size, min: P.size, weight: 700, family: PILL_FONT, color: o.ink || UI.ink, maxW: p.w - 6 });
+      }
+      cx += p.w + P.gap;
+    }
+    cy += rh + P.gap;
+  }
+  ctx.restore();
+  return P.h;
+}
 // A numeral that counts up as the surface settles (presentation only).
 function uiCount(target, t, delay = 0.25, dur = 0.7) {
   const k = Math.max(0, Math.min(1, (t - delay) / dur));
@@ -12038,7 +12411,12 @@ function drawAttunementCard(c, r, i, a) {
   uiPanel(r.x, r.y, r.w, r.h, { accent: m.color, bar: row ? 'left' : 'top', sel, lift: sel || hov });
   uiSheen(r, UI.r);
   uiPressGlow(r, UI.r, cp);
-  if (sel) uiSelRing('draft-card', r, UI.r, m.color);
+  // the travelling selection ring is the CARD screen's — while the journal
+  // is open over the cards it must not run: tapping an offered node there
+  // moves draftSel, and the ring (flushed after every overlay) used to glide
+  // a box in the upgrade's colour up and down ACROSS the journal (owner,
+  // 2026-12-12: "an extra box that doesn't do any good")
+  if (sel && !upgradeTreeOpen) uiSelRing('draft-card', r, UI.r, m.color);
   ctx.globalAlpha = a * (draftSel != null && !sel ? 0.55 : 1);
   const badgeDisc = (x, y, br) => {
     ctx.beginPath(); ctx.arc(x, y, br + 6, 0, Math.PI * 2);
@@ -12057,7 +12435,7 @@ function drawAttunementCard(c, r, i, a) {
     if (r.h < 84) { // compact row (5-card hands on small phones): tag + name share
       // the first line so the effect sentence keeps two full lines
       fitLabel(m.name, tx + tagW + 8, y1, { size: 13, min: 9.5, weight: 900, color: UI.ink, align: 'left', maxW: tw - tagW - 8 - (sel ? 24 : 0) });
-      uiTextBlock(m.sentence, tx, r.y + 25, tw, r.h - 29, { size: 10, min: 8.5, color: body });
+      uiEffectPills(m.sentence, tx, r.y + 26, tw, r.h - 30, { size: 10, min: 8, color: m.color, ink: UI.ink });
       if (sel) uiStateIcon(r.x + r.w - 15, r.y + 15, 8, 'done', m.color);
       ctx.restore();
       return;
@@ -12067,7 +12445,7 @@ function drawAttunementCard(c, r, i, a) {
     fitLabel(m.name, tx, y2, { size: r.h >= 90 ? 15 : 13, min: 10, weight: 900, color: UI.ink, align: 'left', maxW: tw });
     const foot = r.h >= 80 && (m.delta || m.hint);
     const yB = r.y + r.h - 12;
-    uiTextBlock(m.sentence, tx, y2 + 10, tw, (foot ? yB - 8 : r.y + r.h - 6) - (y2 + 10), { size: r.h >= 112 ? 11.5 : 10.5, min: 9, color: body });
+    uiEffectPills(m.sentence, tx, y2 + 12, tw, (foot ? yB - 9 : r.y + r.h - 6) - (y2 + 12), { size: r.h >= 112 ? 11 : 10.5, min: 8.5, color: m.color, ink: UI.ink });
     if (foot) {
       // ONE readable line beats two cut-off fragments: the delta always gets
       // its full width; the synergy hint joins it only when both fit whole
@@ -12077,7 +12455,7 @@ function drawAttunementCard(c, r, i, a) {
       const hw = m.hint ? ctx.measureText(m.hint).width : 0;
       const both = !!(m.delta && m.hint) && W >= 560 && dw + hw + 14 <= tw;
       if (m.delta) fitLabel(m.delta, tx, yB, { size: 9.5, min: 8, weight: 900, color: m.color, align: 'left', maxW: both ? dw + 2 : tw });
-      if (m.hint && (both || !m.delta)) fitLabel(m.hint, both ? tx + tw : tx, yB, { size: 9, min: 8, weight: 700, color: UI.sub,
+      if (m.hint && (both || (!m.delta && labelFitsAt(m.hint, tw, 8, 700)))) fitLabel(m.hint, both ? tx + tw : tx, yB, { size: 9, min: 8, weight: 700, color: UI.sub,
         align: both ? 'right' : 'left', maxW: both ? hw + 2 : tw });
     }
   } else {
@@ -12106,10 +12484,12 @@ function drawAttunementCard(c, r, i, a) {
     const yHint = keyLine ? yKey - 17 : yKey;
     const yDelta = m.hint ? yHint - 15 : yHint;
     if (keyLine) fitLabel(sel ? '✓ SELECTED — ENTER INSTALLS' : 'PRESS ' + (i + 1), cx, yKey, { size: 8.5, min: 7, weight: 800, color: sel ? m.color : UI.mute, maxW: iw });
-    if (m.hint) fitLabel(m.hint, cx, yHint, { size: 8, min: 6.5, weight: 700, color: UI.mute, maxW: iw });
-    if (m.delta) fitLabel(m.delta, cx, yDelta, { size: 9, min: 7, weight: 900, color: m.color, maxW: iw });
+    // the synergy hint is secondary copy: it collapses rather than print as
+    // a cut-off fragment ("SYNERGY: MORE HITS BUILD SUR…" on landscape)
+    if (m.hint && labelFitsAt(m.hint, iw, 8, 700)) fitLabel(m.hint, cx, yHint, { size: 8.5, min: 8, weight: 700, color: UI.sub, maxW: iw });
+    if (m.delta) fitLabel(m.delta, cx, yDelta, { size: 9, min: 8, weight: 900, color: m.color, maxW: iw });
     const sTop = y + (compact ? 9 : 13), sBot = (m.delta ? yDelta : yHint) - (compact ? 9 : 13);
-    uiTextBlock(m.sentence, r.x + pad, sTop, iw, sBot - sTop, { size: compact ? 9.5 : 12, min: 8, color: body, align: 'center', valign: 'middle' });
+    uiEffectPills(m.sentence, r.x + pad, sTop, iw, sBot - sTop, { size: compact ? 9.5 : 11.5, min: 8, color: m.color, ink: UI.ink, align: 'center', valign: 'middle' });
   }
   if (sel) { // the selected card wears a check, top-right
     const kx = r.x + r.w - 15, ky = r.y + 15;
@@ -12248,6 +12628,101 @@ function drawForgeMenu(L, accent) {
     ctx.restore();
   }
 }
+// THE ROUTE PANEL (2026-12-12): the draft screen's spare room orients the
+// player in the web — for the FOCUSED offer (the inspected card, else the
+// hovered one, else the first), the next rank on its path and the nearest
+// transformation(s) it moves toward, each with exactly what is still
+// missing (webRouteFor, data.js — the real gates, judged as if the offer
+// were installed). It never installs and takes no taps; the rect comes from
+// upgradeLayout().route (phones: rows above the build strip; desktop: one
+// row of cells under the cards; short landscape: none). Badges speak the
+// tree's node language — never LIT (only a live offer is lit), a reachable
+// step steady, a locked one receding.
+function draftRouteIndex(L) {
+  const cs = G.upgradeChoices || [];
+  if (draftSel != null && cs[draftSel]) return draftSel;
+  if (!IS_TOUCH) for (let i = 0; i < cs.length; i++) if (inRect(mouseX, lastMouseY, L.card(i))) return i;
+  return 0;
+}
+function drawDraftRoute(L) {
+  const R = L.route, cs = G.upgradeChoices;
+  if (!R || !cs || !cs.length) return;
+  const c = cs[draftRouteIndex(L)];
+  const m = draftCardModel(c), route = webRouteFor(c);
+  if (!route) return;
+  ctx.save();
+  uiPanel(R.x, R.y, R.w, R.h, { r: 12, soft: true, accent: m.color, bar: 'left' });
+  ctx.textBaseline = 'middle';
+  const hy = R.y + 14;
+  const steps = route.steps.slice(0, R.cols ? 3 : R.rows);
+  const head = steps.length && route.note ? 'WHERE IT LEADS · ' + route.note : 'WHERE IT LEADS';
+  const lb = fitLabel(head, R.x + 14, hy, { size: 9, min: 8, weight: 800, color: UI.sub, align: 'left', maxW: R.w * 0.58 });
+  fitLabel(m.name, R.x + R.w - 12, hy, { size: 9.5, min: 8, weight: 900, color: m.color, align: 'right', maxW: Math.max(40, R.x + R.w - 24 - lb.x1) });
+  const top = R.y + 28;
+  if (!steps.length) {
+    fitLabelWrap(route.note || '', R.x + R.w / 2, top + (R.h - 28) / 2 - 6,
+      { size: 10, min: 8.5, weight: 700, color: UI.sub, maxW: R.w - 28, maxLines: 2 });
+    ctx.restore();
+    return;
+  }
+  const n = steps.length;
+  // rows share the panel's height: fewer steps get roomier rows (their
+  // requirement chips may then take a second line) instead of a blank tail
+  const rh = R.cols ? R.rowH : Math.max(R.rowH, Math.min(54, (R.h - 30) / n));
+  const cell = k => R.cols
+    ? { x: R.x + 8 + k * (R.w - 16) / n, y: top, w: (R.w - 16) / n, h: R.rowH }
+    : { x: R.x + 8, y: top + k * rh, w: R.w - 16, h: rh };
+  // the route line: one thread through the badges, from the offer onward
+  // (rows: a vertical thread down the badge column; cells: a chevron
+  // between neighbours — a horizontal thread would strike through text)
+  if (R.cols) {
+    for (let k = 1; k < n; k++) { const ck = cell(k); fitLabel('›', ck.x - 4, ck.y + ck.h / 2, { size: 16, min: 9, weight: 900, color: m.color + 'aa', maxW: 14 }); }
+  } else {
+    ctx.strokeStyle = m.color + '55'; ctx.lineWidth = 1.5;
+    const c0 = cell(0);
+    ctx.beginPath(); ctx.moveTo(c0.x + 14, R.y + 22); ctx.lineTo(c0.x + 14, cell(n - 1).y + rh / 2); ctx.stroke();
+  }
+  for (let k = 0; k < n; k++) drawRouteStep(steps[k], cell(k));
+  ctx.restore();
+}
+function drawRouteStep(s, C) {
+  const two = C.h >= 48; // a roomy row: requirement chips may take two lines
+  const bx = C.x + 14, by = C.y + (two ? 18 : C.h / 2);
+  ctx.beginPath(); ctx.arc(bx, by, 13, 0, Math.PI * 2); ctx.fillStyle = 'rgb(12,17,38)'; ctx.fill(); // sits over the thread
+  const b = iconBadge(s.icon, s.color, 11, 'dim');
+  const a0 = ctx.globalAlpha;
+  ctx.globalAlpha = a0 * (s.state === 'locked' ? 0.6 : 0.95);
+  ctx.drawImage(b, bx - b.width / 2, by - b.height / 2);
+  ctx.globalAlpha = a0;
+  const tx = C.x + 34, tw = C.w - 46, y1 = C.y + 10, y2 = C.y + 26;
+  const kb = fitLabel(s.label, tx, y1, { size: 8.5, min: 8, weight: 900, color: s.color === '#78909c' ? UI.sub : s.color, align: 'left', maxW: tw * 0.42 });
+  fitLabel(s.name, kb.x1 + 6, y1, { size: 11, min: 8.5, weight: 900, color: UI.ink, align: 'left', maxW: Math.max(30, tx + tw - kb.x1 - 6) });
+  if (!s.needs.length) {
+    const msg = s.kind === 'tier' ? (s.pk ? 'NEXT ON THE ' + skinPathName(s.pk) + ' PATH' : 'NEXT ON THIS PATH')
+      : s.kind === 'sat' ? 'OPENS · STACKS FOREVER' : 'READY AT THE NEXT FORGE';
+    fitLabel(msg, tx, y2, { size: 8.5, min: 8, weight: 800, color: s.kind === 'tier' ? UI.sub : UI.good, align: 'left', maxW: tw });
+    return;
+  }
+  // what is still missing, one chip per requirement, shown WHOLE (a chip
+  // never ellipsizes); what cannot fit is counted, never cut
+  const nb = fitLabel('NEEDS', tx, y2, { size: 8, min: 8, weight: 800, color: UI.mute, align: 'left', maxW: 60 });
+  const right = tx + tw;
+  let x = nb.x1 + 6, y = y2, line = 0;
+  for (let i = 0; i < s.needs.length; i++) {
+    ctx.font = '800 8.5px Orbitron, sans-serif';
+    const w = Math.ceil(ctx.measureText(s.needs[i]).width) + 12;
+    const rest = s.needs.length - i - 1;
+    if (x + w > right - (rest ? 34 : 0)) {
+      if (two && line === 0 && nb.x1 + 6 + w <= right - (rest ? 34 : 0)) { line = 1; x = nb.x1 + 6; y = y2 + 18; }
+      else {
+        const more = '+' + (s.needs.length - i) + ' MORE';
+        fitLabel(labelFitsAt(more, right - x, 8.5, 900) ? more : '+' + (s.needs.length - i), x, y, { size: 8.5, min: 8, weight: 900, color: '#ffab91', align: 'left', maxW: Math.max(24, right - x) });
+        break;
+      }
+    }
+    x += uiChip(x, y, s.needs[i], { size: 8.5, h: 15, pad: 6, color: '#ffab91' }) + 4;
+  }
+}
 // THE DRAFT SHEET (AFT-029): header (what this decision is + the bonus),
 // the journey map where there is room, the build strip, the cards (or the
 // Forge's action rows), and ONE action bar — REROLL/BACK · INSTALL ·
@@ -12321,7 +12796,8 @@ function drawDraftSheet() {
     promptY = L.map.y + L.map.h + 10;
   }
   const firstCard = L.card(0);
-  const promptRoom = Math.min(L.meta ? L.meta.y : firstCard.y, firstCard.y) - 8;
+  const promptRoom = Math.min(L.meta ? L.meta.y : firstCard.y, firstCard.y,
+    L.route && G.upgradeChoices && L.route.y < firstCard.y ? L.route.y : Infinity) - 8;
   if (prompt && promptY + 8 <= promptRoom) {
     ctx.save(); ctx.globalAlpha = fade * uiEnter(t - 0.15, 0.22).a;
     fitLabelWrap(prompt, L.head.x + L.head.w / 2, promptY, { size: 10.5, min: 9, weight: 800, color: bounty ? '#d780ff' : UI.sub,
@@ -12340,6 +12816,12 @@ function drawDraftSheet() {
     ctx.save();
     ctx.globalAlpha = a;
     drawBuildMetaRow(L);
+    if (L.route) { // where the focused offer leads (2026-12-12)
+      const e = uiEnter(G.stateT - 0.95, 0.22);
+      ctx.save(); ctx.globalAlpha = a * e.a; ctx.translate(0, e.dy);
+      drawDraftRoute(L);
+      ctx.restore();
+    }
     for (let i = 0; i < G.upgradeChoices.length; i++) {
       const e = uiEnter(G.stateT - 0.8 - i * 0.05, 0.22);
       ctx.save(); ctx.translate(0, e.dy);
@@ -12359,7 +12841,7 @@ function drawDraftSheet() {
     const selM = selC ? draftCardModel(selC) : null;
     uiButton(L.confirm, selM ? 'INSTALL' : 'PICK A CARD', { primary: true, accent: selM ? selM.color : UI.player, disabled: !selM,
       sub: selM ? (IS_TOUCH ? selM.name : selM.name + ' · ENTER') : (IS_TOUCH ? null : 'CLICK OR PRESS 1–' + G.upgradeChoices.length) });
-    uiButton(L.tree, W < 380 ? 'BUILD' : 'VIEW BUILD', { accent: UI.player, disabled: secretDraft,
+    uiButton(L.tree, labelFitsAt('VIEW BUILD', L.tree.w - 18, 11, 900) ? 'VIEW BUILD' : 'BUILD', { // never "VIEW BUIL…" accent: UI.player, disabled: secretDraft,
       sub: secretDraft ? 'SECRET ONLY' : IS_TOUCH ? null : 'JOURNAL · T' });
     ctx.restore();
     if (upgradeTreeOpen) drawFullUpgradeTree();

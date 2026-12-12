@@ -747,9 +747,15 @@ function upgradeLayout() {
     const y0 = cardsBottom - (n * ch + (n - 1) * cgap);
     const meta = { x: F.x, y: y0 - metaH - 8, w: F.w, h: metaH };
     const room = meta.y - regionTop;
-    // the map + its prompt line sit centred in the spare room
-    const map = room >= 56 ? { x: F.x, y: regionTop + Math.max(0, (room - 48 - 34) * 0.5), w: F.w, h: 48 } : null;
-    return { stacked, short, n, forgeMenu, head, meta, map, bar, reroll, confirm, tree,
+    // 2026-12-12: THE ROUTE takes the spare room first (where the focused
+    // offer LEADS — drawDraftRoute); the journey map + its prompt line keep
+    // whatever is left above it, centred
+    const RH = 36, rows = forgeMenu ? 0 : Math.min(3, Math.floor((room - 8 - 34) / RH));
+    const route = rows >= 1 ? { x: F.x, w: F.w, h: 30 + rows * RH, rows, rowH: RH, cols: false } : null;
+    if (route) route.y = meta.y - 8 - route.h;
+    const mapRoom = route ? route.y - 8 - regionTop : room;
+    const map = mapRoom >= (route ? 48 : 56) ? { x: F.x, y: regionTop + Math.max(0, (mapRoom - 48 - 34) * 0.5), w: F.w, h: 48 } : null;
+    return { stacked, short, n, forgeMenu, head, meta, map, route, bar, reroll, confirm, tree,
       card: i => ({ x: F.x, y: y0 + i * (ch + cgap), w: F.w, h: ch }) };
   }
   const cgap = n > 3 ? 12 : 16;
@@ -757,12 +763,18 @@ function upgradeLayout() {
   const total = cw * n + cgap * (n - 1);
   const avail = cardsBottom - regionTop - metaH - 8;
   const mapH = !short && avail >= 300 + 64 ? 48 : 0;
-  const ch = Math.max(120, Math.min(short ? 260 : forgeMenu ? 240 : 310, avail - (mapH ? mapH + 16 : 0)));
-  const free = Math.max(0, avail - (mapH ? mapH + 16 : 0) - ch);
-  const metaY = regionTop + (mapH ? mapH + 16 : 0) + free * 0.45;
+  const mapB = mapH ? mapH + 16 : 0;
+  // THE ROUTE (2026-12-12) docks under the cards where a full card still
+  // fits beside it (desktop/tablet); short landscape has no room — hidden
+  const routeH = !short && !forgeMenu && avail - mapB - 82 >= 220 ? 70 : 0;
+  const routeB = routeH ? routeH + 12 : 0;
+  const ch = Math.max(120, Math.min(short ? 260 : forgeMenu ? 240 : 310, avail - mapB - routeB));
+  const free = Math.max(0, avail - mapB - ch - routeB);
+  const metaY = regionTop + mapB + free * 0.45;
   const x0 = F.cx - total / 2;
   const map = mapH ? { x: F.cx - Math.min(F.w, 720) / 2, y: regionTop + free * 0.3, w: Math.min(F.w, 720), h: mapH } : null;
-  return { stacked, short, n, forgeMenu, head, map, bar, reroll, confirm, tree,
+  const route = routeH ? { x: x0, y: metaY + metaH + 8 + ch + 12, w: total, h: routeH, rows: 1, rowH: 36, cols: true } : null;
+  return { stacked, short, n, forgeMenu, head, map, route, bar, reroll, confirm, tree,
     meta: { x: x0, y: metaY, w: total, h: metaH },
     card: i => ({ x: x0 + i * (cw + cgap), y: metaY + metaH + 8, w: cw, h: ch }) };
 }
@@ -928,9 +940,7 @@ function syncTreeSelectionToDraft() {
 // requirement as the hint, and stay fully recorded once discovered
 // (2 ranks in both parent paths, or owned).
 let treeListMode = false, treeListScroll = 0, treeListFilter = 'all';
-function fusionDiscovered(f) {
-  return !!upgN(f.key) || f.paths.every(pk => pathLvl(pk) >= 2);
-}
+// (fusionDiscovered lives in data.js beside the route — one definition)
 function treeListEntries() {
   const out = [];
   for (let pi = 0; pi < PATH_KEYS.length; pi++) {
@@ -950,7 +960,7 @@ function treeListEntries() {
   });
   WEB_FUSIONS.forEach((f, fi) => {
     const owned = !!upgN(f.key), el = fusionEligible(f), known = fusionDiscovered(f);
-    out.push({ sel: { kind: 'fusion', fi, pi: 0, ti: 3 }, icon: known ? f.icon : 'warp', color: known ? f.color : '#546e7a',
+    out.push({ sel: { kind: 'fusion', fi, pi: 0, ti: 3 }, icon: known ? f.icon : 'mystery', color: known ? f.color : '#546e7a',
       name: known ? f.name : '???',
       status: owned ? '★ FUSION ONLINE' : el ? 'READY AT THE FORGE' : known ? 'RECIPE KNOWN' : 'UNDISCOVERED',
       hint: owned ? webNodeDesc(f) : known ? (el ? 'EVOLVE IT AT THE NEXT REALM FORGE' : (webLockReason(f, 'fusion')[0] || ''))

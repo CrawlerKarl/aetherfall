@@ -1036,6 +1036,11 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     if (newPhase > br.phase) {
       statsBossPhaseMark(br, br.phase);
       resEvent('phase'); // AFT-009R P2: turning a boss phase is resonance
+      // PHASE MORPH stamps (presentation only — render reads them, nothing in
+      // the sim does): when the turn began, which form it left, and whether
+      // the body was ALREADY phased out (Lunala's veil) so the morph knows the
+      // gate below is its own and not an ability.
+      br.morphAt = G.time; br.morphFrom = br.phase || 1; br.morphGhost = (br.phaseT || 0) > 0;
       br.phase = newPhase;
       // The hit that ended one phase cannot spill straight through the next.
       // This short gate protects boss choreography without creating a long
