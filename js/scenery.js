@@ -335,6 +335,9 @@ function buildBackground(genIdx, stage) {
     fg.addColorStop(0.82, mix(0.1) + '0.9)');
     fg.addColorStop(1, mix(0.2) + '0.88)');
     wc.fillStyle = fg; wc.fillRect(0, 0, W, H);
+    // AETHERFALL: the realm Sovereign's still silhouette rides the wash
+    // (only for a realm with a flightscape — see FLIGHTSCAPES below)
+    fsWashSovereign(wc, genIdx, stage);
   } else if (scene.dark < 0.85) {
     // BREAKER / BLASTER keep their landmarks but play over the same DEEP
     // stage idea (AFT-029): the old 44% navy veil left daytime realms a
@@ -1023,9 +1026,25 @@ function drawFlocks() {
 }
 // the scene key the renderer last baked (region*3 + stage) — the weather
 // follows it so the sim-side caller needs no stage argument
+// AETHERFALL FLIGHT WEATHER (REALM_LOOK_GUIDE): a realm with a flightscape
+// flies under its own per-stage weather, built from the existing ambient
+// kinds (caps are phone numbers). Skin- and mode-gated, Math.random only,
+// like all weather. (Flight bakes key bgGen +100, so the bgGen-derived `st`
+// reads 0 in flight — the flight recipe takes the stage from the level.)
+const FLIGHT_WEATHER = [
+  [ [{ k: 'firefly', cap: 14, rate: 6 }],                                        // Greenspell: teal dusk
+    [{ k: 'rain', cap: 40, rate: 40, wind: -90 }],                               //   night rain, slanting
+    [{ k: 'leaf', cap: 18, rate: 8, wind: -60, col: '#a8d8a0' }, { k: 'rain', cap: 30, rate: 30, wind: -110 }] ], // pale green storm
+];
 function ambientRecipe(genIdx) {
   const st = (bgGen >= 0 && Math.floor(bgGen / 3) === genIdx) ? bgGen % 3 : 0;
   const row = AMBIENT_STAGES[genIdx] || AMBIENT_STAGES[0];
+  const fw = FLIGHT_WEATHER[genIdx];
+  if (fw && SKIN.id === 'aetherfall' && typeof G !== 'undefined' && G && G.mode === 'junkie'
+    && G.state !== 'menu' && G.state !== 'dex') {
+    const fst = stageIdx(G.level || 1);
+    return { key: 1000 + genIdx * 3 + fst, layers: fw[fst] || fw[0] };
+  }
   return { key: genIdx * 3 + st, layers: row[st] || row[0] };
 }
 function spawnAmbient(L) {
@@ -1088,7 +1107,7 @@ function drawAmbient(genIdx) {
       }
       case 'petal': case 'leaf':
         ctx.globalAlpha = 0.55;
-        ctx.fillStyle = a.k === 'leaf' ? '#e0925a' : '#f1b7e4';
+        ctx.fillStyle = a.col || (a.k === 'leaf' ? '#e0925a' : '#f1b7e4');
         ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(a.ph);
         ctx.beginPath(); ctx.ellipse(0, 0, 3.4, 1.8, 0, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
@@ -1158,3 +1177,526 @@ function mistBlobSprite() {
   c.fillStyle = g; c.fillRect(0, 0, S, S);
   return mistBlob;
 }
+
+// ============================================================
+//  FLIGHTSCAPES — the realm you fly over (AETHERFALL flight only)
+// ============================================================
+// Once the vessel lifts off, the realm's landmarks sink away (flightLift)
+// and a deep wash covers the sky — which left every realm flying over the
+// same dark field of star streaks (owner: "every realm looks the same").
+// A FLIGHTSCAPE is the realm as a place you fly through: baked strips that
+// scroll DOWN past the vessel at depth speeds (docs/REALM_LOOK_GUIDE.md):
+//   far   slow — distant shapes, the only layer allowed into the calm zone
+//   mid   mid  — terrain in the lower band; structures at the edges
+//   near  fast — dark shapes at the outermost edges (darkest: fastest)
+// plus the realm Sovereign's still silhouette high in the sky (stages 1–2),
+// baked INTO the flight wash — it costs no painted area at all.
+// The calm zone where the formations fly stays dark BY CONSTRUCTION: a
+// band layer draws only below its `top` (fading in over `fade` of the
+// band in screen-fixed steps — same pixels, no mask, no extra layer), and
+// an edge layer is two columns whose inner side is feathered away.
+// Every strip is baked ONCE per realm/stage/viewport from a seeded sRand
+// (never gameRand, never Math.random — the bake is stable) and tiles
+// vertically; per frame it is drawImage with source rects, so the painted
+// area is exactly the drawn rows. It all reads the sim and writes nothing.
+//
+// ADDING A REALM = one painter:  FLIGHTSCAPES[realmIdx] = function (k) { … }
+//   k.layer(name, spec) → the 2d context of a W × k.h strip that tiles
+//     vertically (layers draw in declaration order). spec:
+//     { speed px/s at 412×775 (scaled by H/775; stage 3 runs ×1.25),
+//       top / bottom 0..1 — the band (0 / 1 = full height; mid terrain
+//       hides a far band's lower edge), fade 0..1 of the band,
+//       edge 0..1 — two edge columns instead, fraction of W, full height,
+//       alpha, haze 0..1 (toward the horizon colour),
+//       thin (dropped at effects rung ≥ 2),
+//       img: optional URL — painted art that replaces the coded strip }
+//   k.wrap(c, seed, r => …) paints a seeded pass three times a tile apart,
+//     so anything crossing the seam repeats.
+//   painter.eye = { x, y, col } (a property ON the painter function) — the
+//     Sovereign silhouette's eye light (stage 2), as fractions of the
+//     silhouette's opaque box. The silhouette itself is automatic.
+//   k.animate = (c, t, fs) => … — optional per-frame events (lights, a ward
+//     arc, sheet lightning); presentation only, no gradients, no blur.
+//     fs.place(name, tileY) lists the screen y's of a strip row; fs.vis(name,
+//     y) says how visible a layer is there (0 above its band … 1).
+// A realm with no painter draws exactly as it always did.
+const FLIGHTSCAPES = [];
+const FS_LAYER_DEFAULTS = {
+  far: { speed: 7, top: 0.3, bottom: 0.8, fade: 0.5, edge: 0, alpha: 1, haze: 0.3, thin: true },
+  mid: { speed: 22, top: 0.65, fade: 0.4, edge: 0, alpha: 1, haze: 0.2 },
+  near: { speed: 64, top: 0, fade: 0, edge: 0.12, alpha: 1, haze: 0 },
+};
+let fsBake = null, fsBakeKey = '', fsFlightBase = null, fsFlightBaseKey = '';
+// scroll integrates the SIM clock the frame shows (G.time) times the lift,
+// so a pause freezes it, the take-off eases it in, the landing eases it out,
+// and the Surge warp eases instead of jumping the strips
+const fsScroll = { lastT: null, warp: 1, t: 0 };
+const FS_STATS = { drawn: 0, bakes: 0 }; // read by the suite
+// the realm's flightscape, or null (wrong skin / mode / no painter)
+function flightscapeFor(genIdx) {
+  if (SKIN.id !== 'aetherfall' || G.mode !== 'junkie') return null;
+  const paint = FLIGHTSCAPES[genIdx];
+  if (typeof paint !== 'function' || !W || !H) return null;
+  const stage = stageIdx(G.level || 1);
+  const key = SKIN.id + '|' + genIdx + '|' + stage + '|' + W + 'x' + H;
+  if (fsBakeKey === key && fsBake) { fsWatchSovereign(genIdx, stage); return fsBake; }
+  fsBakeKey = key;
+  fsBake = bakeFlightscape(paint, genIdx, stage);
+  return fsBake;
+}
+function bakeFlightscape(paint, genIdx, stage) {
+  FS_STATS.bakes++;
+  const g = SKIN.gens[genIdx];
+  const accent = g.accent || '#7ee08a';
+  const h = Math.ceil(Math.max(H, 320) * 1.25); // ≥ H: a band never needs a third piece
+  const horizon = (g.sky && g.sky[2]) || '#1b4a44';
+  const layers = [];
+  const k = {
+    W, H, h, stage, g, accent, horizon, genIdx,
+    s: Math.max(0.8, Math.min(1.6, Math.min(W, H) / 420)), // size unit (phone ≈ 1)
+    animate: null,
+    layer(name, spec) {
+      const sp = Object.assign({}, FS_LAYER_DEFAULTS[name] || FS_LAYER_DEFAULTS.mid, spec || {});
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = h;
+      sp.name = name; sp.cv = cv;
+      sp.ew = sp.edge > 0 ? Math.round(Math.max(40, Math.min(170, W * sp.edge))) : 0;
+      layers.push(sp);
+      return cv.getContext('2d');
+    },
+    edgeW(name) { const L = layers.find(x => x.name === name); return L ? L.ew : 0; },
+    wrap(c, seed, fn) {
+      for (const dy of [-h, 0, h]) { c.save(); c.translate(0, dy); fn(sRand(seed)); c.restore(); }
+    },
+  };
+  paint(k);
+  for (const L of layers) { fsFinishStrip(L, h, horizon); if (L.img) fsLoadArt(L, h, horizon); }
+  const fs = { layers, h, horizon, accent, stage, genIdx, animate: k.animate,
+    // screen y's (within a pad) where strip row `ty` of layer `name` sits now
+    place(name, ty, pad) {
+      const L = layers.find(x => x.name === name); if (!L) return [];
+      pad = pad || 0;
+      let y = (ty + (L.off || 0)) % h; if (y < 0) y += h;
+      const out = [];
+      for (y -= h; y < H + pad; y += h) if (y > -pad) out.push(y);
+      return out;
+    },
+    // how visible layer `name` is at screen y: 0 above its band … 1
+    vis(name, y) {
+      const L = layers.find(x => x.name === name); if (!L) return 0;
+      const y0 = H * (L.top || 0), yB = H * (L.bottom || 1), fh = (yB - y0) * L.fade;
+      return y < y0 || y >= yB ? 0 : fh > 0 ? Math.min(1, (y - y0) / fh) : 1;
+    },
+  };
+  return fs;
+}
+// bake-time finishing: haze toward the horizon colour (terrain under the
+// same air), then an edge layer is compacted to its two columns with the
+// inner side feathered away
+function fsFinishStrip(L, h, haze) {
+  const c = L.cv.getContext('2d');
+  if (L.haze > 0) {
+    c.globalCompositeOperation = 'source-atop';
+    c.fillStyle = rgbaOf(haze, L.haze); c.fillRect(0, 0, L.cv.width, h);
+    c.globalCompositeOperation = 'source-over';
+  }
+  if (L.ew && L.cv.width !== L.ew * 2) {
+    const ew = L.ew, full = L.cv;
+    const cv = document.createElement('canvas'); cv.width = ew * 2; cv.height = h;
+    const cc = cv.getContext('2d');
+    cc.drawImage(full, 0, 0, ew, h, 0, 0, ew, h);
+    cc.drawImage(full, full.width - ew, 0, ew, h, ew, 0, ew, h);
+    cc.globalCompositeOperation = 'destination-out';
+    const f = Math.round(ew * 0.4);
+    let gr = cc.createLinearGradient(ew - f, 0, ew, 0);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
+    cc.fillStyle = gr; cc.fillRect(ew - f, 0, f, h);
+    gr = cc.createLinearGradient(ew, 0, ew + f, 0);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    cc.fillStyle = gr; cc.fillRect(ew, 0, f, h);
+    cc.globalCompositeOperation = 'source-over';
+    L.cv = cv;
+  }
+}
+// the painted-art slot: when a layer names an image, it replaces the coded
+// strip once loaded (scaled to the strip — an edge layer's art is its two
+// columns side by side — and hazed the same way). Unused today.
+function fsLoadArt(L, h, haze) {
+  const im = new Image();
+  im.onload = () => {
+    if (!im.naturalWidth) return;
+    const cv = document.createElement('canvas'); cv.width = L.ew ? L.ew * 2 : W; cv.height = h;
+    cv.getContext('2d').drawImage(im, 0, 0, cv.width, h);
+    L.cv = cv; fsFinishStrip(L, h, haze);
+  };
+  im.src = L.img;
+}
+// THE SOVEREIGN SILHOUETTE (guide, shared rule): the realm boss's own
+// sprite filled with the horizon colour, top-centre, still. Stage 1: 1.5×W
+// wide, top cropped, alpha 0.06; stage 2: 2.1×W, alpha 0.11 + the eye light
+// at 0.25; stage 3: none (the Sovereign is on the field). It is baked
+// straight into the FLIGHT WASH (buildBackground calls this while baking it),
+// so it is there through the whole take-off and costs no painted area; the
+// wash re-bakes once if production art upgrades the sprite (_artVer).
+let fsWashSov = '';
+function fsSovereignSprite(genIdx) {
+  const g = SKIN.gens[genIdx];
+  const img = g && g.boss ? getSprite(g.boss.id) : null;
+  return img && img.complete && (img.naturalWidth || img.width) ? img : null;
+}
+function fsWashSovereign(wc, genIdx, stage) {
+  fsWashSov = '';
+  if (SKIN.id !== 'aetherfall' || typeof FLIGHTSCAPES[genIdx] !== 'function' || stage > 1) return;
+  const img = fsSovereignSprite(genIdx);
+  if (!img) { fsWashSov = genIdx + '|' + stage + '|none'; return; }
+  fsWashSov = genIdx + '|' + stage + '|' + (img._artVer || 0);
+  const g = SKIN.gens[genIdx], horizon = (g.sky && g.sky[2]) || '#1b4a44';
+  const big = stage === 1, eye = FLIGHTSCAPES[genIdx].eye;
+  const sw = Math.round(W * (big ? 2.1 : 1.5)), iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const shh = Math.round(sw * ih / iw);
+  const top = -Math.round(shh * (big ? 0.12 : 0.22)); // the top edge cropped by the screen
+  const visH = Math.max(1, Math.min(H, top + shh));
+  try {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = visH;
+    const c = cv.getContext('2d');
+    c.drawImage(img, Math.round((W - sw) / 2), top, sw, shh);
+    let box = null; // the eye sits on the figure: measure its opaque box (bake time only)
+    if (big && eye) {
+      const d = c.getImageData(0, 0, W, visH).data;
+      let x1 = W, y1 = visH, x2 = -1, y2 = -1;
+      for (let y = 0; y < visH; y += 2) for (let x = 0; x < W; x += 2) if (d[(y * W + x) * 4 + 3] > 40) {
+        if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
+      }
+      if (x2 > x1) box = [x1, y1, x2 - x1, y2 - y1];
+    }
+    c.globalCompositeOperation = 'source-in';
+    c.fillStyle = horizon; c.fillRect(0, 0, W, visH);
+    wc.save();
+    wc.globalAlpha = big ? 0.11 : 0.06; wc.drawImage(cv, 0, 0);
+    if (box) { // one light: ≤3px, alpha 0.25
+      wc.globalAlpha = 0.25; wc.fillStyle = eye.col || g.accent || '#7ee08a';
+      wc.beginPath(); wc.arc(box[0] + box[2] * eye.x, box[1] + box[3] * eye.y, 1.6, 0, Math.PI * 2); wc.fill();
+    }
+    wc.restore();
+  } catch (e) { /* a tainted or missing sprite simply leaves the sky clear */ }
+}
+// production art may land after the wash was baked — re-bake the scene once
+function fsWatchSovereign(genIdx, stage) {
+  if (stage > 1 || !fsWashSov) return;
+  const img = fsSovereignSprite(genIdx);
+  const want = genIdx + '|' + stage + '|' + (img ? (img._artVer || 0) : 'none');
+  if (want !== fsWashSov) bgGen = -1;
+}
+// screen rows [y0, y1) of a vertically tiling strip scrolled by `o`, from
+// source columns (sx, sw) to dest columns (dx, dw): one or two drawImages,
+// painting exactly the rows asked for
+function fsRows(c, cv, h, o, sx, sw, dx, dw, y0, y1) {
+  let r0 = (y0 - o) % h; if (r0 < 0) r0 += h;
+  const len = Math.min(y1 - y0, h - r0);
+  if (len > 0) c.drawImage(cv, sx, r0, sw, len, dx, y0, dw, len);
+  const rest = (y1 - y0) - len;
+  if (rest > 0) c.drawImage(cv, sx, 0, sw, rest, dx, y0 + len, dw, rest);
+}
+// one layer: an edge layer is two full-height columns; a band fades in
+// over its top `fade` in screen-fixed steps (same pixels, no mask)
+function fsDrawLayer(c, L, h, o, alpha, par) {
+  if (L.ew) {
+    const ew = L.ew;
+    c.globalAlpha = alpha;
+    fsRows(c, L.cv, h, o, 0, ew, 0, ew, 0, H);
+    fsRows(c, L.cv, h, o, ew, ew, W - ew, ew, 0, H);
+    return;
+  }
+  const P = L.name === 'far' ? 3 : 6, dx = -P - par * P, dw = W + P * 2, sw = L.cv.width;
+  const y0 = Math.round(H * L.top), yB = Math.round(H * (L.bottom || 1)), fadeH = Math.round((yB - y0) * L.fade);
+  const N = fadeH > 24 ? 8 : 0;
+  let y = y0;
+  for (let i = 0; i < N; i++) {
+    const y1 = Math.round(y0 + fadeH * (i + 1) / N);
+    c.globalAlpha = alpha * (i + 0.5) / N;
+    fsRows(c, L.cv, h, o, 0, sw, dx, dw, y, y1);
+    y = y1;
+  }
+  c.globalAlpha = alpha;
+  fsRows(c, L.cv, h, o, 0, sw, dx, dw, y, yB);
+}
+// advance the scroll clock from the sim clock the frame shows (read-only):
+// speed eases with the lift, the Surge warp eases, a pause holds
+function fsAdvance(fs, lift) {
+  const t = G.time || 0;
+  let dt = fsScroll.lastT == null ? 0 : t - fsScroll.lastT;
+  fsScroll.lastT = t;
+  if (!(dt > 0) || dt > 0.25) dt = 0;           // paused, rewound or a stall: hold
+  if (SETTINGS.reduceFlash) dt = 0;             // decorative motion stops
+  const want = G.megaT > 0 ? 2.8 : 1;           // SURGE = WARP, eased
+  fsScroll.warp += (want - fsScroll.warp) * Math.min(1, dt * 3);
+  const adv = dt * fsScroll.warp * lift * (H / 775) * (fs.stage === 2 ? 1.25 : 1);
+  for (const L of fs.layers) L.off = ((L.off || 0) + adv * L.speed) % fs.h;
+  if (!SETTINGS.reduceFlash) fsScroll.t += dt;  // the event clock (stills with the scroll)
+}
+// draw the realm's flightscape at `lift` (0 grounded … 1 airborne).
+// opts.still: the frozen rung-3 plate (scroll 0, every layer, no events).
+// The strips fade in over the LATER part of the take-off (lift 0.45 → 1):
+// the landmarks are still sinking early on, and the two stacks overlapping
+// for the whole climb would double the backdrop's painted area on exactly
+// the frames a boss entrance is busiest. Airborne, it is cost-neutral.
+function fsLiftAlpha(lift) {
+  const u = Math.max(0, Math.min(1, (lift - 0.45) / 0.55));
+  return u * u * (3 - 2 * u);
+}
+function drawFlightscape(c, fs, lift, par, opts) {
+  if (!fs || lift <= 0) return;
+  const still = opts && opts.still;
+  if (!still) fsAdvance(fs, lift);
+  const a = still ? 1 : fsLiftAlpha(lift);
+  if (a < 0.02) return;
+  const lean = !still && typeof effectsLevel === 'function' && effectsLevel() >= 2; // rung 2: thin it
+  c.save();
+  for (const L of fs.layers) {
+    if (lean && L.thin) continue;
+    const o = still ? 0 : Math.round((L.off || 0) * 2) / 2;
+    fsDrawLayer(c, L, fs.h, o, L.alpha * a, still ? 0 : (par || 0));
+  }
+  if (fs.animate && !still) { c.globalAlpha = a; fs.animate(c, fsScroll.t, fs); }
+  c.restore();
+  FS_STATS.drawn++;
+}
+// airborne over a flightscape, the sky and the deep wash are adjacent in
+// the stack — composite them ONCE ('over' is associative), so the realm
+// costs one painted screen less than the plain flight sky
+function flightBasePlate() {
+  const key = bgGen + '|' + W + 'x' + H + '|' + fsWashSov; // the wash's silhouette art version too
+  if (fsFlightBaseKey === key && fsFlightBase) return fsFlightBase;
+  fsFlightBaseKey = key;
+  fsFlightBase = document.createElement('canvas'); fsFlightBase.width = W; fsFlightBase.height = H;
+  const c = fsFlightBase.getContext('2d');
+  c.drawImage(bgSky, 0, 0, W, H);
+  if (bgWash) c.drawImage(bgWash, 0, 0, W, H);
+  return fsFlightBase;
+}
+
+// ---- 1 · GREENSPELL MARCHES — warded forest hills (REALM_LOOK_GUIDE §1):
+// round, soft and green; old standing stones humming with ward-light.
+// FAR two overlapping rows of round hills · MID canopy clumps along both
+// edges, a patchwork of fields with a faint lit lane, and rings of upright
+// standing stones each holding one rune light · NEAR leaf-bough silhouettes
+// sweeping in from the edges. Stage 1 a stone ring lights dot by dot; stage
+// 2 a ward dome flickers over a ring; stage 3 green sheet lightning.
+// Fills stay under the guide's luminance caps (far ≤22%, mid ≤16%, near
+// ≤9%); the accent is for lights only (≤3px, alpha ≤0.35). Light from the
+// top-left, as for the living art.
+FLIGHTSCAPES[0] = function greenspellMarches(k) {
+  const { W, h, s, stage, accent, horizon } = k;
+  const dusk = stage === 0, storm = stage === 2;
+  const disc = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); };
+  const light = (c, x, y, a, r) => { // a ward-light: one dot, alpha ≤0.35
+    c.fillStyle = rgbaOf(storm ? mixCol(accent, '#ffffff', 0.35) : accent, Math.min(0.35, a)); disc(c, x, y, r || 1.3 * s);
+  };
+  const MID = '#0e3322', NEAR = '#06160e';
+
+  // FAR — two overlapping rows of round hills, in the horizon colour
+  const far = k.layer('far', { top: 0.3, bottom: 0.8, fade: 0.55, haze: 0 });
+  const rowGap = h / Math.max(3, Math.round(h / (170 * s)));
+  k.wrap(far, 11, r => {
+    for (let y0 = 0; y0 < h - 1; y0 += rowGap) for (let row = 0; row < 2; row++) {
+      const base = y0 + row * rowGap * 0.42, amp = (20 + r() * 16) * s, per = (W / (2 + Math.floor(r() * 3)));
+      const ph = r() * per;
+      far.fillStyle = rgbaOf(row ? mixCol(horizon, MID, 0.35) : horizon, row ? 0.5 : 0.42);
+      far.beginPath(); far.moveTo(-4, base + rowGap * 0.55);
+      for (let x = -4; x <= W + 4; x += 4) {
+        const u = ((x + ph) % per) / per; // a round hump per period
+        far.lineTo(x, base - Math.sin(u * Math.PI) * amp * (0.75 + 0.25 * Math.sin(x * 0.013 + row)));
+      }
+      far.lineTo(W + 4, base + rowGap * 0.55); far.closePath(); far.fill();
+    }
+  });
+
+  // MID — the lower band: fields, the lane, the standing stones
+  const mid = k.layer('mid', { top: 0.65, fade: 0.4, haze: dusk ? 0.16 : 0.1 });
+  const cols = Math.max(3, Math.round(W / (110 * s))), rows = Math.max(5, Math.round(h / (82 * s)));
+  const cw = W / cols, rh = h / rows;
+  const tones = ['#0e3322', '#113a28', '#0b2a1c', '#103d24', '#0c2e28', '#123a1f', '#0d2f20'];
+  k.wrap(mid, 23, r => {
+    const jit = []; // a jittered lattice; the last row reuses the first so the strip tiles
+    for (let j = 0; j < rows; j++) { const row = []; for (let i = 0; i <= cols; i++) row.push([(r() - 0.5) * cw * 0.5, (r() - 0.5) * rh * 0.45]); jit.push(row); }
+    jit.push(jit[0]);
+    const P = (i, j) => [i * cw + (i === 0 || i === cols ? 0 : jit[j][i][0]), j * rh + jit[j][i][1]];
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const a = P(i, j), b = P(i + 1, j), c2 = P(i + 1, j + 1), d = P(i, j + 1);
+      mid.beginPath(); mid.moveTo(a[0], a[1]); mid.lineTo(b[0], b[1]); mid.lineTo(c2[0], c2[1]); mid.lineTo(d[0], d[1]); mid.closePath();
+      mid.fillStyle = tones[Math.floor(r() * tones.length)]; mid.fill();
+      if (r() < 0.4) { // furrows along the field's own angle
+        const cx = (a[0] + c2[0]) / 2, cy = (a[1] + c2[1]) / 2;
+        mid.save(); mid.clip(); mid.translate(cx, cy); mid.rotate((r() - 0.5) * 1.2 + (r() < 0.5 ? 0 : Math.PI / 2));
+        mid.strokeStyle = 'rgba(4,16,10,0.45)'; mid.lineWidth = 1.2 * s;
+        for (let f = -cw; f < cw; f += 5 * s) { mid.beginPath(); mid.moveTo(-cw, f); mid.lineTo(cw, f); mid.stroke(); }
+        mid.restore();
+      }
+    }
+    mid.strokeStyle = 'rgba(6,22,14,0.85)'; mid.lineWidth = 1.8 * s; mid.lineCap = 'round'; // hedgerows
+    for (let j = 0; j <= rows; j++) for (let i = 0; i < cols; i++) { const a = P(i, j), b = P(i + 1, j); mid.beginPath(); mid.moveTo(a[0], a[1]); mid.lineTo(b[0], b[1]); mid.stroke(); }
+    for (let j = 0; j < rows; j++) for (let i = 0; i <= cols; i++) { const a = P(i, j), b = P(i, j + 1); mid.beginPath(); mid.moveTo(a[0], a[1]); mid.lineTo(b[0], b[1]); mid.stroke(); }
+    for (let t = 0; t < cols * rows * 3; t++) { // hedge trees: a lit edge, a dark crown
+      const i = Math.floor(r() * cols), j = Math.floor(r() * rows), u = r();
+      const a = P(i, j), b = r() < 0.5 ? P(i + 1, j) : P(i, j + 1);
+      const x = a[0] + (b[0] - a[0]) * u, y = a[1] + (b[1] - a[1]) * u, rr = (2.4 + r() * 3) * s;
+      mid.fillStyle = '#143b26'; disc(mid, x - rr * 0.25, y - rr * 0.25, rr);
+      mid.fillStyle = '#0a2518'; disc(mid, x + rr * 0.1, y + rr * 0.1, rr * 0.9);
+    }
+  });
+  const lanePts = [];
+  k.wrap(mid, 37, r => { // the lane: a periodic meander — a trodden path with a faint lit thread
+    const x0 = W * (0.38 + r() * 0.24), A1 = W * 0.12, A2 = W * 0.045, p1 = r() * 6.28, p2 = r() * 6.28;
+    const lx = y => x0 + A1 * Math.sin(y / h * Math.PI * 4 + p1) + A2 * Math.sin(y / h * Math.PI * 6 + p2);
+    const path = () => { mid.beginPath(); mid.moveTo(lx(0), 0); for (let y = 6; y <= h; y += 6) mid.lineTo(lx(y), y); };
+    mid.lineCap = 'round'; mid.lineJoin = 'round';
+    path(); mid.strokeStyle = '#0a2418'; mid.lineWidth = 7 * s; mid.stroke();
+    path(); mid.strokeStyle = '#163a28'; mid.lineWidth = 3 * s; mid.stroke();
+    path(); mid.strokeStyle = rgbaOf(accent, storm ? 0.3 : 0.2); mid.lineWidth = 1 * s; mid.stroke();
+    for (let y = r() * 40; y < h; y += (46 + r() * 30) * s) { // way-lights beside the lane
+      const x = lx(y) + (r() < 0.5 ? -6 : 6) * s;
+      light(mid, x, y, 0.28, 1.2 * s);
+      if (lanePts.length < 64 && y >= 0 && y < h) lanePts.push([x, y]);
+    }
+  });
+  // standing-stone rings: 5–7 upright stones, one rune light each
+  const rings = [];
+  const ringN = Math.max(2, Math.round(h / (300 * s)));
+  k.wrap(mid, 61, r => {
+    for (let n = 0; n < ringN; n++) {
+      const cy = (n + 0.2 + r() * 0.6) * h / ringN, left = r() < 0.5;
+      const cx = W * (left ? 0.2 + r() * 0.18 : 0.62 + r() * 0.18), rr = (20 + r() * 9) * s;
+      const m = 5 + Math.floor(r() * 3), ro = r() * 6.28;
+      mid.fillStyle = 'rgba(4,14,9,0.5)'; disc(mid, cx, cy, rr * 1.25);     // the worn ring of grass
+      mid.fillStyle = '#123828'; disc(mid, cx, cy, rr * 0.75);
+      const stones = [];
+      for (let i = 0; i < m; i++) {
+        const an = ro + i * Math.PI * 2 / m, sx = cx + Math.cos(an) * rr, sy = cy + Math.sin(an) * rr;
+        const sw = (5 + r() * 2) * s, sh = (7.5 + r() * 3) * s;
+        mid.fillStyle = 'rgba(2,8,5,0.55)'; mid.fillRect(sx - sw / 2 + 2.5 * s, sy - sh / 2 + 3 * s, sw, sh); // cast shadow
+        mid.fillStyle = '#1f2624'; mid.fillRect(sx - sw / 2, sy - sh / 2, sw, sh);            // the stone (≤16%)
+        mid.fillStyle = '#272d2b'; mid.fillRect(sx - sw / 2, sy - sh / 2, sw, 1.4 * s);       // its lit top edge
+        light(mid, sx, sy, dusk ? 0.12 : 0.2, 1.1 * s);                                       // the rune, dim at rest
+        stones.push([sx, sy]);
+      }
+      if (cy >= 0 && cy < h && rings.length < ringN) rings.push({ cx, cy, rr, stones });
+    }
+  });
+  // canopy clumps along both edges (MID edge structures, at MID speed)
+  const groves = k.layer('groves', { speed: 22, edge: 0.17, haze: dusk ? 0.1 : 0.06 });
+  const gw = k.edgeW('groves');
+  const clump = (c, x, y, R, r) => {
+    c.fillStyle = 'rgba(2,8,5,0.5)'; disc(c, x + R * 0.24, y + R * 0.3, R * 1.04); // cast shadow
+    const lobes = [[0, 0, 1]];
+    const n = 3 + Math.floor(r() * 4);
+    for (let i = 0; i < n; i++) { const an = r() * 6.28, d = R * (0.35 + r() * 0.35); lobes.push([Math.cos(an) * d, Math.sin(an) * d, 0.45 + r() * 0.35]); }
+    c.fillStyle = '#0e3f27';                     // lit rim (≤16%)
+    for (const [lx, ly, lr] of lobes) disc(c, x + lx - R * 0.12, y + ly - R * 0.12, R * lr);
+    c.fillStyle = MID;
+    for (const [lx, ly, lr] of lobes) disc(c, x + lx + R * 0.05, y + ly + R * 0.05, R * lr * 0.93);
+    c.fillStyle = 'rgba(4,16,10,0.6)';           // leaf hollows
+    for (let i = 0; i < n + 3; i++) disc(c, x + (r() - 0.3) * R * 0.9, y + (r() - 0.3) * R * 0.9, R * (0.1 + r() * 0.14));
+    if (r() < (storm ? 0.25 : 0.4)) light(c, x + (r() - 0.6) * R, y + (r() - 0.6) * R, 0.3, 1.2 * s); // a ward-light in the crown
+  };
+  k.wrap(groves, 51, r => {
+    for (const side of [0, 1]) {
+      const X = x => side ? W - x : x;
+      let y = r() * 20;
+      while (y < h) {
+        const R = (10 + r() * 14) * s;
+        clump(groves, X(R * 0.4 + r() * gw * 0.35), y, R, r);
+        if (r() < 0.35) clump(groves, X(gw * (0.45 + r() * 0.2)), y + R * 0.7, R * 0.6, r);
+        y += R * (0.8 + r() * 0.7);
+      }
+    }
+  });
+  // NEAR — leaf-bough silhouettes sweeping in from the edges (scalloped arcs)
+  const near = k.layer('near', { speed: 64, edge: 0.12 });
+  const nw = k.edgeW('near');
+  // one bough: a spine swept in from the edge, its upper side a row of
+  // scallops (leaf tips), its underside a softer row — one filled path
+  const bough = (c, X, y, len, reach, sag, wid) => {
+    const n = 9, P = u => [reach * Math.sin(u * Math.PI * 0.9), y + u * len - Math.sin(u * Math.PI) * sag * 0.25];
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, [px, py] = P(u), [qx, qy] = P(Math.min(1, u + 0.01)), [ox, oy] = P(Math.max(0, u - 0.01));
+      let tx = qx - ox, ty = qy - oy; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      let nx = ty, ny = -tx; if (ny > 0) { nx = -nx; ny = -ny; } // the upper side
+      pts.push({ px, py, nx, ny, w: wid * (0.2 + 0.8 * Math.sin(Math.PI * Math.min(1, 0.12 + u))) });
+    }
+    const U = (q, k2) => [X(q.px + q.nx * q.w * k2), q.py + q.ny * q.w * k2];
+    c.beginPath();
+    let [sx, sy] = U(pts[0], 1); c.moveTo(X(-6), sy); c.lineTo(sx, sy);
+    for (let i = 1; i <= n; i++) { // scalloped upper edge
+      const A = pts[i - 1], B = pts[i], m = { px: (A.px + B.px) / 2, py: (A.py + B.py) / 2, nx: (A.nx + B.nx) / 2, ny: (A.ny + B.ny) / 2, w: (A.w + B.w) / 2 };
+      const [cx, cy] = U(m, 1.55), [ex, ey] = U(B, 1); c.quadraticCurveTo(cx, cy, ex, ey);
+    }
+    for (let i = n; i >= 1; i--) { // softer underside
+      const A = pts[i], B = pts[i - 1], m = { px: (A.px + B.px) / 2, py: (A.py + B.py) / 2, nx: (A.nx + B.nx) / 2, ny: (A.ny + B.ny) / 2, w: (A.w + B.w) / 2 };
+      const [cx, cy] = U(m, -0.85), [ex, ey] = U(B, -0.55); c.quadraticCurveTo(cx, cy, ex, ey);
+    }
+    c.lineTo(X(-6), U(pts[0], -0.55)[1]); c.closePath();
+    c.fillStyle = NEAR; c.fill();
+    c.strokeStyle = '#0a2116'; c.lineWidth = 1.5 * s; // a faint lit rim on the upper leaf tips (≤9%)
+    c.beginPath(); [sx, sy] = U(pts[1], 1); c.moveTo(sx, sy);
+    for (let i = 2; i <= n - 2; i++) {
+      const A = pts[i - 1], B = pts[i], m = { px: (A.px + B.px) / 2, py: (A.py + B.py) / 2, nx: (A.nx + B.nx) / 2, ny: (A.ny + B.ny) / 2, w: (A.w + B.w) / 2 };
+      const [cx, cy] = U(m, 1.55), [ex, ey] = U(B, 1); c.quadraticCurveTo(cx, cy, ex, ey);
+    }
+    c.stroke();
+  };
+  k.wrap(near, 71, r => {
+    for (const side of [0, 1]) {
+      const X = x => side ? W - x : x;
+      let y = r() * 60;
+      while (y < h) {
+        const len = (110 + r() * 120) * s;
+        bough(near, X, y, len, nw * (0.45 + r() * 0.35), len * (0.35 + r() * 0.25), (9 + r() * 6) * s);
+        y += len * (0.75 + r() * 0.6);
+      }
+    }
+  });
+
+
+  // EVENTS (presentation only; still under reduce-flash with the scroll)
+  k.animate = (c, t, fs) => {
+    if (dusk || stage === 1) {
+      // stage 1: a stone ring lights dot by dot · stage 2: a ward dome flickers over one
+      const cyc = dusk ? 7 : 9, n = Math.floor(t / cyc), u = (t % cyc) / cyc;
+      const R = rings.length ? rings[n % rings.length] : null;
+      if (!R) return;
+      for (const y of fs.place('mid', R.cy, 60)) {
+        const v = fs.vis('mid', y); if (v <= 0) continue;
+        const dy = y - R.cy, base = c.globalAlpha;
+        if (dusk) {
+          const m = R.stones.length;
+          R.stones.forEach(([sx, sy], i) => {
+            const on = Math.max(0, Math.min(1, (u * 1.6 - i / m) * 4)) * Math.max(0, Math.min(1, (1 - u) * 5));
+            if (on <= 0) return;
+            c.globalAlpha = base * v * on; c.fillStyle = mixCol(accent, '#ffffff', 0.3);
+            c.beginPath(); c.arc(sx, sy + dy, 1.5 * s, 0, Math.PI * 2); c.fill();
+          });
+        } else {
+          const fl = u < 0.6 ? (0.55 + 0.45 * Math.sin(t * 23) * Math.sin(t * 7.3)) * Math.sin(u / 0.6 * Math.PI) : 0;
+          if (fl > 0) {
+            c.globalAlpha = base * v * 0.3 * fl; c.strokeStyle = accent; c.lineWidth = 1;
+            c.beginPath(); c.ellipse(R.cx, R.cy + dy - R.rr * 0.2, R.rr * 1.45, R.rr * 1.15, 0, Math.PI, Math.PI * 2); c.stroke();
+          }
+        }
+        c.globalAlpha = base;
+      }
+    } else if (!SETTINGS.reduceFlash) {
+      // stage 3: green sheet lightning low behind the hills — the sky lights,
+      // the actors (drawn after) never wash; peak alpha 0.08, never red
+      const cyc = 10.5, n = Math.floor(t / cyc), u = t % cyc - (2 + (n * 3.7) % 5);
+      const pulse = u > 0 && u < 0.32 ? (u < 0.08 ? 1 : u < 0.14 ? 0.35 : u < 0.2 ? 0.8 : 1 - (u - 0.2) / 0.12) : 0;
+      if (pulse > 0) {
+        const base = c.globalAlpha;
+        c.globalAlpha = base * 0.08 * pulse; c.fillStyle = '#d8f5d2';
+        c.fillRect(0, 0, W, H);
+        c.globalAlpha = base;
+      }
+    }
+  };
+};
+// the Sovereign's eye: Velmora, the First Oracle — a hooded seated figure; one pale green dot
+FLIGHTSCAPES[0].eye = { x: 0.5, y: 0.16, col: '#c6efc4' };

@@ -379,6 +379,9 @@ function uiPressAt(x, y) {
   }
   UIM.press = f < 0 ? { x: 0, y: 0, w: 0, h: 0, r: 0, px: x, py: y, t: now, up: 0, down: true }
     : { x: h[f], y: h[f + 1], w: h[f + 2], h: h[f + 3], r: h[f + 4], px: x, py: y, t: now, up: 0, down: true };
+  // the key's own sound: a registered control went down on a menu, a sheet or
+  // the pause screen (never in live combat — the pads there are weapons)
+  if (f >= 0 && typeof SFX !== 'undefined' && SFX.uiKey && (paused || (G.state !== 'play' && G.state !== 'serve'))) SFX.uiKey();
 }
 function uiRelease() {
   const p = UIM.press;
@@ -393,6 +396,7 @@ function uiSurfaceKey() {
   if (st === 'play' || st === 'serve' || st === 'resolve') return 'live';
   if (st === 'menu') return 'menu:' + menuPage + (menuPage === 'setup' ? ':' + setupStep + (pilotBrowseAll ? ':all' : '') : '');
   if (st === 'dex') return 'dex:' + (typeof dexTab === 'string' ? dexTab : '');
+  if (st === 'voyage') return 'voyage'; // THE VOYAGE: its own surface between the Forge and the next realm
   if (st === 'upgrade') return 'upgrade' + (typeof upgradeTreeOpen !== 'undefined' && upgradeTreeOpen ? ':tree' : G.forge ? (G.upgradeChoices ? ':forgehand' : ':forge') : '');
   return st;
 }
@@ -400,6 +404,7 @@ function uiSurfaceRank(k) {
   return k === 'live' ? 4 : k.startsWith('menu:modes') ? 0 : k.startsWith('dex') ? 1
     : k.startsWith('menu:setup:pilot:all') ? 1.5 : k.startsWith('menu:setup:pilot') ? 1 : k.startsWith('menu') ? 2
     : k === 'results' ? 5 : k === 'ceremony' ? 5.5 : k.startsWith('upgrade:tree') ? 7 : k.startsWith('upgrade') ? 6
+    : k === 'voyage' ? 6.5
     : k === 'gameover' ? 8 : 9;
 }
 function uiFrameBegin() {
@@ -414,7 +419,8 @@ function uiFrameBegin() {
   if (!from || !uiMotionLive()) { UIM.tr = null; return; }
   const fl = from === 'live', tl = key === 'live';
   let kind = null;
-  if (tl) kind = from.startsWith('menu') ? 'doors' : from.startsWith('upgrade') ? 'fade' : null;
+  // the voyage hands over like a launch: the map parts onto the live realm
+  if (tl) kind = from.startsWith('menu') || from === 'voyage' ? 'doors' : from.startsWith('upgrade') ? 'fade' : null;
   else if (fl) kind = key.startsWith('menu') ? 'depth' : null;
   else kind = 'depth';
   if (!kind) { UIM.tr = null; return; }
@@ -610,8 +616,6 @@ function drawBackground() {
     bgDimWash();
     return;
   }
-  ctx.drawImage(bgSky, 0, 0, W, H);
-  const par = (G.paddle.x - W / 2) / (W / 2); // parallax from paddle position
   // ---- STARFIGHTER IS A FLIGHT: once the stage is live the ground falls
   // away (the landmarks sink and fade over the first seconds — a take-off)
   // and the star field streams past, near stars racing as streaks. The
@@ -620,6 +624,15 @@ function drawBackground() {
   // written, and no gameRand is involved.
   const flight = !onMenu && G.mode === 'junkie';
   const lift = flight ? flightLift() : 0;
+  // AETHERFALL FLIGHTSCAPE (scenery.js): the realm seen from above scrolls
+  // in as the landmarks sink. Null for any realm without a painter, the
+  // other skin and the other modes — those draw exactly as before.
+  const fs = flight ? flightscapeFor(genIdx) : null;
+  // airborne over a flightscape the sky and the wash are adjacent: one
+  // pre-composited plate instead of two full screens
+  const fsBase = !!fs && lift >= 0.995;
+  ctx.drawImage(fsBase ? flightBasePlate() : bgSky, 0, 0, W, H);
+  const par = (G.paddle.x - W / 2) / (W / 2); // parallax from paddle position
   if (flight) { /* the star field streams OVER the deep wash — drawn below */
   } else if (SCENE_DARK > 0.05) for (const s of stars) {
     // stars only shine as dark as the scene allows — never at noon
@@ -636,7 +649,8 @@ function drawBackground() {
   }
   // combat contrast wash + atmosphere (one cached canvas since AFT-025) —
   // bright skies never swallow the sprites; the menu keeps its postcard look
-  if (!onMenu && bgWash) ctx.drawImage(bgWash, 0, 0, W, H);
+  if (!onMenu && bgWash && !fsBase) ctx.drawImage(bgWash, 0, 0, W, H);
+  if (fs) drawFlightscape(ctx, fs, lift, par);
   if (flight) {
     ctx.fillStyle = '#dfe6ff';
     for (let pass = 0; pass < 2; pass++) for (const s of stars) {
@@ -662,7 +676,9 @@ let bgPlate = null, bgPlateKey = '';
 function backgroundPlate() {
   // STARFIGHTER: the plate is the flown sky (no landmarks) once airborne
   const flown = G.mode === 'junkie' && flightLift() > 0.5;
-  const key = bgGen + '|' + W + 'x' + H + (flown ? '|f' : '');
+  // the realm's flightscape freezes into the flown plate (every layer, scroll 0)
+  const fs = flown && G.state !== 'menu' && G.state !== 'dex' ? flightscapeFor(regionIdx(G.level)) : null;
+  const key = bgGen + '|' + W + 'x' + H + (flown ? '|f' : '') + (fs ? '|fs' + fsBakeKey + '|' + fsWashSov : '');
   if (bgPlateKey === key && bgPlate) return bgPlate;
   bgPlateKey = key;
   bgPlate = document.createElement('canvas'); bgPlate.width = W; bgPlate.height = H;
@@ -680,6 +696,7 @@ function backgroundPlate() {
   if (!flown && SCENE_DARK > 0.05) plateStars();
   if (!flown) drawSceneryLayers(c, 0); // the far range folds into the plate too (frozen)
   if (bgWash) c.drawImage(bgWash, 0, 0, W, H);
+  if (fs) drawFlightscape(c, fs, 1, 0, { still: true });
   if (flown) plateStars(); // the flown sky's stars sit OVER its deep wash
   return bgPlate;
 }
@@ -1509,6 +1526,65 @@ function auraSprite(col) {
 const LIFE_SHEEN_FRAMES = 12;
 const lifeCache = new WeakMap(); // canvas → { [res]: layers }
 function livingArtOn() { return SKIN.id === 'aetherfall'; }
+// LIGHT CUES (state.js cueActor / the charged-bolt litT stamp): a creature's
+// OWN silhouette flashes in an effect colour — the white hit-flash path,
+// recoloured. Reads br.cueT/cueC/cueD + br.litT against G.time (so a pause
+// holds the cue); writes nothing. Returns the alpha, colour in `cueCol`.
+let cueCol = '#ffffff';
+const CUE_LIT_COL = '#d6fff7', CUE_LIT_DUR = 0.3;
+const cueTintCache = {};
+function actorCueA(br) {
+  let a = 0;
+  if (br.cueT != null) {
+    const d = br.cueD || 0.42, age = G.time - br.cueT;
+    if (age >= 0 && age < d) { const k = 1 - age / d; a = 0.88 * Math.min(1, k * 1.6); cueCol = br.cueC || '#ffffff'; }
+  }
+  if (br.litT != null) {
+    const age = G.time - br.litT;
+    if (age >= 0 && age < CUE_LIT_DUR) {
+      const la = 0.5 * (1 - age / CUE_LIT_DUR);
+      if (la > a) { a = la; cueCol = CUE_LIT_COL; }
+    }
+  }
+  return a > 0.02 ? Math.min(0.92, a) : 0;
+}
+function cueTint(col) {
+  return cueTintCache[col] || (cueTintCache[col] = AetherLife.tint(col));
+}
+// armour cracks on a casing: one jagged line per accumulated hit (persistent
+// while the casing holds) + a full gold crack flash for ~0.45s as it breaks.
+// Strokes only — no gradients, no shadowBlur.
+const CRACK_LINES = [
+  [[-0.08, -0.04], [0.14, -0.2], [0.26, -0.12], [0.42, -0.34], [0.56, -0.28], [0.72, -0.46]],
+  [[-0.08, -0.04], [-0.26, 0.06], [-0.32, 0.26], [-0.5, 0.3], [-0.6, 0.52]],
+  [[-0.08, -0.04], [0.04, 0.22], [0.22, 0.3], [0.24, 0.5], [0.4, 0.64]],
+];
+function drawArmorCracks(br, x, y, r) {
+  const hits = br.shellArmor ? (br.shellHits || 0) : br.barrier ? (br.barrierHits || 0) : 0;
+  const ct = br.crackT != null ? G.time - br.crackT : 99;
+  const flashA = ct >= 0 && ct < 0.45 ? 1 - ct / 0.45 : 0;
+  const n = flashA > 0 && !br.shellArmor && !br.barrier ? 3 : Math.min(3, hits);
+  if (!n) return;
+  const rot = (br.wobble || 0) * 2.1;
+  const c = Math.cos(rot), s = Math.sin(rot);
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.lineWidth = pass ? 1.4 : 3.2;
+    ctx.strokeStyle = pass ? (flashA > 0 ? '#fff3c4' : '#e8eef2') : 'rgba(10,12,24,0.7)';
+    ctx.globalAlpha = pass ? Math.min(1, 0.7 + flashA * 0.3) : 0.6;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const L = CRACK_LINES[i];
+      for (let j = 0; j < L.length; j++) {
+        const px = x + (L[j][0] * c - L[j][1] * s) * r, py = y + (L[j][0] * s + L[j][1] * c) * r;
+        if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 function lifeCanvas(R) { const c = document.createElement('canvas'); c.width = c.height = R; return c; }
 function lifeSil(img, color, filter, R) {
   const c = lifeCanvas(R), q = c.getContext('2d');
@@ -1693,8 +1769,10 @@ function lifePrepass() {
       if (!L) continue;
       const side = (br.face || 1) < 0 ? 1 : 0;
       const hitF = br.flash > 0.3 ? Math.min(0.92, (br.flash - 0.3) * 1.5) : 0;
+      const cueA = actorCueA(br); // LIGHT CUES: the flash uniform, recoloured
       slot = AetherLife.render(img, br.poke.id, s * ds, 0, { dyn: lifeDrive(br, s),
-        tex: lifeTex(img, L, side), sheen: lifeSheenAt(L, lifeSheenT(br.wobble)), flash: hitF });
+        tex: lifeTex(img, L, side), sheen: lifeSheenAt(L, lifeSheenT(br.wobble)),
+        flash: cueA > hitF ? cueA : hitF, tint: cueA > hitF ? cueTint(cueCol) : null });
     } else if (bare === 2) slot = AetherLife.render(img, br.poke.id, s * ds, 0, { dyn: lifeDrive(br, s, true) });
     else slot = AetherLife.render(img, br.poke.id, s * ds, lifeClock(br), {});
     if (slot) lifePreMap.set(br, slot);
@@ -1709,7 +1787,9 @@ function lifePrepass() {
     const dyn = lifeDrive(br, s, true), id = br.poke.id, R = s * ds;
     const ph = br.phase || 1;
     const glow = br.flash > 0.3 ? Math.min(1, (br.flash - 0.3) * 0.9) : 0;
-    const body = AetherLife.render(img, id, R, 0, { dyn, tex: lifeTex(img, L, 0), sheen: lifeSheenAt(L, lifeSheenT(br.wobble, 4.2)), flash: glow });
+    const cueA = actorCueA(br) * 0.8; // LIGHT CUES on a Sovereign: a touch softer
+    const body = AetherLife.render(img, id, R, 0, { dyn, tex: lifeTex(img, L, 0), sheen: lifeSheenAt(L, lifeSheenT(br.wobble, 4.2)),
+      flash: cueA > glow ? cueA : glow, tint: cueA > glow ? cueTint(cueCol) : null });
     if (!body) continue;
     lifeBossPre.set(br, { body,
       shadow: AetherLife.render(img, id, R * 0.5, 0, { dyn, meshR: R, flash: 1, tint: [0.02, 0.04, 0.09] }),
@@ -1927,6 +2007,11 @@ function drawBossMon(br, x, y) {
     ctx.globalAlpha = phased * introAlpha * (br.flash - 0.3) * 0.9;
     ctx.drawImage(flashS, -s / 2, -s / 2, s, s);
     ctx.globalCompositeOperation = 'source-over';
+  }
+  const cueB = ok ? actorCueA(br) * 0.8 : 0; // LIGHT CUES: the Sovereign's own shape, recoloured
+  if (cueB) {
+    const sil = getSilhouette(br.poke.id, cueCol);
+    if (sil) { ctx.globalAlpha = phased * introAlpha * cueB; ctx.drawImage(sil, -s / 2, -s / 2, s, s); }
   }
   ctx.restore();
   }
@@ -2313,6 +2398,16 @@ function drawBricks() {
             ctx.globalAlpha = a0;
           }
         }
+        if (!animated) { // LIGHT CUES: the same silhouette path in the effect's colour
+          const cueA = actorCueA(br);
+          const sil = cueA ? getSilhouette(br.poke.id, cueCol) : null;
+          if (sil) {
+            const a0 = ctx.globalAlpha;
+            ctx.globalAlpha = a0 * cueA;
+            ctx.drawImage(sil, -s2 / 2, -s2 / 2, s2, s2);
+            ctx.globalAlpha = a0;
+          }
+        }
         ctx.restore();
       } else {
         drawGlyph(ctx, SKIN.strings.dexGlyph, x, y, br.h * 0.4, '#ffffff33');
@@ -2413,6 +2508,7 @@ function drawBricks() {
         ctx.beginPath(); ctx.arc(x, yb, s2 * 0.64, 0.4, Math.PI - 0.4); ctx.stroke();
         drawGlyph(ctx, 'laser', x, yb - s2 * 0.74, 4.5, '#4dd0e1');
       }
+      if (br.crackT != null) drawArmorCracks(br, x, yb, s2 * 0.5); // LIGHT CUES: armour shows its cracks
       ctx.restore();
       continue;
     }
@@ -2535,6 +2631,16 @@ function drawBricks() {
       roundRect(x - hw, y - hh, br.w, br.h, rad);
       ctx.fillStyle = `rgba(255,255,255,${(br.flash - 0.4) * 0.8})`;
       ctx.fill();
+    }
+    { // LIGHT CUES on a boxed card: its frame lights in the effect colour
+      const cueA = actorCueA(br);
+      if (cueA) {
+        const a0 = ctx.globalAlpha;
+        roundRect(x - hw, y - hh, br.w, br.h, rad);
+        ctx.globalAlpha = a0 * cueA * 0.32; ctx.fillStyle = cueCol; ctx.fill();
+        ctx.globalAlpha = a0 * cueA; ctx.strokeStyle = cueCol; ctx.lineWidth = 2.6; ctx.stroke();
+        ctx.globalAlpha = a0;
+      }
     }
     // (bosses `continue` above — the old `if (br.isBoss)` nameplate/bar that
     // lived here was unreachable and is gone, AFT-025b)
@@ -11462,6 +11568,207 @@ function drawAetherArtLoading() {
   ctx.restore();
 }
 
+// ============================================================
+//  THE VOYAGE (2026-12-12) — the journey map between realms
+// ============================================================
+// The nine realms as a serpentine route — three rows, one per act — each
+// node in its realm's accent: cleared realms lit, the next one breathing.
+// The vessel travels the leg from the realm just cleared to the next; the
+// next realm's name lands under the map with one line beneath it. Driven by
+// G.voyage.t (sim time, advanced only by update()), so the screenshot freeze
+// holds a frame; reduce-flash draws one STATIC frame (vessel already
+// arrived, no breathing, no fade). Kit primitives + baked sprites only: no
+// per-frame gradients, no shadowBlur. Render and the gate share the layout.
+function voyageLayout() {
+  const L = SAFE_L, R = W - SAFE_R, T = SAFE_T, B = H - SAFE_B;
+  const short = H < 520;
+  const nameSize = W < 560 ? 24 : short ? 22 : 30;
+  const subSize = W < 560 ? UI.label : UI.title;
+  const textH = nameSize + 14 + subSize + 4;
+  const gap = short ? 14 : 26;           // card → name
+  const padY = short ? 12 : Math.max(24, H * 0.06);
+  const availW = R - L - UI.gut * 2, availH = B - T - padY * 2 - gap - textH;
+  // the route grid: 3 columns × 3 rows; turns bulge past the outer columns
+  const nodeR = Math.max(8, Math.min(13, Math.min(availW, availH) * 0.035));
+  const bulge = Math.max(14, Math.min(42, availW * 0.07));
+  const sideM = bulge + nodeR + 22;
+  const dx = Math.max(40, Math.min(170, (availW - 2 * sideM) / 2));
+  const vsEst = W >= 900 && H >= 640 ? 60 : 48, topM = nodeR + 14 + vsEst * 0.85, botM = nodeR + 22; // the vessel rides ABOVE the route
+  const dy = Math.max(30, Math.min(130, (availH - topM - botM) / 2));
+  const box = { w: 2 * dx + 2 * sideM, h: 2 * dy + topM + botM };
+  const total = box.h + gap + textH;
+  box.x = L + (R - L - box.w) / 2;
+  box.y = T + padY + Math.max(0, (B - T - padY * 2 - total) / 2);
+  const cx = box.x + box.w / 2, cy = box.y + topM + dy;
+  const nodes = [];
+  for (let i = 0; i < 9; i++) {
+    const row = Math.floor(i / 3), c = i % 3, col = row % 2 ? 2 - c : c;
+    nodes.push({ x: cx + (col - 1) * dx, y: cy + (row - 1) * dy });
+  }
+  const vesselS = Math.round(Math.max(38, Math.min(vsEst, Math.min(dx, dy) * 0.62)));
+  const textY = box.y + box.h + gap;
+  return { box, nodes, nodeR, bulge, dx, dy, vesselS, nameSize, subSize,
+    nameY: textY + nameSize / 2, subY: textY + nameSize + 14 + subSize / 2, barY: textY + nameSize + 5 };
+}
+// the quadratic leg i → i+1 (straight within a row, a bulging turn between rows)
+function voyageLeg(VL, i) {
+  const a = VL.nodes[i], b = VL.nodes[i + 1];
+  if (Math.abs(a.y - b.y) < 1) return { a, b, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  const side = a.x > VL.nodes[4].x ? 1 : -1;
+  return { a, b, c: { x: a.x + side * VL.bulge * 2, y: (a.y + b.y) / 2 } };
+}
+function voyageAt(leg, u) {
+  const v = 1 - u;
+  return {
+    x: v * v * leg.a.x + 2 * v * u * leg.c.x + u * u * leg.b.x,
+    y: v * v * leg.a.y + 2 * v * u * leg.c.y + u * u * leg.b.y,
+    tx: 2 * v * (leg.c.x - leg.a.x) + 2 * u * (leg.b.x - leg.c.x),
+    ty: 2 * v * (leg.c.y - leg.a.y) + 2 * u * (leg.b.y - leg.c.y),
+  };
+}
+function voyageVesselImage() {
+  const pil = pilotInfo();
+  const img = pil.id > 0 ? (affinityVesselSprite(pil.id, false, false) || affinityVesselImage(pil.id, false, true))
+    : affinityVesselImage(0);
+  return img && img.complete !== false && (img.naturalWidth || img.width) ? { img, id: pil.id } : null;
+}
+function drawVoyage() {
+  const V = G.voyage;
+  const gens = SKIN.gens || [];
+  const to = V ? V.to : regionIdx(G.level), from = V ? V.from : Math.max(0, to - 1);
+  const gen = gens[to] || gens[0] || { name: '', accent: '#80d8ff' };
+  const acc = gen.accent || '#80d8ff';
+  const still = !!SETTINGS.reduceFlash;
+  const t = still ? VOYAGE_DUR : Math.max(0, V ? V.t : VOYAGE_DUR);
+  const VL = voyageLayout();
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  const T0 = 0.35, TD = 1.7; // the leg: 0.35s → 2.05s
+  const u = ease(clamp01((t - T0) / TD));
+  const arriveT = t - (T0 + TD);
+  const arrived = u >= 1;
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  uiStage(acc); // opaque deep backdrop, warmed by the realm ahead
+  const enter = uiEnter(t, 0.3);
+  ctx.globalAlpha = enter.a;
+  ctx.translate(0, enter.dy);
+  // the map's glass card
+  const bx = VL.box;
+  uiPanel(bx.x, bx.y, bx.w, bx.h, { soft: true, accent: acc, r: 18 });
+  uiSheen(bx, 18);
+  // ---- the route: a quiet dashed path the whole way, lit where travelled
+  const legs = [];
+  for (let i = 0; i < 8; i++) legs.push(voyageLeg(VL, i));
+  ctx.lineCap = 'round';
+  ctx.setLineDash([3, 7]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const g of legs) { ctx.moveTo(g.a.x, g.a.y); ctx.quadraticCurveTo(g.c.x, g.c.y, g.b.x, g.b.y); }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 3;
+  for (let i = 0; i < from && i < legs.length; i++) { // legs already flown
+    const g = legs[i];
+    ctx.strokeStyle = (gens[i] && gens[i].accent) || UI.player;
+    ctx.globalAlpha = enter.a * 0.75;
+    ctx.beginPath(); ctx.moveTo(g.a.x, g.a.y); ctx.quadraticCurveTo(g.c.x, g.c.y, g.b.x, g.b.y); ctx.stroke();
+  }
+  const leg = legs[Math.min(from, legs.length - 1)];
+  if (leg && from < to && u > 0) { // the leg being flown, drawn up to the vessel
+    ctx.strokeStyle = (gens[from] && gens[from].accent) || UI.player;
+    ctx.globalAlpha = enter.a * 0.9;
+    ctx.beginPath(); ctx.moveTo(leg.a.x, leg.a.y);
+    for (let k = 1; k <= 16; k++) { const p = voyageAt(leg, u * k / 16); ctx.lineTo(p.x, p.y); }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = enter.a;
+  ctx.lineCap = 'butt';
+  // ---- the nine realms
+  const breathe = still ? 0.5 : 0.5 + 0.5 * Math.sin(t * 4.2);
+  for (let i = 0; i < VL.nodes.length; i++) {
+    const n = VL.nodes[i], col = (gens[i] && gens[i].accent) || UI.sub;
+    const lit = i <= from || (i === to && arrived);
+    const r = VL.nodeR;
+    if (i === to) { // the next realm calls: a breathing light, then it is reached
+      ctx.globalAlpha = enter.a * (arrived ? 0.6 : 0.28 + 0.3 * breathe);
+      const d = r * (arrived ? 6 : 4.6 + breathe);
+      ctx.drawImage(uiGlowDisc(col), n.x - d / 2, n.y - d / 2, d, d);
+      ctx.globalAlpha = enter.a;
+    }
+    ctx.beginPath(); ctx.arc(n.x, n.y + 1.5, r, 0, Math.PI * 2); // the node's lip
+    ctx.fillStyle = UI_LIP; ctx.fill();
+    ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+    if (lit) {
+      ctx.fillStyle = col; ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; // top-lit: a small highlight, not a gradient
+      ctx.beginPath(); ctx.arc(n.x - r * 0.28, n.y - r * 0.32, r * 0.36, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(8,12,28,0.92)'; ctx.fill();
+      ctx.lineWidth = i === to ? 2 + breathe : 1.4;
+      ctx.strokeStyle = i === to ? col : col + '55';
+      ctx.stroke();
+    }
+    if (i === to && arrived && !still && arriveT < 0.6) { // the arrival ring opens once
+      const k = arriveT / 0.6;
+      ctx.globalAlpha = enter.a * (1 - k) * 0.9;
+      ctx.strokeStyle = col; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(n.x, n.y, r + 4 + 26 * (1 - Math.pow(1 - k, 2)), 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = enter.a;
+    }
+  }
+  // ---- the vessel on the route
+  if (leg) {
+    const p = from < to ? voyageAt(leg, u) : { x: VL.nodes[to].x, y: VL.nodes[to].y, tx: 1, ty: 0 };
+    const vs = VL.vesselS;
+    const lean = still || arrived ? 0 : Math.max(-0.45, Math.min(0.45, Math.atan2(p.tx, -p.ty) * 0.35));
+    const hover = still ? 0 : Math.sin(t * 5) * 1.5;
+    const vx = p.x, vy = p.y - vs * 0.42 + hover; // it rides just above the route
+    if (!still && !arrived && u > 0.02) { // a short wake of fading motes behind it
+      ctx.fillStyle = (gens[from] && gens[from].accent) || UI.player;
+      for (let k = 1; k <= 5; k++) {
+        const q = voyageAt(leg, Math.max(0, u - k * 0.035));
+        ctx.globalAlpha = enter.a * 0.5 * (1 - k / 6);
+        ctx.beginPath(); ctx.arc(q.x, q.y, 2.4 - k * 0.3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = enter.a;
+    }
+    ctx.globalAlpha = enter.a * 0.55;
+    ctx.drawImage(uiGlowDisc(acc), vx - vs * 0.8, vy - vs * 0.8, vs * 1.6, vs * 1.6);
+    ctx.globalAlpha = enter.a;
+    const V2 = voyageVesselImage();
+    ctx.save();
+    ctx.translate(vx, vy); ctx.rotate(lean);
+    if (V2) {
+      if (V2.id > 0) { // a baked silhouette as the drop shadow (depth, not a blur)
+        const sh = getSilhouette(V2.id, '#060a18');
+        if (sh) { ctx.globalAlpha = enter.a * 0.35; ctx.drawImage(sh, -vs / 2 + 3, -vs / 2 + 5, vs, vs); ctx.globalAlpha = enter.a; }
+      }
+      ctx.drawImage(V2.img, -vs / 2, -vs / 2, vs, vs);
+    } else { // art still streaming: the authored chevron stands in
+      ctx.fillStyle = '#cfd8dc';
+      ctx.beginPath(); ctx.moveTo(0, -vs * 0.36); ctx.lineTo(vs * 0.4, vs * 0.22); ctx.lineTo(0, vs * 0.1);
+      ctx.lineTo(-vs * 0.4, vs * 0.22); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+  // ---- the realm ahead: its name, one accent bar, one line
+  const nk = still ? 1 : clamp01((t - 0.5) / 0.35), ne = 1 - Math.pow(1 - nk, 3);
+  ctx.globalAlpha = enter.a * ne;
+  ctx.translate(0, (1 - ne) * 10);
+  fitLabel(gen.name, W / 2, VL.nameY, { size: VL.nameSize, min: 14, weight: 900, color: UI.ink, maxW: W - SAFE_L - SAFE_R - UI.gut * 2 });
+  ctx.fillStyle = acc;
+  ctx.fillRect(W / 2 - 26, VL.barY, 52, 3);
+  fitLabel('REALM ' + (to + 1) + ' OF ' + (gens.length || 9), W / 2, VL.subY,
+    { size: VL.subSize, min: 9, weight: 700, color: UI.sub, maxW: W - SAFE_L - SAFE_R - UI.gut * 2 });
+  ctx.restore();
+  // a hairline names the auto-advance (wordless; static frames carry none)
+  if (!still && V) {
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(0, SAFE_T, W, 2);
+    ctx.fillStyle = acc; ctx.fillRect(0, SAFE_T, W * clamp01(t / VOYAGE_DUR), 2);
+  }
+}
+
 function drawOverlays() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (G.state === 'menu') { drawMenu(); }
@@ -11616,6 +11923,13 @@ function render() {
   // lands). Collected under the suite and the ?zones overlay; null in play.
   actorLabelLog = (ZONE_DEBUG || (typeof window !== 'undefined' && window.__SUITE)) ? [] : null;
   surfaceLog = actorLabelLog ? [] : null; // AFT-021 P2: the surface registry rides the same switch
+  if (G.state === 'voyage') { // THE VOYAGE is a whole screen: no world, no HUD behind it
+    drawVoyage();
+    uiFlushRings();
+    uiDrawTransition();
+    drawCursor();
+    return;
+  }
   ctx.save();
   if (G.dramaticT > 0) { // last-brick slow-mo zoom
     const z = 1 + 0.035 * Math.sin(Math.min(1, (0.9 - G.dramaticT) / 0.25) * Math.PI / 2);

@@ -91,7 +91,7 @@ function tickEffects(dt) {
     // the L15 surge probe ran 130s vs the 66s median)
     if (G.megaT <= 0 && pathLvl('surge') >= 2) {
       G.afterglowT = 6;
-      addFloater(G.paddle.x, shipY() - 64, lex('MEGA AFTERGLOW'), '#ffd54f', 13);
+      procName('afterglow', G.paddle.x, shipY() - 64, lex('MEGA AFTERGLOW'), '#ffd54f', 13);
     }
   }
   else if (G.state === 'play') gainMega(dt * starterMod('megaPassive', 0), 'passive');
@@ -175,7 +175,8 @@ function tickEffects(dt) {
       const counter = dom && Object.keys(TYPE_COLORS).find(t => (EFFECTIVE[t] || []).includes(dom));
       if (counter) {
         if (counter !== attackElement()) {
-          addFloater(G.paddle.x, shipY() - 66, 'ASCENSION · ' + counter.toUpperCase(), TYPE_COLORS[counter], 12);
+          procName('ascension', G.paddle.x, shipY() - 66, 'ASCENSION · ' + typeLabel(counter), TYPE_COLORS[counter], 12);
+          shimmerFx(G.paddle.x, shipY(), TYPE_COLORS[counter], 26);
           sparkle(G.paddle.x, shipY() - 20, 4, false);
         }
         G.ballElement = counter;
@@ -600,7 +601,7 @@ function starterStrikeTargets(source, count, dmg, element, color, label) {
     .slice(0, count);
   if (!targets.length) return;
   ringFx(sx, sy, color, 5, 74, 3, 0.34);
-  addFloater(sx, sy - source.h / 2 - 12, label, color, 12);
+  procName('strike:' + label, sx, sy - source.h / 2 - 12, label, color, 12);
   for (const target of targets) {
     const tx = target.bx + G.fx, ty = target.by + G.fy;
     ringFx(tx, ty, color, 3, 30, 2, 0.25);
@@ -618,8 +619,9 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     br.flash = 0.65; generator.flash = 0.8;
     if (!br.shieldHintT || G.time > br.shieldHintT) {
       br.shieldHintT = G.time + 1.2;
-      addFloater(sx, sy - 18, 'SHIELDED', cbSafeColor('shieldGood'), 11);
+      glanceFx(sx, sy, cbSafeColor('shieldGood')); // the shot glances off the generator's ward
       ringFx(sx, sy, cbSafeColor('shieldGood'), 4, 32, 2, 0.25);
+      cueActor(br, cbSafeColor('shieldGood'), 0.3);
     }
     return;
   }
@@ -1205,7 +1207,8 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       if (G.haloKills >= need) {
         G.haloKills = 0;
         if (tryShieldGain('halo')) {
-          addFloater(G.paddle.x, shipY() - 30, 'HALO WARD +1', '#fff59d', 12);
+          procName('halo', G.paddle.x, shipY() - 30, 'HALO WARD +1', '#fff59d', 12);
+          shimmerFx(G.paddle.x, shipY(), '#fff59d');
           SFX.power();
         }
       }
@@ -1686,7 +1689,7 @@ function collectPickup(pu) {
     burst(pu.x, pu.y, TYPE_COLORS[pu.p.t], 16, 200);
     // PRISM SCALE proc: the extended clock is announced AT the pickup — the
     // tier stops being an invisible multiplier on a timer nobody reads
-    if (upgN('attune')) addFloater(pu.x, pu.y - 22, 'ATTUNED · +50% DURATION', '#4dd0e1', 11);
+    if (upgN('attune')) procName('attune', pu.x, pu.y - 22, 'ATTUNED · +50% DURATION', '#4dd0e1', 11);
     celestialSector('t');   // CELESTIAL GUARDIAN: a type event
     const strong = (EFFECTIVE[pu.p.t] || []).slice(0, 3).map(typeLabel).join(', ');
     setAnnounce(pu.p.t, TYPE_COLORS[pu.p.t], typeLabel(pu.p.t) + ' ' + ((SKIN.strings && SKIN.strings.orbWord) || 'BALL'),
@@ -2605,7 +2608,7 @@ function radiantPulse() {
     if (Math.hypot(s.x - px, s.y - py) < 170) { s.dead = true; cleared++; }
   }
   ringFx(px, py, '#fff59d', 6, 150, 4, 0.45);
-  if (cleared) addFloater(px, py - 58, 'RADIANT WARD!', '#fff59d', 12);
+  if (cleared) procName('radiantWard', px, py - 58, 'RADIANT WARD!', '#fff59d', 12);
   SFX.shield();
 }
 function absorbHit(x, y, shotType = null, volleyId = null) {
@@ -2620,10 +2623,10 @@ function absorbHit(x, y, shotType = null, volleyId = null) {
   if (upgN('mirror') && shotType && G.facets.length < 3 && G.lastFacetVolley !== facetVolley) {
     G.lastFacetVolley = facetVolley;
     G.facets.push(shotType);
-    addFloater(G.paddle.x, y - 74, 'FACET STORED ' + G.facets.length + '/3', '#80cbc4', 11);
+    tickFx(G.paddle.x, y - 40, '#80cbc4'); // a facet banks: one pip in the mirror's colour
   }
   celestialSector('s'); // CELESTIAL GUARDIAN: shield events fill a sector
-  addFloater(G.paddle.x, y - 46, 'SHIELD!', cbSafeColor('shieldGood'), 15);
+  shimmerFx(G.paddle.x, y, cbSafeColor('shieldGood'), 32); // the ward shimmers where it ate the hit
   burst(x, y, cbSafeColor('shieldGood'), 18, 240, 0.5);
   ringFx(G.paddle.x, y, cbSafeColor('shieldSoft'), 6, 64, 3, 0.4);
   // AFT-027: a ward eating a hit is a SAVE — glassy crack, a small kick and
@@ -2635,7 +2638,7 @@ function absorbHit(x, y, shotType = null, volleyId = null) {
   if (upgN('reactive') && G.megaT <= 0) {
     gainMega(0.15, 'reactive');
     G.surgeFlash = 1;
-    addFloater(G.paddle.x, y - 64, lex('+15% MEGA'), '#dce775', 12);
+    glintFx(G.paddle.x, y - 20, '#ffd54f', 3, 22); // the break feeds the Surge: gold glints on the rig
   }
   webGuardianCharge(); // GUARDIAN ANGEL counts shield saves
   return true;
@@ -2699,7 +2702,7 @@ function crownRelease() { // CROWNED RELIC: a full charge / Mega ignition fans t
   const n = 1 + G.relicBank;
   G.relicBank = 0;
   for (let i = 0; i < n; i++) launchRelic(true, i, n);
-  addFloater(G.paddle.x, shipY() - 58, 'RELIC CROWN ×' + n, '#ec407a', 14);
+  procName('relicCrown', G.paddle.x, shipY() - 58, 'RELIC CROWN ×' + n, '#ec407a', 14);
 }
 function updateRelics(dt) {
   if (!G.relics.length) return;
@@ -2776,13 +2779,13 @@ function webRelicProcs(ev) {
       G.rescueN = 0;
       if (tryShieldGain('rescue')) {
         ringFx(G.paddle.x, shipY(), '#ff8a80', 5, 54, 3, 0.4);
-        addFloater(G.paddle.x, shipY() - 34, 'WARDING ORBIT!', '#ff8a80', 12);
+        procName('wardingOrbit', G.paddle.x, shipY() - 34, 'WARDING ORBIT!', '#ff8a80', 12);
         SFX.shield();
       }
     }
     if (upgN('shepherd') && G.cometSeeds < 3) {
       G.cometSeeds++;
-      addFloater(G.paddle.x, shipY() - 22, 'SEED ' + G.cometSeeds + '/3', '#ffab91', 10);
+      tickFx(G.paddle.x, shipY() - 22, '#ffab91'); // a comet seed banks
     }
     celestialSector('e');
   } else if (ev === 'intercept') {
@@ -2795,7 +2798,7 @@ function launchSalvageDrones() {
     // eat the next enemy shots aimed at you — never a free blaster
     if (G.salvageStored < 2) {
       G.salvageStored++;
-      addFloater(G.paddle.x, shipY() - 46, 'DRONES ON STATION ×' + G.salvageStored, '#ea80fc', 12);
+      tickFx(G.paddle.x, shipY() - 30, '#ea80fc'); // a drone takes station
       tone(720, 0.1, 'sine', 0.05, 140);
     }
     return;
@@ -2804,7 +2807,7 @@ function launchSalvageDrones() {
   for (const dir of [-1, 1]) {
     G.missiles.push({ x: G.paddle.x + dir * 26, y: shipY() - 8, vx: dir * 200, vy: -260, tier: 1, drone: true, element: el });
   }
-  addFloater(G.paddle.x, shipY() - 46, 'SALVAGE VOLLEY!', '#ea80fc', 12);
+  procName('salvage', G.paddle.x, shipY() - 46, 'SALVAGE VOLLEY!', '#ea80fc', 12);
   SFX.missile();
 }
 // GUARDIAN ANGEL (fusion): potions, relic INTERCEPTS, and shield saves each
@@ -2821,10 +2824,10 @@ function webGuardianCharge() {
     ringFx(G.paddle.x, shipY(), '#b9f6ca', 12, 230, 6, 0.7);
     ringFx(G.paddle.x, shipY(), '#f8bbd0', 8, 160, 4, 0.55);
     sparkle(G.paddle.x, shipY() - 30, 10, true);
-    addFloater(G.paddle.x, shipY() - 70, 'GUARDIAN ANGEL!', '#b9f6ca', 16);
+    procName('guardianAngel', G.paddle.x, shipY() - 70, 'GUARDIAN ANGEL!', '#b9f6ca', 16);
     SFX.mega();
   } else {
-    addFloater(G.paddle.x, shipY() - 30, 'GUARDIAN ' + G.guardCharge + '/8', '#b9f6ca', 10);
+    tickFx(G.paddle.x, shipY() - 30, '#b9f6ca'); // one step toward the angel
   }
 }
 // METEOR MATRIX (fusion): a delayed rain of six typed strikes across the
@@ -2832,7 +2835,7 @@ function webGuardianCharge() {
 // a build achievement, never a free rider on every charge.
 function beginMeteorRain() {
   G.meteorRain = { n: 6, t: 0.15, element: attackElement() };
-  addFloater(G.paddle.x, shipY() - 74, 'METEOR MATRIX!', '#40c4ff', 14);
+  procName('meteor', G.paddle.x, shipY() - 74, 'METEOR MATRIX!', '#40c4ff', 14);
 }
 // the wave's most useful attacking elements: up to n types that are super-
 // effective against the most common living enemy types (ascension,
@@ -2867,7 +2870,7 @@ function classicFusionReleases() {
   if (upgN('lance') && G.shieldCharges > 0) {
     G.shieldCharges--;
     G.lanceT = megaDur();
-    addFloater(G.paddle.x, shipY() - 72, 'AEGIS LANCE!', '#d4e157', 14);
+    procName('lance', G.paddle.x, shipY() - 72, 'AEGIS LANCE!', '#d4e157', 14);
     SFX.shield();
   }
   fusionChargeReleases(1);
@@ -2893,7 +2896,7 @@ function cataclysmNova() {
   G.shake = Math.min(G.shake + 9, 15);
   ringFx(G.paddle.x, shipY(), col, 14, Math.max(W, H) * 0.75, 7, 0.9);
   ringFx(G.paddle.x, shipY(), '#fff3e0', 8, Math.max(W, H) * 0.5, 5, 0.7);
-  addFloater(G.paddle.x, shipY() - 80, 'CATACLYSM CORE!', '#ffab40', 17);
+  procName('cataclysm', G.paddle.x, shipY() - 80, 'CATACLYSM CORE!', '#ffab40', 17);
   SFX.mega();
   noiseBurst(0.35, 0.12);
 }
@@ -2905,7 +2908,7 @@ function releaseComets() {
     G.missiles.push({ x: G.paddle.x + (i - 1) * 20, y: shipY() - 6,
       vx: (i - 1) * 190, vy: -230, tier: 1, drone: true, comet: true, element: el });
   }
-  addFloater(G.paddle.x, shipY() - 58, 'COMET SHEPHERD ×' + G.cometSeeds, '#ffab91', 13);
+  procName('shepherd', G.paddle.x, shipY() - 58, 'COMET SHEPHERD ×' + G.cometSeeds, '#ffab91', 13);
   G.cometSeeds = 0;
   SFX.missile();
 }
@@ -2919,7 +2922,7 @@ function releaseFacets() {
       shape: G.mode === 'junkie' ? pilotInfo().shape : null,
       tier: G.mode === 'junkie' ? G.starterLvl : 1 });
   }
-  addFloater(G.paddle.x, shipY() - 58, 'MIRROR SPECTRUM ×' + n, '#80cbc4', 13);
+  procName('mirror', G.paddle.x, shipY() - 58, 'MIRROR SPECTRUM ×' + n, '#80cbc4', 13);
   G.facets = [];
   SFX.laser();
 }
@@ -2933,7 +2936,7 @@ function releaseBatteryBeam() {
     element: G.mode === 'junkie' ? attackElement() : null,
     shape: G.mode === 'junkie' ? pilotInfo().shape : null,
     tier: G.mode === 'junkie' ? G.starterLvl : 1 });
-  addFloater(G.paddle.x, shipY() - 58, 'BULWARK COUNTERBEAM!', '#a5d6a7', 13);
+  procName('counterbeam', G.paddle.x, shipY() - 58, 'BULWARK COUNTERBEAM!', '#a5d6a7', 13);
   ringFx(G.paddle.x, shipY() - 40, '#a5d6a7', 6, 70, 4, 0.4);
   SFX.laser();
   tone(140, 0.2, 'sawtooth', 0.07, 90);
@@ -2956,7 +2959,7 @@ function chorusRecord(t) {
     sparkle(bx, by, 4, false);
     damageBrick(br, 2, bx, by, el);
   }
-  addFloater(G.paddle.x, shipY() - 66, 'BESTIARY CHORUS!', '#f48fb1', 14);
+  procName('chorus', G.paddle.x, shipY() - 66, 'BESTIARY CHORUS!', '#f48fb1', 14);
   SFX.gotcha();
 }
 // CELESTIAL GUARDIAN (apex): three halo sectors — type (T), shield (S) and
@@ -2984,7 +2987,7 @@ function celestialSector(k) {
     if (br.dead) continue;
     if (br.shellArmor) {
       br.shellArmor = false;
-      addFloater(br.bx + G.fx, br.by + G.fy - br.h / 2 - 10, 'SHELL CRACKED!', '#ffd54f', 11);
+      crackFx(br, br.bx + G.fx, br.by + G.fy);
     } else if (br.armored) {
       damageBrick(br, 1, br.bx + G.fx, br.by + G.fy, el, { noMega: true });
     }
@@ -2995,7 +2998,7 @@ function celestialSector(k) {
   G.resistStreak = 0;
   ringFx(G.paddle.x, shipY(), col, 12, 240, 6, 0.75);
   ringFx(G.paddle.x, shipY(), '#e1bee7', 8, 170, 4, 0.6);
-  addFloater(G.paddle.x, shipY() - 80, 'CELESTIAL GUARDIAN!', '#b388ff', 16);
+  procName('celestial', G.paddle.x, shipY() - 80, 'CELESTIAL GUARDIAN!', '#b388ff', 16);
   SFX.mega();
 }
 
@@ -3033,7 +3036,7 @@ function loseLife(cause = 'MISSED BALL', shot = null) {
   const dodge = starterMod('dodge', 0);
   if (dodge && gameRand() < dodge) {
     G.invuln = Math.max(G.invuln, 1.1);
-    addFloater(G.paddle.x, shipY() - 42, 'PHASE SHIFT!', '#b388ff', 16);
+    procName('phaseShift', G.paddle.x, shipY() - 42, 'PHASE SHIFT!', '#b388ff', 16);
     ringFx(G.paddle.x, shipY(), '#b388ff', 6, 78, 3, 0.45);
     tone(540, 0.18, 'sine', 0.06, 220);
     return;
@@ -3050,7 +3053,7 @@ function loseLife(cause = 'MISSED BALL', shot = null) {
     ringFx(G.paddle.x, shipY(), '#ffea00', 10, 190, 6, 0.6);
     ringFx(G.paddle.x, shipY(), '#69f0ae', 6, 120, 4, 0.5);
     burst(G.paddle.x, shipY(), '#ffea00', 30, 360, 0.7);
-    addFloater(G.paddle.x, shipY() - 58, 'IMMORTAL REACTOR!', '#ffea00', 16);
+    procName('reactor', G.paddle.x, shipY() - 58, 'IMMORTAL REACTOR!', '#ffea00', 16);
     G.shake = Math.min(G.shake + 8, 14);
     SFX.mega();
     return;
@@ -3245,7 +3248,7 @@ function subAbility(br2) {
   br2.openT = 2.4;
   br2.openHit = false; // fresh ×1.2 flag for this window
   ringFx(br2.bx + G.fx, br2.by + G.fy, '#ffd54f', 6, 58, 3, 0.4); // guard ring shatters outward
-  addFloater(br2.bx + G.fx, br2.by + G.fy - br2.h / 2 - 44, 'OPENING!', '#ffd54f', 15);
+  cueActor(br2, '#ffd54f', 0.7); // the guard drops: the sentinel's own silhouette flares gold
 }
 // ---- SENTINEL choreography: the trio cycles through THREE formations on
 // one clock — a rotating triangle, a sweeping battle line, and spread
@@ -5493,6 +5496,9 @@ function nearestBrick(x, y) {
 }
 
 function update(dt) {
+  // THE VOYAGE (state.js): the next realm is already built and checkpointed;
+  // nothing simulates or ticks while the map plays — not even G.time
+  if (G.state === 'voyage') { updateVoyage(dt); return; }
   G.time += dt;
   const ts = timeScale();
   const d = diff();
@@ -5657,7 +5663,7 @@ function update(dt) {
     // this breather was silently eating the realm's one Forge decision 2.2s
     // after it appeared (owner report, 2026-09-01 — "only stays on for a
     // second"). A decision surface waits for the player, always.
-    if (!G.upgradeChoices && !G.forge && G.stateT > 2.2) { if (rushArmoryNext()) return; buildLevel(G.level); serve(); }
+    if (!G.upgradeChoices && !G.forge && G.stateT > 2.2) { if (rushArmoryNext()) return; enterNextStage(); }
     return;
   }
   if (G.state === 'ceremony') {
@@ -5762,7 +5768,7 @@ function update(dt) {
         G.chargeCur.fullS = +(((G.chargeCur.pressMs || 0) / 1000) + (G.time - G.chargeCur.t0)).toFixed(3);
         haptic('charge'); // one timing cue per hold: the shot is ready to release
         SFX.chargeFull(); // AFT-027: …and the same cue by ear
-        if (SETTINGS.visualCues) addFloater(G.paddle.x, shipY() - 62, 'CHARGED', '#80ffea', 13);
+        if (SETTINGS.visualCues) shimmerFx(G.paddle.x, shipY() - 14, '#80ffea', 24); // the barrel tops out: a cyan ring
       }
       // RESONANCE (Milestone 2): the instant the charge tops out, a short
       // sweet-spot window opens (RESONANCE_WINDOW) — release inside it for
@@ -5814,7 +5820,7 @@ function update(dt) {
           // flares green and a ring blooms outward as the charge regrows
           G.shieldFlash = Math.max(G.shieldFlash || 0, 0.8);
           ringFx(G.paddle.x, shipY(), cbSafeColor('shieldGood'), 6, 52, 3, 0.4);
-          addFloater(G.paddle.x, shipY() - 30, 'SUPER SHIELD +1', cbSafeColor('shieldGood'), 12);
+          shimmerFx(G.paddle.x, shipY(), cbSafeColor('shieldGood'));
         }
       }
     } else G.shieldRegenT = 10;
@@ -6910,7 +6916,7 @@ function update(dt) {
           else if (b.zoneSaves === 0) { addFloater(b.x, rallyFloor - 20, 'BARRIER SPENT!', '#ff5252', 14); noiseBurst(0.14, 0.06); }
           if (!G.barrierHintDone) {
             G.barrierHintDone = true;
-            addFloater(b.x, rallyFloor - 40, 'RALLY BARRIER!', '#ffd54f', 16);
+            procName('rallyBarrier', b.x, rallyFloor - 40, 'RALLY BARRIER!', '#ffd54f', 16);
           }
         } else {
           b.aboveWall = false; // spent, or it slipped out under a block
@@ -6942,7 +6948,7 @@ function update(dt) {
         // CALIBRATED BARRAGE (classic): every 4th clean return primes the ball
         if (G.mode === 'classic' && upgN('calibrated') && ++G.calibReturns >= 4) {
           G.calibReturns = 0; G.calibShots = 1;
-          addFloater(G.paddle.x, py - 48, 'CALIBRATED!', '#ffcc80', 13);
+          shimmerFx(G.paddle.x, py, '#ffcc80', 22); // the ball is primed: an amber ring on the paddle
           tone(760, 0.1, 'sine', 0.05, 180);
         }
         // ---- starter partner abilities trigger on clean returns ----
@@ -6953,7 +6959,8 @@ function update(dt) {
           if (++G.torrentCount >= 6 - G.starterLvl) {
             G.torrentCount = 0;
             if (tryShieldGain('torrent')) {
-              addFloater(G.paddle.x, py - 34, 'TORRENT SHIELD!', '#4dd0e1', 13);
+              procName('torrent', G.paddle.x, py - 34, 'TORRENT SHIELD!', '#4dd0e1', 13);
+              shimmerFx(G.paddle.x, py, '#4dd0e1', 26);
               SFX.shield();
             }
           }
@@ -7119,7 +7126,7 @@ function update(dt) {
         // taking out several shots with the INTERCEPTOR upgrade.
         if (destroyed) ringFx(s.x, s.y, '#80d8ff', 2, 30, 1.5, 0.3); // a second, wider ring marks the kill
         if (destroyed && L.hits > 1 && upgN('intercept')) addFloater(s.x, s.y - 14, '✕ ×' + L.hits, '#b3e5fc', 11);
-        tone(740, 0.08, 'square', 0.05, -300);
+        SFX.intercept();
         if (destroyed) G.score += 25;
       }
     }
@@ -7130,7 +7137,7 @@ function update(dt) {
         if (L.dead || pu.dead) continue;
         if (Math.abs(L.x - pu.x) < 20 && Math.abs(L.y - pu.y) < 26) {
           pu.dead = true; L.dead = true;
-          addFloater(pu.x, pu.y - 16, 'SNAGGED!', '#80d8ff', 12);
+          ringFx(pu.x, pu.y, '#80d8ff', 4, 26, 2, 0.28); glintFx(pu.x, pu.y, '#80d8ff', 2, 8); // snagged in the air
           collectPickup(pu);
         }
       }
@@ -7146,6 +7153,9 @@ function update(dt) {
       const bx = br.bx + G.fx, by = br.by + G.fy;
       // charged shots are fat, so they connect over a wider span
       const xtol = br.w / 2 + (L.charged ? L.r * 0.5 : 0) + (L.heavy ? 6 : 0);
+      // LIGHT CUES: a CHARGED bolt lights every creature it passes or hits —
+      // a presentation stamp only render reads (the sim never does)
+      if (L.charged && Math.abs(L.y - by) < br.h / 2 + 20 && Math.abs(L.x - bx) < xtol + 34) br.litT = G.time;
       if (Math.abs(L.x - bx) < xtol && Math.abs(L.y - by) < br.h / 2) {
         // SPECTRAL VEIL: while the shimmer is up, heavy charged energy
         // phases straight through the spirit — the bolt keeps flying (no
@@ -7154,7 +7164,7 @@ function update(dt) {
         if (L.charged && specVeilActive(br)) {
           if (!br.veilFxT || G.time - br.veilFxT > 0.5) {
             br.veilFxT = G.time;
-            addFloater(bx, by - br.h / 2 - 10, 'PHASED THROUGH!', '#b39ddb', 12);
+            cueActor(br, '#b39ddb', 0.45); // the veil swallows the charge: the spirit flushes violet
             tone(520, 0.08, 'sine', 0.04, -200);
           }
           continue;
@@ -7171,16 +7181,16 @@ function update(dt) {
           if (br[hitKey] >= 3) {
             if (br.shellArmor) {
               br.shellArmor = false;
-              addFloater(bx, by - br.h / 2 - 12, 'ARMOR BROKEN!', '#ffd54f', 13);
+              crackFx(br, bx, by);
             } else {
               damageBrick(br, 90, bx, by, L.element || null, { ignoreShield: true });
-              addFloater(bx, by - br.h / 2 - 12, 'ROCK TOMB BROKEN!', '#ffd54f', 13);
+              crackFx(br, bx, by, '#d7ccc8');
             }
             burst(bx, by, '#e0e0e0', 18, 240, 0.5);
             ringFx(bx, by, '#b0bec5', 5, 50, 3, 0.4);
             SFX.wall();
           } else {
-            addFloater(bx, by - br.h / 2 - 10, 'ARMOR ' + br[hitKey] + '/3', '#b0bec5', 10);
+            glanceFx(L.x, by + br.h / 2); br.crackT = G.time; // the casing takes a crack (render shows hits/3)
           }
           if ((G.chargeHintCD || 0) <= 0 && G.mode !== 'classic' && br[hitKey] < 3) {
             G.chargeHintCD = 4;
@@ -7194,7 +7204,7 @@ function update(dt) {
           statsShellCrack();
           burst(bx, by, '#e0e0e0', 18, 240, 0.5);
           ringFx(bx, by, '#b0bec5', 5, 50, 3, 0.4);
-          addFloater(bx, by - br.h / 2 - 12, 'SHELL CRACKED!', '#ffd54f', 13);
+          crackFx(br, bx, by);
           SFX.wall();
         }
         // Pulse rounds create occasional, readable line-clears. Charged shots
@@ -7239,7 +7249,7 @@ function update(dt) {
             G.emberN = 0;
             br.ember = Math.min(4, (br.ember || 0) + G.starterLvl + 1);
             burst(L.x, L.y, '#ffab66', 8, 150, 0.35);
-            if ((G.emberFloatT || 0) <= 0) { G.emberFloatT = 2.2; addFloater(bx, by - br.h / 2 - 12, 'KINDLED!', '#ffab66', 11); }
+            cueActor(br, '#ff8a3d', 0.5); // KINDLED: the target's own shape flushes ember
           }
         }
         if (br.ember > 0 && G.mode !== 'classic') {
@@ -7284,7 +7294,7 @@ function update(dt) {
           if (upgN('meteor')) G.matrixCharge = Math.min(1, G.matrixCharge + 0.045);
           if (upgN('prismstorm') && ++G.prismN >= 12) {
             G.prismN = 0;
-            if (!G.prismReady) addFloater(G.paddle.x, shipY() - 50, 'PRISMSTORM PRIMED', '#64ffda', 11);
+            if (!G.prismReady) procName('prismstorm', G.paddle.x, shipY() - 50, 'PRISMSTORM PRIMED', '#64ffda', 11);
             G.prismReady = true;
           }
           if (upgN('warmachine')) G.railPressure = Math.min(1, G.railPressure + 0.04);
@@ -7759,7 +7769,7 @@ function update(dt) {
         G.invuln = 2;
         // a MEMORY ECHO landing marks the realm-1 mastery as escaped-no-more
         if (cs.echo && G.finale) G.finale.mastery.counters.echoHits = (G.finale.mastery.counters.echoHits || 0) + 1;
-        addFloater(G.paddle.x, shipY() - 50, 'HIT!', '#ff5252', 22);
+        ringFx(G.paddle.x, shipY(), '#ff5252', 4, 34, 3, 0.3); // the hurt reads in red light, not a word
         burst(G.paddle.x, shipY(), '#ffd54f', 30, 320);
         loseLife(cs.echo ? 'MEMORY ECHO' : 'BOSS BEAM');
         return;
@@ -7922,7 +7932,7 @@ function update(dt) {
         const cap = anchor.phase > 1 ? anchor.maxHp * capFrac - anchor.maxHp * 1e-3 : anchor.maxHp;
         anchor.hp = Math.max(anchor.hp, Math.min(anchor.hp + anchor.maxHp * 0.03, cap));
         if (!SETTINGS.reduceFlash) { ringFx(tx, ty, '#ef5350', 4, 62, 3, 0.4); sparkle(tx, ty, 5); }
-        addFloater(tx, ty - 18, 'DRAINED', '#ef5350', 13);
+        cueActor(anchor, '#ef5350', 0.45); // the drain flushes the boss red as it feeds
         if (!anchor.wispDrained) { anchor.wispDrained = true; setCombatNotice('DRAIN WISPS — SHOOT THEM DOWN', '#ef5350', 1.8); }
         SFX.enemyShot();
         s.dead = true; continue;
@@ -8040,13 +8050,9 @@ function update(dt) {
       if (dx >= hitW && dx < wingHalf) {
         s.dead = true;
         statsDeflect();
-        burst(s.x, py, '#cfe8ff', 8, 160, 0.35);
         ringFx(s.x, py, '#b0e3ff', 3, 22, 2, 0.25);
         tone(520, 0.05, 'square', 0.035, -200);
-        if ((G.wingFloatT || 0) <= 0) {
-          G.wingFloatT = 0.7;
-          addFloater(s.x, py - 30, 'DEFLECTED', '#b0e3ff', 11);
-        }
+        glanceFx(s.x, py - 6); // DEFLECTED: the wing turns it — the shot glances off grey-white
         // once per run, name the mechanic the moment it first saves you
         if (!G.wingTipShown) {
           G.wingTipShown = true;
@@ -8064,7 +8070,7 @@ function update(dt) {
         G.salvageStored--;
         s.dead = true;
         ringFx(s.x, py - 30, '#ea80fc', 5, 40, 3, 0.35);
-        addFloater(G.paddle.x, py - 44, 'DRONE INTERCEPT!', '#ea80fc', 12);
+        procName('droneIntercept', G.paddle.x, py - 44, 'DRONE INTERCEPT!', '#ea80fc', 12);
         tone(880, 0.08, 'square', 0.05, -160);
         continue;
       }
@@ -8076,8 +8082,7 @@ function update(dt) {
         s.dead = true;
         G.invuln = Math.max(G.invuln, 0.55); // a deflect never SHORTENS existing grace
         statsDeflect();
-        addFloater(G.paddle.x, py - 42, 'RESISTED', pc, 12);
-        burst(s.x, py, pc, 10, 150, 0.4);
+        glanceFx(s.x, py - 8, pc); // RESISTED: the shot glances off, a spark of your type in the fan
         ringFx(s.x, py, pc, 4, 26, 2, 0.3);
         tone(300, 0.06, 'sine', 0.04);
         // MIRROR SPECTRUM: the deflected shot's TYPE is captured as a facet
@@ -8085,7 +8090,7 @@ function update(dt) {
         if (upgN('mirror') && s.type && G.facets.length < 3 && G.lastFacetVolley !== facetVolley) {
           G.lastFacetVolley = facetVolley;
           G.facets.push(s.type);
-          addFloater(G.paddle.x, py - 58, 'FACET STORED ' + G.facets.length + '/3', '#80cbc4', 11);
+          tickFx(G.paddle.x, py - 40, '#80cbc4');
         }
         continue;
       }
@@ -8102,7 +8107,10 @@ function update(dt) {
       const weak = eff === 1;
       // Adventure difficulty comes from pattern pressure, not surprise
       // double-life spikes. Super-effective fire is louder, never two hits.
-      addFloater(G.paddle.x, py - 50, weak ? 'WEAK!' : 'HIT!', weak ? '#ffab40' : '#ff5252', weak ? 24 : 22);
+      // the hurt reads in light: a tight red ring — super-effective adds a
+      // second, wider orange one (louder, never a word over the pilot)
+      ringFx(G.paddle.x, py, '#ff5252', 4, 34, 3, 0.3);
+      if (weak) ringFx(G.paddle.x, py, '#ffab40', 10, 70, 3, 0.42);
       burst(G.paddle.x, py, weak ? '#ffab40' : '#ff5252', weak ? 40 : 30, weak ? 380 : 320);
       loseLife((s.type ? typeLabel(s.type) : 'ENEMY') + (s.heavy ? ' HEAVY ATTACK' : ' ATTACK'), s);
       return;

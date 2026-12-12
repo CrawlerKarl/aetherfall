@@ -175,8 +175,9 @@ function envPerc(g, t, a, peak, end) {
 }
 // tone(): the generic SFX voice the whole game calls. Signature unchanged;
 // the optional 6th arg schedules it `when` seconds ahead (sample-accurate,
-// unlike the old setTimeout chains).
-function tone(freq, dur, type = 'square', vol = 0.06, slide = 0, when = 0) {
+// unlike the old setTimeout chains); the 7th is the attack time (default
+// 3 ms — a long one turns the voice into a swell).
+function tone(freq, dur, type = 'square', vol = 0.06, slide = 0, when = 0, att = 0.003) {
   const ac = audio(); if (!ac) return;
   const base = vol; vol *= SETTINGS.sfx; if (vol <= 0.0005) return;
   try {
@@ -184,9 +185,10 @@ function tone(freq, dur, type = 'square', vol = 0.06, slide = 0, when = 0) {
     if (!sfxClaim(t, end, base, 0.06)) return;
     const K = audioKit(ac);
     const o = ac.createOscillator(), g = ac.createGain();
+    g.gain.value = AUDIO_EPS; // silent until its envelope starts (see sfxNoise)
     o.type = type; o.frequency.setValueAtTime(freq, t);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), end);
-    envPerc(g.gain, t, 0.003, vol, end);
+    envPerc(g.gain, t, Math.max(0.003, Math.min(att || 0.003, (end - t) * 0.9)), vol, end);
     o.connect(g); g.connect(type === 'square' || type === 'sawtooth' ? K.soft : K.bus.sfx);
     o.start(t); o.stop(end + 0.01);
   } catch (e) {}
@@ -203,9 +205,14 @@ function sfxNoise(dur, vol, kind = 'low', when = 0, shape = 'exp') {
     const src = ac.createBufferSource(), g = ac.createGain();
     src.buffer = K.noise; src.loop = true;
     const gp = g.gain;
+    // a gain is 1 until its first event: a source scheduled AHEAD (`when`)
+    // starts a sample before that event lands and leaked one full-scale
+    // noise sample — a loud tick. Park the gain at the floor first.
+    gp.value = AUDIO_EPS;
     if (shape === 'lin') { // the legacy burst: a straight-line fade
       gp.setValueAtTime(AUDIO_EPS, t); gp.linearRampToValueAtTime(vol, t + 0.003); gp.linearRampToValueAtTime(AUDIO_EPS, end);
-    } else envPerc(gp, t, 0.003, vol, end);
+    } else if (shape === 'swell') envPerc(gp, t, (end - t) * 0.85, vol, end); // a rising breath that cuts
+    else envPerc(gp, t, 0.003, vol, end);
     src.connect(g); g.connect(K[kind] || K.low);
     src.start(t, Math.random() * 1.5); src.stop(end + 0.01);
   } catch (e) {}
@@ -225,14 +232,17 @@ function sfxRun(notes, step, dur, type, vol, layer) {
 }
 const SFX = {
   // ball contact / blaster connect: pitch climbs with the combo; a click on top
-  hit: c => { const f = (220 + Math.min(c | 0, 12) * 40) * sfxVary(10); tone(f, 0.07, 'square', 0.05); tone(f * 2, 0.035, 'triangle', 0.018); sfxClick(0.022); },
+  // (mix pass 2026-12-12: the every-second combat voices — hit, blaster,
+  // laser, enemyShot, bossHit — lead with a triangle body and keep only a
+  // thin square/saw edge: same pitch and shape, ~3 dB lower and far less buzz)
+  hit: c => { const f = (220 + Math.min(c | 0, 12) * 40) * sfxVary(10); tone(f, 0.07, 'triangle', 0.05); tone(f, 0.05, 'square', 0.014); tone(f * 2, 0.035, 'triangle', 0.016); sfxClick(0.016); },
   // AFT-027: a few cents of random detune per kill — a 30-kill streak never
   // plays one identical blip thirty times (cosmetic Math.random only)
-  brick: () => { const v = 0.93 + Math.random() * 0.14; tone(520 * v, 0.1, 'triangle', 0.075, -200); sfxNoise(0.11, 0.05, 'low'); sfxClick(0.03); sfxThump(150 * v, 0.07, 0.04); },
+  brick: () => { const v = 0.93 + Math.random() * 0.14; tone(520 * v, 0.1, 'triangle', 0.066, -200); sfxNoise(0.11, 0.042, 'low'); sfxClick(0.024); sfxThump(150 * v, 0.07, 0.036); },
   paddle: () => { tone(180 * sfxVary(8), 0.09, 'sine', 0.062, 60); tone(360, 0.035, 'triangle', 0.018); sfxClick(0.014); },
   wall: () => { tone(140 * sfxVary(8), 0.05, 'sine', 0.068); sfxClick(0.015); },
-  laser: () => { const v = sfxVary(14); tone(880 * v, 0.09, 'sawtooth', 0.056, -500); tone(1760 * v, 0.04, 'square', 0.016, -900); },
-  blaster: () => { const v = sfxVary(12); tone(620 * v, 0.1, 'square', 0.045, -300); tone(310 * v, 0.06, 'triangle', 0.03, -120); sfxClick(0.018); },
+  laser: () => { const v = sfxVary(14); tone(880 * v, 0.09, 'triangle', 0.05, -500); tone(880 * v, 0.07, 'sawtooth', 0.02, -500); tone(1760 * v, 0.04, 'square', 0.009, -900); },
+  blaster: () => { const v = sfxVary(12); tone(620 * v, 0.1, 'triangle', 0.044, -300); tone(620 * v, 0.06, 'square', 0.013, -300); tone(310 * v, 0.06, 'triangle', 0.026, -120); sfxClick(0.013); },
   missile: () => { tone(320, 0.25, 'sawtooth', 0.05, 500); sfxNoise(0.22, 0.04, 'air'); },
   power: () => { tone(660, 0.1, 'triangle', 0.07); tone(990, 0.14, 'triangle', 0.07, 0, 0.09); tone(1980, 0.12, 'sine', 0.02, 0, 0.09); },
   superFx: () => { tone(1320, 0.12, 'square', 0.04, 300); tone(660, 0.1, 'triangle', 0.035, 150); sfxNoise(0.08, 0.015, 'air'); },
@@ -246,8 +256,8 @@ const SFX = {
   lifeLost: () => { tone(300, 0.3, 'sawtooth', 0.075, -200); sfxThump(110, 0.32, 0.1); noiseBurst(0.4, 0.1); },
   levelUp: () => sfxRun([523, 659, 784, 1047], 0.11, 0.18, 'triangle', 0.07, { mul: 2, vol: 0.22 }),
   gameOver: () => sfxRun([392, 330, 262, 196], 0.22, 0.32, 'sawtooth', 0.075, { mul: 0.5, vol: 0.7, type: 'triangle', len: 1.1 }),
-  enemyShot: () => { tone(160 * sfxVary(10), 0.12, 'sawtooth', 0.053, -60); sfxClick(0.016); },
-  bossHit: () => { const v = sfxVary(6); tone(110 * v, 0.15, 'square', 0.04, -30); sfxThump(70 * v, 0.14, 0.048); sfxClick(0.02); },
+  enemyShot: () => { const f = 160 * sfxVary(10); tone(f, 0.12, 'triangle', 0.046, -60); tone(f, 0.09, 'sawtooth', 0.018, -60); sfxClick(0.012); },
+  bossHit: () => { const v = sfxVary(6); tone(110 * v, 0.15, 'triangle', 0.04, -30); tone(110 * v, 0.1, 'square', 0.012, -30); sfxThump(70 * v, 0.14, 0.038); sfxClick(0.015); },
   bossDown: () => {
     noiseBurst(0.6, 0.085); sfxThump(80, 0.6, 0.09);
     sfxRun([220, 330, 440, 660, 880], 0.09, 0.25, 'triangle', 0.065, { mul: 2, vol: 0.18 });
@@ -289,14 +299,49 @@ const SFX = {
     sfxNoise(0.14, 0.04 + 0.03 * c, 'low'); sfxClick(0.035);
   },
   // …and landing: a short, dry impact so a charged hit never sounds like a tap
-  chargeHit: () => { tone(120, 0.16, 'triangle', 0.08, -50); sfxThump(80, 0.14, 0.07); sfxNoise(0.1, 0.07, 'low'); sfxClick(0.035); },
+  chargeHit: () => { tone(120, 0.16, 'triangle', 0.066, -50); sfxThump(80, 0.14, 0.058); sfxNoise(0.1, 0.056, 'low'); sfxClick(0.03); },
   // the charge topping out — a soft two-note "ready" so the arc reads by ear
   chargeFull: () => { tone(880, 0.08, 'sine', 0.05); tone(1319, 0.14, 'sine', 0.05, 0, 0.06); tone(2638, 0.08, 'sine', 0.008, 0, 0.06); },
   // Surge/overdrive ignition: a sub drop under the existing fanfare
   surgeIgnite: () => { tone(110, 0.5, 'sawtooth', 0.075, -60); sfxThump(70, 0.5, 0.1); sfxNoise(0.35, 0.07, 'low'); sfxNoise(0.4, 0.025, 'air'); },
   // a shield/ward eating a hit — glassy, clearly NOT the hurt sound
   wardBreak: () => { tone(1320, 0.1, 'sine', 0.05, -500); tone(660, 0.2, 'triangle', 0.05, -260); tone(1980, 0.12, 'sine', 0.015, -700); sfxNoise(0.12, 0.04, 'air'); },
+  // a player bolt shooting down an enemy shot. This fires CONSTANTLY, so it
+  // is a soft, short tick (a triangle, not the old square beep) — and at
+  // most one every 45 ms, however many shots a volley takes out at once
+  intercept: () => {
+    const ac = audio(); if (!ac) return;
+    if (ac.currentTime - SFX_GATE.intercept < 0.045 && ac.currentTime >= SFX_GATE.intercept) return;
+    SFX_GATE.intercept = ac.currentTime;
+    tone(600 * sfxVary(30), 0.055, 'triangle', 0.026, -230); sfxClick(0.008);
+  },
+  // ---- THE INTERFACE (2026-12-12): glass and keys. Quiet, short, mostly
+  // sine — nothing here shares a voice with combat, so a menu never sounds
+  // like a ball hitting a wall. All of it rides the SFX volume.
+  // a key going down: the travel (a soft low knock) and the contact (a tick)
+  uiKey: () => { tone(230 * sfxVary(12), 0.045, 'sine', 0.026, -90); sfxClick(0.009); },
+  // the selection moved: one small glass note
+  uiSelect: () => { const v = sfxVary(6); tone(1175 * v, 0.07, 'sine', 0.026); tone(2350 * v, 0.04, 'sine', 0.006); },
+  // a sheet coming forward: two glass notes rising, a breath of air
+  uiOpen: () => { tone(784, 0.1, 'sine', 0.026); tone(1175, 0.16, 'sine', 0.024, 0, 0.055); sfxNoise(0.12, 0.007, 'air', 0, 'swell'); },
+  // …and going away: the same two, falling, softer
+  uiClose: () => { tone(1175, 0.08, 'sine', 0.02); tone(784, 0.13, 'sine', 0.02, 0, 0.05); },
+  // one step back: a short falling glide
+  uiBack: () => { tone(660, 0.1, 'sine', 0.028, -220); sfxClick(0.007); },
+  // a control that will not answer (locked, unmet): two dull low taps
+  uiDeny: () => { tone(196, 0.06, 'sine', 0.036); tone(185, 0.08, 'sine', 0.032, 0, 0.085); },
+  // a switch or option committed (settings toggles, tabs): a firmer tick
+  uiToggle: () => { tone(880 * sfxVary(6), 0.05, 'sine', 0.028); sfxClick(0.01); },
+  // LAUNCH — starting a run: engines swell for half a second, then a bright
+  // open fifth rings as the doors part
+  uiLaunch: () => {
+    tone(82, 0.62, 'sine', 0.045, 82, 0, 0.5); tone(164, 0.6, 'sawtooth', 0.015, 330, 0, 0.5);
+    sfxNoise(0.58, 0.02, 'air', 0, 'swell');
+    tone(659, 0.42, 'sine', 0.03, 0, 0.56); tone(988, 0.5, 'sine', 0.026, 0, 0.56); tone(1319, 0.36, 'triangle', 0.012, 0, 0.62);
+    sfxThump(110, 0.3, 0.035, 0.56); sfxClick(0.014, 0.56);
+  },
 };
+const SFX_GATE = { intercept: -1 };
 // ---- music: an original nine-region creature-adventure score -------------
 // Each route has its own scale, pulse, motif, rhythm and instrument family.
 // Every region also carries a separately authored boss arrangement rather
@@ -405,7 +450,39 @@ const MUSIC_SONGS = Object.freeze({
   // tune (same verse and chorus melody, strings lead, no drum kit)
   menu: { of: 0, bpm: 96, title: 'OVERTURE', calm: true, lead: 'strings', hero: 'horn', oct: true, harm: 'strings', ctr: 'flute',
     form: [['A', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]] },
+  // ---- the SYNTH title candidates (2026-12-12). Self-contained songs: each
+  // carries its own `theme` signature (the shape of an ADVENTURE_MUSIC entry,
+  // kept OUT of that table so it stays byte-identical) and plays entirely on
+  // the flight score's synth voices — no orchestra patch anywhere. Extra
+  // arranger options they use (all optional, defaults = the orchestra):
+  //   bed / bedSub / bedLv  the broken-chord bed's patch, step size, level
+  //   call / octv / desc    intro-call, octave-double and descant patches
+  //   bassA                 verse bass: 'eighths' (driving) or 'pulse' (quarters)
+  //   timp: false           no timpani at all
+  //   count                 the intro is a countdown: ticks, then a kick, a roll
+  //   heart                 calm songs only: soft kick steps (a slow heartbeat)
+  //   levels                [lead, pad, drums, bass, bed] section-level trims
+  //   theme.kit             the drum-kit flavour (index into MUSIC_KITS)
+  // "IGNITION" — heroic and driving: four-on-the-floor at 128, a sixteenth-
+  // note arpeggio, a pulse lead that hands the chorus to the driven saw.
+  menuHeroic: {
+    theme: { region: 'TITLE', title: 'IGNITION', root: 64, bpm: 128, scale: [0,2,3,5,7,8,10], prog: [0,5,2,6],
+      motif: [0,0,4,2,3,4,6,4], rhythm: [0,4,6,8,12,14], bass: [0,8], kick: [0,4,8,12], snare: [4,12], hat: [2,6,10,14], voice: 'pulse', counter: [6,14], echo: 0.352, kit: 4 },
+    form: [['A', 8], ['A2', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [5, 6, 0, 0, 5, 6, 2], bridge: [3, 5, 6, 4],
+    hero: 'drive', oct: true, octv: 'pulse', harm: 'pulse', ctr: 'clock', call: 'pulse', desc: 'glass', bed: 'arp', bedSub: 1, bedLv: 2,
+    contrast: ['frag', 'dot', 'aug'], bassA: 'eighths', bassB: 'pump', color: null, timp: false, count: true, levels: [1, 0.9, 1.05, 1.05, 1] },
+  // "DEAD ORBIT" — dark and atmospheric: 78 bpm, no drum kit, a heartbeat
+  // kick under wide slow pads, a glass lead drifting through a long echo.
+  menuDark: {
+    theme: { region: 'TITLE', title: 'DEAD ORBIT', root: 59, bpm: 78, scale: [0,2,3,5,7,8,10], prog: [0,5,3,4],
+      motif: [4,2,1,0,2,1,0,4], rhythm: [0,6,12], bass: [0], kick: [], snare: [], hat: [], voice: 'glass', counter: [8], echo: 0.577, kit: 3 },
+    form: [['A', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [0, 5, 3, 4, 5, 4, 3], bridge: [3, 0, 5, 4],
+    calm: true, hero: 'pulse', oct: false, harm: 'glass', ctr: 'bell', call: 'glass', desc: 'bell', bed: 'glass', bedSub: 4, bedLv: 0.8,
+    contrast: ['aug', 'dot', 'frag'], bassA: 'pulse', bassB: 'dotted', color: null, timp: false, heart: [0, 2], levels: [0.8, 1.7, 1, 1.1, 0.9] },
 });
+// WHICH SONG THE TITLE SCREEN PLAYS: 'menu' (the orchestral OVERTURE),
+// 'menuHeroic' (IGNITION) or 'menuDark' (DEAD ORBIT). One line to change.
+const MUSIC_MENU = 'menuDark'; // DEAD ORBIT — the owner's pick, 2026-12-12
 // per-section mix levels: lead · pad · drums · bass · harp
 const SONG_LEVELS = {
   INTRO: [0.6, 0.8, 0.45, 0.5, 0.95], RISER: [0.6, 0.85, 0.75, 0.85, 0],
@@ -415,8 +492,10 @@ const SONG_LEVELS = {
 };
 function songSpec(genIdx, boss, variant) {
   const gi = Math.max(0, Math.min(ADVENTURE_MUSIC.length - 1, genIdx | 0));
-  if (variant === 'menu') {
-    const m = MUSIC_SONGS.menu, base = MUSIC_SONGS.route[m.of];
+  const m = variant ? MUSIC_SONGS[variant] : null;
+  if (m && m.theme) return { cfg: Object.assign({}, m.theme, { boss: false, menu: true }), S: m }; // a self-contained title song
+  if (m && m.of != null) {
+    const base = MUSIC_SONGS.route[m.of];
     const cfg = Object.assign(musicTheme(m.of, false), { bpm: m.bpm, title: m.title, menu: true });
     return { cfg, S: Object.assign({}, base, m) };
   }
@@ -660,7 +739,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
         if (d == null) d = ctNear(r, semi(prev), 11, 19);
         if (semi(d) <= 12) dir = 1; else if (semi(d) >= 17) dir = -1;
         if (b === 7 && s === 8) d = ctNear(0, semi(prev), 11, 19, [0, 2]);
-        pat.desc[(sec.bar + b) * 16 + s] = { n: leadBase + semi(d), d, len: 8, v: s ? 0.85 : 1, i: 'flute' }; prev = d;
+        pat.desc[(sec.bar + b) * 16 + s] = { n: leadBase + semi(d), d, len: 8, v: s ? 0.85 : 1, i: S.desc || 'flute' }; prev = d;
       }
     }
   }
@@ -694,7 +773,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
     if (boss) return;
     const q = [{ s: 16, len: 4, d: M[0] }, { s: 20, len: 4, d: M[1] }, { s: 24, len: 8, d: M[2], end: true }, { s: 32, len: 6, d: M[3] }, { s: 38, len: 2, d: M[4] }, { s: 40, len: 8, d: M[5], end: true }];
     fitIn(q, -2, 9); for (const x of q) x.oct = -12;
-    realize(q, sec, -2, 9, pat.counter, 'horn', 0.75);
+    realize(q, sec, -2, 9, pat.counter, S.call || 'horn', 0.75);
   }
   for (const sec of secs) {
     if (sec.kind === 'verse') { const ver = sec.name === 'A' ? 0 : sec.name === 'A2' ? 1 : 2; verse(sec, ver); verseCounter(sec, ver); }
@@ -724,6 +803,10 @@ function buildMusicPattern(genIdx, boss = false, variant) {
     } else if (sec.kind === 'chorus') {
       if (S.bassB === 'dotted') { putBass(st, r, 6, 1.1); putBass(st + 6, hi8(r), 2, 0.8); putBass(st + 8, f5, 6, 1); putBass(st + 14, change ? appr : hi8(r), 2, 0.85); }
       else for (let i = 0; i < 8; i++) putBass(st + i * 2, i === 7 && change ? appr : (i % 2 ? hi8(r) : r), 2, i % 2 ? 0.8 : 1.05);
+    } else if (S.bassA === 'eighths') { // a driving root line, the octave on beats 2 and 4
+      for (let i = 0; i < 8; i++) putBass(st + i * 2, i === 7 && change ? appr : (i === 3 || i === 7 ? hi8(r) : r), 2, i % 4 === 0 ? 1 : 0.78, true);
+    } else if (S.bassA === 'pulse') { // a slow quarter-note pulse on the root
+      for (let i = 0; i < 4; i++) putBass(st + i * 4, i === 3 && change ? appr : r, 3, i === 0 ? 1 : 0.7);
     } else {
       putBass(st, r, 6, 1); putBass(st + 8, f5, 4, 0.85);
       if (change) putBass(st + 14, appr, 2, 0.8); else putBass(st + 12, hi8(r), 4, 0.75);
@@ -735,12 +818,12 @@ function buildMusicPattern(genIdx, boss = false, variant) {
     const bar = sec.bar + b, r = chordAt(bar), pool = [];
     for (let d = -2 * n; d <= 3 * n; d++) { const s = semi(d); if (s >= -5 && s <= 14 && isCT(d, r)) pool.push(d); }
     if (!pool.length) continue;
-    let sub = 2;
-    if (sec.kind === 'bridge') { if (b % 2 || b === sec.bars - 1) continue; sub = 4; }
+    let sub = S.bedSub || 2;
+    if (sec.kind === 'bridge') { if (b % 2 || b === sec.bars - 1) continue; sub = Math.max(4, sub); }
     const up = []; for (let i = 0; i < pool.length; i++) up.push(pool[i]); for (let i = pool.length - 2; i > 0; i--) up.push(pool[i]);
     for (let s = 0, i = (b * 3) % up.length; s < 16; s += sub, i++) {
       const d = up[i % up.length];
-      pat.harp[bar * 16 + s] = { n: leadBase - 12 + semi(d), len: sub, v: s % 8 === 0 ? 1 : 0.8, i: 'harp' };
+      pat.harp[bar * 16 + s] = { n: leadBase - 12 + semi(d), len: sub, v: (s % 8 === 0 ? 1 : 0.8) * (S.bedLv || 1), i: S.bed || 'harp' };
     }
   }
   // ---- boss brass stabs: root + fifth on the accents of every chorus and break bar
@@ -819,6 +902,10 @@ function buildMusicPattern(genIdx, boss = false, variant) {
           if (lastBar) pat.swell[st] = 16;
         } else {
           if (b === 0) timp(0, r, 0.7); else if (b === 2) timp(0, r, 0.6);
+          if (S.count) { // the countdown: a tick on every beat, the kick joins half-way, a roll into the verse
+            for (const s of [0, 4, 8, 12]) { hat(s, 1); if (b >= 2) kick(s); }
+            if (lastBar) for (let s = 8; s < 16; s++) pat.roll[st + s] = 0.3 + 0.1 * (s - 8);
+          }
           if (lastBar) { for (let s = 8; s < 16; s++) { pat.timp[st + s] = timpMidi(s >= 14 ? fifthOf(0) : 0); pat.timpV[st + s] = 0.2 + 0.06 * (s - 8); } pat.swell[st + 8] = 8; }
         }
       }
@@ -830,8 +917,10 @@ function buildMusicPattern(genIdx, boss = false, variant) {
         kick(8); pat.tom[st + 10] = 220; pat.tom[st + 12] = 165; pat.tom[st + 14] = 120; snare(15, 0.6);
         if (sec.kind === 'bridge' || nextSec.kind === 'verse' && boss) pat.swell[st] = 16;
       } else if (fillBar && calm) { pat.timp[st + 12] = timpMidi(fifthOf(r)); pat.timpV[st + 12] = 0.5; }
+      if (calm && S.heart && sec.kind !== 'intro') for (const s of S.heart) pat.kick[st + s] = 1; // the heartbeat
     }
   }
+  if (S.timp === false) { pat.timp.fill(0); pat.timpV.fill(0); }
   // ---- per-step section levels, with a crescendo over the bar before each chorus
   for (let si = 0; si < secs.length; si++) {
     const sec = secs[si], nextSec = secs[si + 1] || secs[1];
@@ -839,7 +928,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
     for (let b = 0; b < sec.bars; b++) for (let s = 0; s < 16; s++) {
       const st = (sec.bar + b) * 16 + s;
       const ramp = b === sec.bars - 1 && nextSec.kind === 'chorus' ? s / 16 : 0;
-      const lv = k => L[k] + (Math.max(L[k], NL[k] * 0.92) - L[k]) * ramp;
+      const lv = k => (L[k] + (Math.max(L[k], NL[k] * 0.92) - L[k]) * ramp) * (S.levels ? S.levels[k] : 1);
       pat.lv.lead[st] = lv(0); pat.lv.pad[st] = lv(1); pat.lv.drums[st] = lv(2); pat.lv.bass[st] = lv(3); pat.lv.harp[st] = lv(4);
     }
   }
@@ -1116,7 +1205,7 @@ function cymbalSwell(M, t, dur, vol) {
   src.connect(g); g.connect(M.crashF); src.start(t, Math.random() * 1.5); src.stop(end + 0.07);
 }
 function musicApplyScene(M, cfg, genIdx, now) {
-  const kit = MUSIC_KITS[Math.max(0, Math.min(MUSIC_KITS.length - 1, genIdx | 0))];
+  const kit = MUSIC_KITS[Math.max(0, Math.min(MUSIC_KITS.length - 1, (cfg.kit != null ? cfg.kit : genIdx) | 0))];
   // dv: the drum-bus level — boss grooves are denser, so each hit sits lower
   MUSIC.kit = Object.assign({}, kit, cfg.boss ? { kd: kit.kd * 1.08, shp: kit.shp * 1.15, sd: kit.sd * 0.9, dv: 0.78 } : { dv: 1.12 });
   try {
@@ -1134,8 +1223,8 @@ function musicApplyHeat(M, cfg, heat, now) {
   } catch (e) {}
 }
 function currentMusicScene() {
-  // the title screen (and the dossier) plays the OVERTURE — its own song
-  if (G.state === 'menu' || G.state === 'dex') return { genIdx: 0, boss: false, menu: true, key: 'menu' };
+  // the title screen (and the dossier) plays its own song — MUSIC_MENU picks which
+  if (G.state === 'menu' || G.state === 'dex') return { genIdx: 0, boss: false, menu: MUSIC_MENU, key: 'menu' };
   const genIdx = regionIdx(G.level);
   const inCombat = G.state === 'play' || G.state === 'serve';
   const boss = inCombat && (!!G.gauntlet || G.bricks.some(b => !b.dead && !b.dormant && (b.isBoss || b.subBoss)));
@@ -1197,7 +1286,7 @@ function musicStep(M, cfg, pat, s, t, stepDur, heat) {
     const P = VOICE_PATCHES[e.i] || VOICE_PATCHES.pulse, f = midiFreq(e.n);
     const dur = Math.min(e.len * stepDur * 0.94, P.s != null && P.s < 0.2 ? 1.3 : 6);
     musicLead(M, P, f, t, dur, X.lead * e.v * lLead * hum(), bright, 'lead', true);
-    if (e.o) musicLead(M, VOICE_PATCHES.flute, f * 2, t, dur, X.oct * e.v * lLead, 1, 'arp', false);
+    if (e.o) musicLead(M, VOICE_PATCHES[pat.song.octv] || VOICE_PATCHES.flute, f * 2, t, dur, X.oct * e.v * lLead, 1, 'arp', false);
     if (heat >= 1) musicLead(M, VOICE_PATCHES.sparkle, f * 2, t, stepDur * 0.66, X.sparkle * Math.min(1, lLead + 0.2), bright, 'arp', false);
   }
   const hm = pat.harm[s];
@@ -1215,12 +1304,12 @@ function musicStep(M, cfg, pat, s, t, stepDur, heat) {
   if (heat >= 2 && hm && !c) musicLead(M, VOICE_PATCHES.pulse, midiFreq(hm.n - 12), t + stepDur * 0.5, stepDur * 1.1, X.counter * 0.5, bright, 'counter', false);
   // ---- the final chorus's descant + the glock at the chorus peak
   const ds = pat.desc[s];
-  if (ds) musicLead(M, VOICE_PATCHES.flute, midiFreq(ds.n), t, ds.len * stepDur * 0.95, X.desc * ds.v * lLead, 1, 'arp', false);
+  if (ds) musicLead(M, VOICE_PATCHES[ds.i] || VOICE_PATCHES.flute, midiFreq(ds.n), t, ds.len * stepDur * 0.95, X.desc * ds.v * lLead, 1, 'arp', false);
   const gl = pat.glock[s];
   if (gl) musicLead(M, VOICE_PATCHES.bell, midiFreq(gl.n), t, Math.min(1.2, gl.len * stepDur), X.glock * lLead, 1, 'arp', false);
   // ---- harp bed
   const hp = pat.harp[s];
-  if (hp) musicLead(M, VOICE_PATCHES.harp, midiFreq(hp.n), t, hp.len * stepDur * 1.6, X.harp * hp.v * Lv.harp[s] * hum(), 1, 'arp', false);
+  if (hp) musicLead(M, VOICE_PATCHES[hp.i] || VOICE_PATCHES.harp, midiFreq(hp.n), t, hp.len * stepDur * 1.6, X.harp * hp.v * Lv.harp[s] * hum(), 1, 'arp', false);
   // ---- boss brass stabs
   const sb = pat.stab[s];
   if (sb) {
@@ -1236,7 +1325,7 @@ function musicTick() {
   const scene = currentMusicScene();
   if (MUSIC.scene !== scene.key || !musicPat) {
     // a new scene starts its song from the top (the intro plays once)
-    musicPat = buildMusicPattern(scene.genIdx, scene.boss, scene.menu ? 'menu' : undefined);
+    musicPat = buildMusicPattern(scene.genIdx, scene.boss, scene.menu ? (MUSIC_SONGS[scene.menu] ? scene.menu : 'menu') : undefined);
     MUSIC.scene = scene.key; MUSIC.step = 0; MUSIC.nextT = now + 0.055; MUSIC.heat = -1;
     musicApplyScene(M, musicPat.cfg, scene.genIdx, now);
   }

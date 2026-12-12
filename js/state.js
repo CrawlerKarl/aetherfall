@@ -935,9 +935,12 @@ function shieldOverflow(source) {
   if (G.wardOverflowN < 3 && typeof gainMega === 'function') {
     G.wardOverflowN++;
     gainMega(0.04, 'wardOverflow');
-    addFloater(G.paddle.x, shipY() - 44, lex('WARD OVERFLOW · +MEGA'), '#9ccc65', 10);
+    procName('wardOverflow', G.paddle.x, shipY() - 44, lex('WARD OVERFLOW · +MEGA'), '#9ccc65', 10);
+    shimmerFx(G.paddle.x, shipY(), '#dce775', 28);
   } else {
-    addFloater(G.paddle.x, shipY() - 44, 'WARD SATURATED · +40', '#9ccc65', 10);
+    // a saturated ward is score — it reads as the score pop it is
+    addScoreFloater(G.paddle.x, shipY() - 44, Math.round(40 * (typeof scoreMult === 'function' ? scoreMult() : 1)));
+    shimmerFx(G.paddle.x, shipY(), '#9ccc65', 28);
   }
   return false;
 }
@@ -1088,7 +1091,8 @@ function applyPower(p, srcType) {
       // RESCUE CIRCUIT: recovery also restores a shield charge (heartbeat ring)
       if (upgN('rescue') && tryShieldGain('rescue')) {
         ringFx(G.paddle.x, shipY(), '#ff8a80', 5, 54, 3, 0.4);
-        addFloater(G.paddle.x, shipY() - 34, 'RESCUE SHIELD!', '#ff8a80', 12);
+        procName('rescueShield', G.paddle.x, shipY() - 34, 'RESCUE SHIELD!', '#ff8a80', 12);
+        shimmerFx(G.paddle.x, shipY(), cbSafeColor('shieldGood'));
         SFX.shield();
       }
       tier = 1;
@@ -2703,7 +2707,7 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
   G.adapt = 1; G.mega = 0; G.megaT = 0; G.ballElement = null;
   G.fx_fire = G.fx_laser = G.fx_wide = G.fx_slow = G.fx_magnet = G.fx_score = G.fx_draco = null;
   G.shieldCharges = 0; G.shieldFlash = 0; G.surgeFlash = 0; G.hurtHud = 0; G.announce = null; G.announceQueue = []; G.combatNotice = null;
-  G.reveal = null; G.revealDock = null;
+  G.reveal = null; G.revealDock = null; G.voyage = null;
   G.resolve = null; G.arenaPlate = null;
   G.upg = {}; G.path = {}; G.catchBonus = 0; G.upgradeChoices = null;
   G.calibReturns = 0; G.calibShots = 0; G.lensKills = 0; G.vortexes = [];
@@ -2723,6 +2727,7 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
   G.medalScoreBonus = Math.min(0.30, 0.01 * medalCount());
   G.celT = false; G.celS = false; G.celE = false; G.celCD = 0; G.regenLockT = 0;
   G.webSeen = {}; G.lastOfferKeys = [];
+  G.procSeen = {}; // LIGHT CUES: which upgrade procs have named themselves this run
   G.lastDraftForm = 1; // re-baselined below once starterLvl is known
   G.secret = freshSecretState();
   G.bonusPicks = 0;
@@ -3412,6 +3417,80 @@ function sparkle(x, y, n = 4, gold = false) {
     });
   }
 }
+// ── LIGHT CUES (2026-12-12): routine combat feedback is LIGHT, COLOUR and
+// SHAPE, never words. Owner: the intercept pop-ups were distracting, and the
+// same rule now covers every routine call-out. Text stays for instructions,
+// objectives, score, combo tiers and true warnings; an upgrade proc names
+// itself ONCE per run (procName). The vocabulary, all presentation-only
+// (Math.random, wall/sim-clock reads, never gameRand, never read by the sim):
+//   glanceFx  — a resisted / deflected / shielded shot: grey-white sparks
+//               that glance off in a fan, plus one glint (the ping)
+//   shimmerFx — a ward / shield event: a tight double ring in the shield
+//               colour hugging the ship, glints riding its edge
+//   cueActor  — a type effect on a creature (kindle, drain, opening, veil):
+//               its OWN silhouette flashes in the effect colour (render reads
+//               br.cueT/cueC/cueD — the white hit-flash path, recoloured)
+//   crackFx   — armour: gold shards + a crack flash on the target (and the
+//               casing shows its accumulated cracks while it holds)
+//   tickFx    — one step toward a proc (GUARDIAN 3/8, SEED 2/3…): a small
+//               pip ring + glint in the proc's colour at the ship
+//   litT      — a CHARGED bolt brightens each creature it passes or hits
+function glintFx(x, y, color, n = 2, spread = 18) {
+  for (let i = 0; i < n; i++) {
+    if (G.particles.length > 450) break;
+    const a = Math.random() * Math.PI * 2, r = Math.random() * spread;
+    G.particles.push({
+      x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, vx: Math.cos(a) * 30, vy: Math.sin(a) * 30 - 50,
+      life: 0.34 + Math.random() * 0.2, maxLife: 0.54,
+      color: color || '#ffffff', r: 7 + Math.random() * 5, glint: true, rot: Math.random() * Math.PI,
+    });
+  }
+}
+function glanceFx(x, y, tint) {
+  // the shot GLANCES: a narrow upward fan of short grey-white streaks
+  for (let i = 0; i < 7; i++) {
+    if (G.particles.length > 450) break;
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.9, s = 170 + Math.random() * 170;
+    G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      life: 0.16 + Math.random() * 0.14, maxLife: 0.3, color: i < 2 && tint ? tint : '#e6edf3', r: 1.6 + Math.random() * 1.4 });
+  }
+  glintFx(x, y, '#ffffff', 1, 2);
+  ringFx(x, y, '#dfe7ee', 2, 15, 1.5, 0.18);
+}
+function shimmerFx(x, y, color, r = 30) {
+  ringFx(x, y, color, r * 0.82, r * 1.08, 2.2, 0.32);
+  ringFx(x, y, color, r * 1.05, r * 1.5, 1.4, 0.42);
+  for (let i = 0; i < 3; i++) {
+    if (G.particles.length > 450) break;
+    const a = -Math.PI / 2 + (i - 1) * 0.9 + (Math.random() - 0.5) * 0.4;
+    G.particles.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, vx: Math.cos(a) * 26, vy: Math.sin(a) * 26 - 30,
+      life: 0.3 + Math.random() * 0.15, maxLife: 0.45, color, r: 7 + Math.random() * 4, glint: true, rot: Math.random() * Math.PI });
+  }
+}
+function tickFx(x, y, color) {
+  ringFx(x, y, color, 3, 18, 1.6, 0.26);
+  glintFx(x, y, color, 1, 4);
+}
+// presentation stamp on a creature — render recolours its silhouette flash
+function cueActor(br, color, dur = 0.42) {
+  if (!br) return;
+  br.cueT = G.time; br.cueC = color; br.cueD = dur;
+}
+function crackFx(br, x, y, color = '#ffd54f') {
+  burst(x, y, color, 10, 220, 0.42);
+  glintFx(x, y, '#ffffff', 2, 10);
+  if (br) { cueActor(br, color, 0.5); br.crackT = G.time; }
+}
+// FIRST-TIME NAMES: an upgrade proc's name prints the first time it fires in
+// a run; after that only its effect speaks (plus a glint in its colour).
+// G.procSeen is run state reset in resetRun — presentation-only.
+function procName(key, x, y, text, color, size) {
+  if (!G.procSeen) G.procSeen = {};
+  if (G.procSeen[key]) { glintFx(x, y + 22, color, 2); return null; }
+  G.procSeen[key] = true;
+  return addFloater(x, y, text, color, size);
+}
+
 // the box ALONE shatters — four tumbling corner fragments, no fainting
 function shatterBox(br, x, y) {
   if (G.fragments.length >= 80) return;
@@ -3493,6 +3572,65 @@ function beginEnding() {
   }
   G.ending = { t: 0, beat: 1, seenBefore, shards, sfx: {}, done: false };
   G.state = 'ending'; G.stateT = 0;
+}
+
+// ============================================================
+//  THE VOYAGE (2026-12-12) — a ~3s journey-map beat between realms
+// ============================================================
+// After a realm's finale, once the Forge decision is made, the run takes a
+// breath: a dark map of the nine realms, the vessel travelling the route to
+// the next one, that realm's name. It is PURE PRESENTATION laid over a stage
+// that is already BUILT: every post-decision advance goes through
+// enterNextStage(), which builds the stage (and so writes the region
+// checkpoint) and serves exactly as before, THEN holds the serve/play state
+// behind G.voyage. update() returns before it touches anything while the
+// voyage runs (no G.time, no timers, no gameRand), so the checkpoint, the RNG
+// stream and the sim are bit-identical with and without it. Real journeys
+// only — never trials, dailies, BOSS RUSH, the TIME SPIRAL, or stage 27 (the
+// Dormant under the headless suite unless a test opts in (__SUITE_VOYAGE).
+const VOYAGE_DUR = 3.0;     // auto-advance (sim seconds of update())
+const VOYAGE_SKIP_DWELL = 0.3; // the tap that installed the Forge pick can't skip it unseen
+function voyageEligible() {
+  if (!SKIN || SKIN.id === 'pokemon') return false;
+  if (typeof window !== 'undefined' && window.__SUITE && !window.__SUITE_VOYAGE) return false;
+  if (G.trial || G.daily || G.rush || G.ending || G.recoveryDraft) return false;
+  if (G.state !== 'serve' && G.state !== 'play') return false;
+  const lvl = G.level;
+  return lvl >= 4 && lvl <= 25 && stageIdx(lvl) === 0; // the first stage of realms 2–9
+}
+// the ONE post-decision level advance: build + serve (unchanged), then the
+// voyage if this advance crossed into a new realm on a real journey
+function enterNextStage() {
+  buildLevel(G.level);
+  serve();
+  beginVoyage();
+}
+function beginVoyage() {
+  if (!voyageEligible()) return false;
+  const to = regionIdx(G.level);
+  G.voyage = { from: Math.max(0, to - 1), to, t: 0, back: G.state, backT: G.stateT };
+  G.state = 'voyage'; G.stateT = 0;
+  return true;
+}
+function updateVoyage(dt) {
+  const V = G.voyage;
+  if (!V) { G.state = G.mode === 'classic' && G.balls.length ? 'serve' : 'play'; return; }
+  V.t += dt;
+  if (typeof musicTick === 'function') musicTick(); // the new realm's song begins under the map
+  if (V.t >= VOYAGE_DUR) endVoyage();
+}
+// hand the held stage back exactly as it was built
+function endVoyage() {
+  const V = G.voyage;
+  if (!V) return;
+  G.voyage = null;
+  G.state = V.back === 'serve' ? 'serve' : 'play';
+  G.stateT = V.backT;
+}
+function skipVoyage() {
+  if (G.state !== 'voyage' || !G.voyage || G.voyage.t < VOYAGE_SKIP_DWELL) return false;
+  endVoyage();
+  return true;
 }
 // beat boundaries in seconds — beat 5 holds until the player chooses
 const ENDING_BEATS = [3, 8, 19, 27, 33];

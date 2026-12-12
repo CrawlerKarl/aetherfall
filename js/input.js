@@ -124,6 +124,7 @@ window.addEventListener('mousedown', e => {
       return;
     }
   }
+  if (G.state === 'voyage') { onPress(e.clientX, e.clientY); return; } // a skip is never a held trigger
   fireHeld = true;
   onPress(e.clientX, e.clientY);
   if (treeDrag && treeDrag.id == null) treeDrag.id = 'mouse';
@@ -261,7 +262,7 @@ function stepDexDetail(dir) {
   const i = Math.max(0, order.indexOf(dexDetail.id));
   const id = order[(i + dir + order.length) % order.length];
   dexDetail = { id, radiant: dexDetail.radiant && DEXS.has(id) };
-  SFX.wall();
+  SFX.uiSelect();
 }
 // ---- AFT-013: the codex TABS + BOSS DOSSIERS. Render and input share the
 // geometry below (dexHeadLayout / dossierListLayout / dossierPageLayout);
@@ -339,7 +340,7 @@ function stepDossier(dir) {
   if (!order.length || !dossierDetail) return;
   const i = Math.max(0, order.indexOf(dossierDetail.key));
   dossierDetail = { key: order[(i + dir + order.length) % order.length] };
-  SFX.wall();
+  SFX.uiSelect();
 }
 window.addEventListener('touchmove', e => {
   for (const t of e.changedTouches) {
@@ -463,6 +464,14 @@ function toggleMusic() {
 const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'KeyB', 'KeyA'];
 let konamiIdx = 0;
 window.addEventListener('keydown', e => {
+  // THE VOYAGE owns the keyboard while it plays: Space / Enter / Esc skip it
+  // (after a short dwell), M still toggles music, nothing else reaches play
+  if (G.state === 'voyage') {
+    if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape')) skipVoyage();
+    if (e.code === 'Space') e.preventDefault();
+    if (e.code === 'KeyM') toggleMusic();
+    return;
+  }
   if (e.code === 'Space') { primaryAction(); e.preventDefault(); }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { // charge shot
     // AFT-010 toggle-charge: press toggles (key-repeat ignored) instead of holding
@@ -498,7 +507,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyT' && G.state === 'upgrade' && G.upgradeChoices && !G.secret.rewardDraft && G.stateT > 0.8) {
     upgradeTreeOpen = !upgradeTreeOpen;
     if (upgradeTreeOpen) syncTreeSelectionToDraft();
-    SFX.wall();
+    upgradeTreeOpen ? SFX.uiOpen() : SFX.uiClose();
   }
   if (G.state === 'upgrade' && G.upgradeChoices && G.stateT > 0.8 && /^Digit[12345]$/.test(e.code)) {
     // digits SELECT (inspect); Enter / the same digit again confirms
@@ -541,7 +550,7 @@ window.addEventListener('keydown', e => {
     const offer = choiceIndexForSel(treeSel);
     if (offer >= 0) draftSel = offer;
     ensureTreeSelVisible(); // the camera follows the keyboard cursor
-    SFX.wall();
+    SFX.uiSelect();
     e.preventDefault();
   }
   // ↑↑↓↓←→←→BA — some legends never die
@@ -580,7 +589,7 @@ function quitToMenu() {
   G.state = 'menu';
   menuPage = 'modes'; // always land on the title page, not mid-setup
   dexScroll = 0;
-  SFX.wall();
+  SFX.uiBack();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && G.state === 'play') {
@@ -618,10 +627,10 @@ function inRect(x, y, r) { return x > r.x && x < r.x + r.w && y > r.y && y < r.y
 function handleAdvancedPress(x, y) {
   const A = advLayout();
   if (inRect(x, y, A.close) || !inRect(x, y, { x: A.px, y: A.py, w: A.pw, h: A.ph })) {
-    advOpen = false; saveSettings(); return;
+    advOpen = false; saveSettings(); SFX.uiClose(); return;
   }
   for (let i = 0; i < 4; i++) { // AFT-010: + the ACCESS page
-    if (inRect(x, y, A.tab(i))) { settingsPage = i; dragSlider = -1; SFX.wall(); return; }
+    if (inRect(x, y, A.tab(i))) { settingsPage = i; dragSlider = -1; SFX.uiToggle(); return; }
   }
   if (settingsPage === 2) { handleSavePress(x, y, A); return; }
   const grab = IS_TOUCH ? 26 : 18;
@@ -637,7 +646,7 @@ function handleAdvancedPress(x, y) {
       if (t.cycle) { // AFT-018: 3-way cycle
         SETTINGS[t.key] = t.cycle[(t.cycle.indexOf(SETTINGS[t.key]) + 1) % t.cycle.length];
       } else SETTINGS[t.key] = !SETTINGS[t.key];
-      saveSettings(); SFX.wall(); return;
+      saveSettings(); SFX.uiToggle(); return;
     }
   }
 }
@@ -678,7 +687,7 @@ function handleSavePress(x, y, A) {
       setTimeout(() => location.reload(), 900);
       return;
     }
-    if (inRect(x, y, A.saveBtn(2.6))) { importPreview = null; SFX.wall(); return; }
+    if (inRect(x, y, A.saveBtn(2.6))) { importPreview = null; SFX.uiBack(); return; }
     return;
   }
   if (inRect(x, y, A.saveBtn(0))) { exportSaveFile(); return; }
@@ -885,7 +894,7 @@ function selectDraftChoice(i) {
   const sel = treeSelForChoice(c);
   if (sel) treeSel = sel;
   if (upgradeTreeOpen) ensureTreeSelVisible();
-  SFX.wall();
+  SFX.uiSelect();
 }
 function syncTreeSelectionToDraft() {
   const chosen = draftSel != null && treeSelForChoice(G.upgradeChoices?.[draftSel]);
@@ -1186,8 +1195,7 @@ function pickUpgrade(i) {
     upgradeTreeOpen = false;
     SFX.power();
     if (rushArmoryNext()) return; // BOSS RUSH: the Forge is followed by the armory hands
-    buildLevel(G.level);
-    serve();
+    enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed
     setAnnounce('warp', '#ff8a65', 'REFORGED', 'THE RANK RETURNS AS A BANKED ATTUNEMENT CHOICE — IT OPENS AT THE NEXT SAFE BEAT', 3);
     return;
   }
@@ -1209,8 +1217,7 @@ function pickUpgrade(i) {
     SFX.mega();
     if (!G.upgradeChoices) {
       if (rushArmoryNext()) return;
-      buildLevel(G.level);
-      serve();
+      enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed
       queueSecretRewardNotice();
     }
     return;
@@ -1230,8 +1237,7 @@ function pickUpgrade(i) {
     if (G.recoveryDraft) { resumeRecoveryDraft(); return; }
     G.forge = null; // AFT-009R P3: one Forge decision per realm
     if (rushArmoryNext()) return; // BOSS RUSH: skipped stages still pay their hands
-    buildLevel(G.level);
-    serve();
+    enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed
     if (G.justEvolved) { G.justEvolved = false; return; }
     setAnnounce(c.web.icon, c.web.color,
       kind === 'apex' ? '★★ ' + c.web.name + ' ★★' : big ? '★ ' + c.web.name + ' ★' : c.web.name,
@@ -1255,8 +1261,7 @@ function pickUpgrade(i) {
     if (G.recoveryDraft) { resumeRecoveryDraft(); return; }
     G.forge = null; // AFT-009R P3: one Forge decision per realm
     if (rushArmoryNext()) return; // BOSS RUSH: skipped stages still pay their hands
-    buildLevel(G.level);
-    serve();
+    enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed
     setAnnounce(c.stack.icon, c.stack.color,
       c.stack.name + ' ×' + G.stacks[c.stack.key],
       c.stack.desc, 2.4, G.mode === 'junkie' ? lex('HELD ITEM STACKED — CHECK YOUR PILOT') : 'MASTERY STACKED — CHECK YOUR BUILD RAIL');
@@ -1276,8 +1281,7 @@ function pickUpgrade(i) {
   G.forge = null; // AFT-009R P3: one Forge decision per realm
   const capped = pathLvl(c.pathKey) >= 4;
   if (rushArmoryNext()) return; // BOSS RUSH: skipped stages still pay their hands
-  buildLevel(G.level);
-  serve();
+  enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed
   // confirm AFTER buildLevel so the stage banner doesn't swallow it —
   // unless the partner just evolved, which is the bigger moment
   if (G.justEvolved) { G.justEvolved = false; return; }
@@ -1344,7 +1348,7 @@ function rerollDraft() {
     setCombatNotice('MASTERED — YOUR BEST OFFER IS PINNED', '#ffd54f', 2);
   }
   if (upgradeTreeOpen) syncTreeSelectionToDraft();
-  SFX.wall();
+  SFX.uiToggle();
 }
 function dexCloseGeom() { return { x: 14, y: 14, w: 110, h: 36 }; }
 // act-boundary ceremony: a tap mid-scene jumps to the reveal; once the act
@@ -1361,8 +1365,7 @@ function afterResultsDestination() {
     G.state = 'upgrade'; G.stateT = 0;
   } else {
     if (rushArmoryNext()) return;
-    buildLevel(G.level);
-    serve();
+    enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed
   }
 }
 function advanceResults() {
@@ -1370,7 +1373,7 @@ function advanceResults() {
   G.results = null;
   if (G.ceremony) { G.state = 'ceremony'; G.stateT = 0; }
   else afterResultsDestination();
-  SFX.wall();
+  SFX.uiSelect();
 }
 function advanceCeremony() {
   const c = G.ceremony;
@@ -1410,7 +1413,7 @@ async function shareDailyResult() {
 function openSetupFor(modeKey) {
   vaultOpen = false;
   SETTINGS.mode = modeKey; saveSettings();
-  setupStep = 'pilot'; menuPage = 'setup'; SFX.power();
+  setupStep = 'pilot'; menuPage = 'setup'; SFX.uiOpen();
   // AFT-023: a brand-new player lands on the guided archetype view with the
   // recommended vessel pre-selected — CONTINUE works immediately; every
   // choice stays one tap away
@@ -1424,13 +1427,14 @@ function onPress(x, y) {
   audio();
   uiPressAt(x, y); // UI motion: records which control went down (presentation only)
   if (G.reveal) { revealSkip(); return; } // AFT-002: the reveal owns the tap
+  if (G.state === 'voyage') { skipVoyage(); return; } // one tap skips the journey map
   if (G.state === 'ending') {
     const E = G.ending;
     if (!E) { G.state = 'menu'; menuPage = 'modes'; return; }
     if (E.done) { // the two explicit choices on the final beat
       const B = endingButtons();
-      if (inRect(x, y, B.spiral)) { beginTimeSpiral(); SFX.power(); return; }
-      if (inRect(x, y, B.title)) { G.ending = null; G.state = 'menu'; menuPage = 'modes'; SFX.wall(); return; }
+      if (inRect(x, y, B.spiral)) { beginTimeSpiral(); SFX.uiLaunch(); return; }
+      if (inRect(x, y, B.title)) { G.ending = null; G.state = 'menu'; menuPage = 'modes'; SFX.uiBack(); return; }
       return;
     }
     if (E.t < 1.2) return; // beat one's silence cannot be skipped into by accident
@@ -1445,44 +1449,44 @@ function onPress(x, y) {
       if (R.prev && inRect(x, y, R.prev)) { stepDossier(-1); return; }
       if (R.next && inRect(x, y, R.next)) { stepDossier(1); return; }
       if (R.card && inRect(x, y, R.card)) return; // the page itself is inert
-      dossierDetail = null; SFX.wall(); return;   // outside → close
+      dossierDetail = null; SFX.uiClose(); return;   // outside → close
     }
     if (dexDetail) { // the gallery overlay owns every tap while open
       const R = dexDetailRects || {};
       if (R.radiant && inRect(x, y, R.radiant)) {
-        if (DEXS.has(dexDetail.id)) { dexDetail.radiant = !dexDetail.radiant; SFX.power(); }
-        else SFX.wall();
+        if (DEXS.has(dexDetail.id)) { dexDetail.radiant = !dexDetail.radiant; SFX.uiToggle(); }
+        else SFX.uiDeny();
         return;
       }
       if (R.prev && inRect(x, y, R.prev)) { stepDexDetail(-1); return; }
       if (R.next && inRect(x, y, R.next)) { stepDexDetail(1); return; }
       if (R.card && inRect(x, y, R.card)) return; // the card itself is inert
-      dexDetail = null; SFX.wall(); return;       // outside → close
+      dexDetail = null; SFX.uiClose(); return;       // outside → close
     }
     // AFT-013: the tab strip (collection | boss dossiers)
     const HL = dexHeadLayout();
     for (let i = 0; i < 2; i++) {
       if (inRect(x, y, HL.tabs[i])) {
         const want = i ? 'boss' : 'grid';
-        if (dexTab !== want) { dexTab = want; dexScroll = 0; SFX.power(); }
+        if (dexTab !== want) { dexTab = want; dexScroll = 0; SFX.uiToggle(); }
         return;
       }
     }
     if (dexTab === 'boss') {
       const tile = y > HL.top - 4 ? dossierTileRects.find(c => inRect(x, y, c)) : null;
       if (tile) {
-        if (tile.seen) { dossierDetail = { key: tile.key }; SFX.power(); }
-        else SFX.wall(); // unmet: a silhouette, a soft deny
+        if (tile.seen) { dossierDetail = { key: tile.key }; SFX.uiOpen(); }
+        else SFX.uiDeny(); // unmet: a silhouette, a soft deny
         return;
       }
-      if (inRect(x, y, dexCloseGeom())) { G.state = 'menu'; dexScroll = 0; }
-      else if (!IS_TOUCH) { G.state = 'menu'; dexScroll = 0; }
+      if (inRect(x, y, dexCloseGeom())) { G.state = 'menu'; dexScroll = 0; SFX.uiBack(); }
+      else if (!IS_TOUCH) { G.state = 'menu'; dexScroll = 0; SFX.uiBack(); }
       return;
     }
     const cell = dexCellRects.find(c => inRect(x, y, c));
-    if (cell && DEX.has(cell.id)) { dexDetail = { id: cell.id, radiant: false }; SFX.power(); return; }
-    if (inRect(x, y, dexCloseGeom())) { G.state = 'menu'; dexScroll = 0; dexDetail = null; }
-    else if (!IS_TOUCH && !cell) { G.state = 'menu'; dexScroll = 0; } // desktop: click empty space returns
+    if (cell && DEX.has(cell.id)) { dexDetail = { id: cell.id, radiant: false }; SFX.uiOpen(); return; }
+    if (inRect(x, y, dexCloseGeom())) { G.state = 'menu'; dexScroll = 0; dexDetail = null; SFX.uiBack(); }
+    else if (!IS_TOUCH && !cell) { G.state = 'menu'; dexScroll = 0; SFX.uiBack(); } // desktop: click empty space returns
     return;
   }
   if (G.state === 'results') { advanceResults(); return; }
@@ -1490,8 +1494,8 @@ function onPress(x, y) {
   if (G.state === 'gameover' && G.rush) { // BOSS RUSH summary: RETRY RUSH / TITLE
     const RL = rushSummaryLayout();
     if (G.stateT < 0.45) return; // the killing blow's tap never skips the summary
-    if (inRect(x, y, RL.retry)) { retryFromSummary(); SFX.power(); return; }
-    if (inRect(x, y, RL.title)) { G.rush = null; G.state = 'menu'; menuPage = 'modes'; SFX.wall(); return; }
+    if (inRect(x, y, RL.retry)) { retryFromSummary(); SFX.uiLaunch(); return; }
+    if (inRect(x, y, RL.title)) { G.rush = null; G.state = 'menu'; menuPage = 'modes'; SFX.uiBack(); return; }
     return;
   }
   if (G.state === 'gameover') {
@@ -1521,22 +1525,22 @@ function onPress(x, y) {
       const L = upgradeLayout();
       if (upgradeTreeOpen) {
         const T = upgradeTreeLayout();
-        if (inRect(x, y, T.close) || !inRect(x, y, T.panel)) { upgradeTreeOpen = false; return; }
+        if (inRect(x, y, T.close) || !inRect(x, y, T.panel)) { upgradeTreeOpen = false; SFX.uiClose(); return; }
         const zx = T.map.x + T.map.w / 2, zy = T.map.y + T.map.h / 2;
-        if (inRect(x, y, T.zoomOut)) { setTreeZoomAt(zx, zy, treeZoom / 1.2); SFX.wall(); return; }
-        if (inRect(x, y, T.zoomIn)) { setTreeZoomAt(zx, zy, treeZoom * 1.2); SFX.wall(); return; }
-        if (inRect(x, y, T.fit)) { treeZoom = 0.65; treePan.x = 0; treePan.y = 0; upgradeTreeLayout(); SFX.wall(); return; }
+        if (inRect(x, y, T.zoomOut)) { setTreeZoomAt(zx, zy, treeZoom / 1.2); SFX.uiSelect(); return; }
+        if (inRect(x, y, T.zoomIn)) { setTreeZoomAt(zx, zy, treeZoom * 1.2); SFX.uiSelect(); return; }
+        if (inRect(x, y, T.fit)) { treeZoom = 0.65; treePan.x = 0; treePan.y = 0; upgradeTreeLayout(); SFX.uiSelect(); return; }
         if (inRect(x, y, T.focus)) {
           treeZoom = defaultTreeZoom(); treePan.x = 0; treePan.y = 0;
-          ensureTreeSelVisible(); SFX.wall(); return;
+          ensureTreeSelVisible(); SFX.uiSelect(); return;
         }
         // AFT-009R P4: the JOURNAL LIST — big rows and filters; while it is
         // up, the map underneath takes no taps
-        if (inRect(x, y, T.list)) { treeListMode = !treeListMode; treeListScroll = 0; SFX.wall(); return; }
+        if (inRect(x, y, T.list)) { treeListMode = !treeListMode; treeListScroll = 0; SFX.uiToggle(); return; }
         if (treeListMode) {
           const LL = treeListLayout(T);
           for (const ch of LL.chips) {
-            if (inRect(x, y, ch)) { treeListFilter = ch.f; treeListScroll = 0; SFX.wall(); return; }
+            if (inRect(x, y, ch)) { treeListFilter = ch.f; treeListScroll = 0; SFX.uiToggle(); return; }
           }
           const entries = treeListEntries();
           for (let i = 0; i < entries.length; i++) {
@@ -1546,7 +1550,7 @@ function onPress(x, y) {
               treeSel = entries[i].sel;
               const off = choiceIndexForSel(treeSel);
               if (off >= 0) draftSel = off;
-              SFX.wall(); return;
+              SFX.uiSelect(); return;
             }
           }
           return;
@@ -1554,7 +1558,7 @@ function onPress(x, y) {
         // AFT-009R P4: the constellation is a JOURNAL — it inspects and
         // orients but never installs. The confirm slot returns to the cards
         // (the only installation surface); reroll stays available here.
-        if (inRect(x, y, T.confirm)) { upgradeTreeOpen = false; SFX.wall(); return; }
+        if (inRect(x, y, T.confirm)) { upgradeTreeOpen = false; SFX.uiClose(); return; }
         if (!G.secret.rewardDraft && (G.focus || 0) > 0 && G.upgradeChoices && inRect(x, y, T.reroll)) { rerollDraft(); return; }
         // Tap a node to inspect it. Offered nodes also become the active pick,
         // but still require the dedicated INSTALL action below the details.
@@ -1564,7 +1568,7 @@ function onPress(x, y) {
           treeSel = sel;
           const offer = choiceIndexForSel(sel);
           if (offer >= 0) draftSel = offer;
-          SFX.wall();
+          SFX.uiSelect();
         };
         // AFT-022 F5: tap resolution is OFFERED-FIRST and NEAREST-WINS. The
         // compact chart's enforced minimum scale makes neighbouring hit
@@ -1629,7 +1633,7 @@ function onPress(x, y) {
         // first tap INSPECTS (highlight + path chain shown in place); only
         // CONFIRM applies it — no accidental picks while just reading
         if (inRect(x, y, L.card(i))) {
-          if (draftSel !== i) { draftSel = i; SFX.wall(); }
+          if (draftSel !== i) { draftSel = i; SFX.uiSelect(); }
           return;
         }
       }
@@ -1637,7 +1641,7 @@ function onPress(x, y) {
       // AFT-009R P3: on a focused LINK/EVOLVE hand the reroll slot is BACK
       if (G.forge && G.forge.step === 'hand' && G.forge.action !== 'refine' && inRect(x, y, L.reroll)) { forgeBack(); return; }
       if (!G.secret.rewardDraft && (G.focus || 0) > 0 && inRect(x, y, L.reroll)) { rerollDraft(); return; }
-      if (!G.secret.rewardDraft && inRect(x, y, L.tree)) { upgradeTreeOpen = true; syncTreeSelectionToDraft(); SFX.wall(); return; }
+      if (!G.secret.rewardDraft && inRect(x, y, L.tree)) { upgradeTreeOpen = true; syncTreeSelectionToDraft(); SFX.uiOpen(); return; }
     }
     return;
   }
@@ -1651,7 +1655,7 @@ function onPress(x, y) {
     if (trialOpen) {
       const T = trialLayout();
       if (inRect(x, y, T.close) || !inRect(x, y, { x: T.px, y: T.py, w: T.pw, h: T.ph })) {
-        trialOpen = false; return;
+        trialOpen = false; SFX.uiClose(); return;
       }
       for (let i = 0; i < SKIN.gens.length; i++) {
         if (inRect(x, y, T.region(i))) {
@@ -1661,27 +1665,27 @@ function onPress(x, y) {
           // a RAID is one continuous encounter — only the full launch exists
           if (((finaleProfile(i) || {}).format || 'ladder') === 'raid') trialSel.round = 0;
           trialSel.phase = 1; // new region = new boss — reset the practice phase
-          SFX.wall(); return;
+          SFX.uiSelect(); return;
         }
       }
       for (let i = 0; i < STAGES; i++) {
-        if (inRect(x, y, T.stage(i))) { trialSel.stage = i; trialSel.round = 0; trialSel.phase = 1; SFX.wall(); return; }
+        if (inRect(x, y, T.stage(i))) { trialSel.stage = i; trialSel.round = 0; trialSel.phase = 1; SFX.uiSelect(); return; }
       }
       if (T.rounds) {
         for (let i = 0; i < T.roundCount; i++) {
-          if (inRect(x, y, T.round(i))) { trialSel.round = i; trialSel.phase = 1; SFX.wall(); return; }
+          if (inRect(x, y, T.round(i))) { trialSel.round = i; trialSel.phase = 1; SFX.uiSelect(); return; }
         }
       }
       if (T.phases) {
         for (let i = 0; i < T.phaseCount; i++) {
-          if (inRect(x, y, T.phase(i))) { trialSel.phase = i + 1; SFX.wall(); return; } // chips are 1-indexed phases
+          if (inRect(x, y, T.phase(i))) { trialSel.phase = i + 1; SFX.uiSelect(); return; } // chips are 1-indexed phases
         }
       }
       if (inRect(x, y, T.start)) {
-        startTrialSelection();
+        startTrialSelection(); SFX.uiLaunch();
         return;
       }
-      if (inRect(x, y, T.rush)) { startBossRush(); SFX.power(); return; }
+      if (inRect(x, y, T.rush)) { startBossRush(); SFX.uiLaunch(); return; }
       return;
     }
     // PAGE 2 — two clear decisions: all partners first, then challenge.
@@ -1690,31 +1694,31 @@ function onPress(x, y) {
       if (inRect(x, y, L.back)) {
         if (setupStep === 'difficulty') setupStep = 'pilot';
         else menuPage = 'modes';
-        SFX.wall(); return;
+        SFX.uiBack(); return;
       }
       if (setupStep === 'pilot') {
         const roster = skinStarters();
         // AFT-023 first-session view: archetype cards + the BROWSE ALL door
         if (L.simple) {
           for (let i = 0; i < PILOT_ARCHETYPES.length; i++) {
-            if (inRect(x, y, L.arch(i))) { SETTINGS.starter = PILOT_ARCHETYPES[i].key; saveSettings(); SFX.wall(); return; }
+            if (inRect(x, y, L.arch(i))) { SETTINGS.starter = PILOT_ARCHETYPES[i].key; saveSettings(); SFX.uiSelect(); return; }
           }
-          if (inRect(x, y, L.browse)) { pilotBrowseAll = true; SFX.power(); return; }
+          if (inRect(x, y, L.browse)) { pilotBrowseAll = true; SFX.uiOpen(); return; }
         } else {
           for (let i = 0; i < roster.length; i++) {
-            if (inRect(x, y, L.starter(i))) { SETTINGS.starter = roster[i].key; saveSettings(); SFX.wall(); return; }
+            if (inRect(x, y, L.starter(i))) { SETTINGS.starter = roster[i].key; saveSettings(); SFX.uiSelect(); return; }
           }
         }
-        if (inRect(x, y, L.none)) { SETTINGS.starter = 'none'; saveSettings(); SFX.wall(); return; }
-        if (inRect(x, y, L.next)) { setupStep = 'difficulty'; SFX.power(); return; }
+        if (inRect(x, y, L.none)) { SETTINGS.starter = 'none'; saveSettings(); SFX.uiSelect(); return; }
+        if (inRect(x, y, L.next)) { setupStep = 'difficulty'; SFX.uiSelect(); return; }
       } else {
-        if (inRect(x, y, L.editPilot)) { setupStep = 'pilot'; SFX.wall(); return; }
+        if (inRect(x, y, L.editPilot)) { setupStep = 'pilot'; SFX.uiBack(); return; }
         if (L.affinity) {
           // AFT-023: FLY UNSWORN — the explicit neutral choice unblocks the
           // launch for a first session; the oath can be sworn on a later run
           if (L.affNone && inRect(x, y, L.affNone)) {
             SETTINGS.affinity = 'none';
-            saveSettings(); SFX.wall(); return;
+            saveSettings(); SFX.uiSelect(); return;
           }
           const affs = ['light', 'dark'];
           for (let i = 0; i < 2; i++) {
@@ -1729,18 +1733,18 @@ function onPress(x, y) {
         }
         const keys = Object.keys(PRESETS);
         for (let i = 0; i < keys.length; i++) {
-          if (inRect(x, y, presetGeom(i))) { SETTINGS.preset = keys[i]; saveSettings(); SFX.wall(); return; }
+          if (inRect(x, y, presetGeom(i))) { SETTINGS.preset = keys[i]; saveSettings(); SFX.uiSelect(); return; }
         }
         if (inRect(x, y, startBtnGeom())) {
           // affinity skins launch only with a chosen path (LIGHT or DARK)
           if (SKIN.affinities && !SETTINGS.affinity) {
             G.affinityFx = { key: 'both', until: G.time + 0.9 };
-            SFX.wall();
+            SFX.uiDeny();
             return;
           }
-          resetRun(); return;
+          resetRun(); SFX.uiLaunch(); return;
         }
-        if (inRect(x, y, L.trial)) { trialOpen = true; SFX.wall(); return; }
+        if (inRect(x, y, L.trial)) { trialOpen = true; SFX.uiOpen(); return; }
       }
       return;
     }
@@ -1751,8 +1755,8 @@ function onPress(x, y) {
     const L = menuLayout();
     if (vaultOpen) { // the vault sheet is modal
       const V = vaultLayout();
-      if (inRect(x, y, V.close) || !inRect(x, y, V.panel)) { vaultOpen = false; SFX.wall(); return; }
-      if (inRect(x, y, V.daily)) { vaultOpen = false; startDailyRun(); return; }
+      if (inRect(x, y, V.close) || !inRect(x, y, V.panel)) { vaultOpen = false; SFX.uiClose(); return; }
+      if (inRect(x, y, V.daily)) { vaultOpen = false; startDailyRun(); SFX.uiLaunch(); return; }
       for (let i = 0; i < V.modes.length; i++) {
         if (inRect(x, y, V.card(i))) { openSetupFor(V.modes[i]); return; }
       }
@@ -1760,11 +1764,11 @@ function onPress(x, y) {
     }
     // CONTINUE outranks the skin pill: a return-player tap in any overlap
     // zone must resume the journey, never silently flip skins + reload
-    if (L.resume && inRect(x, y, L.resume)) { resumeRun(); return; }
-    if (skinPillRect && inRect(x, y, skinPillRect)) { SFX.power(); toggleSkin(); return; }
-    if (inRect(x, y, L.vault)) { vaultOpen = true; SFX.wall(); return; }
-    if (inRect(x, y, dexBtnGeom())) { G.state = 'dex'; dexScroll = 0; dexTab = 'grid'; dossierDetail = null; return; }
-    if (inRect(x, y, L.adv)) { advOpen = true; return; }
+    if (L.resume && inRect(x, y, L.resume)) { resumeRun(); SFX.uiLaunch(); return; }
+    if (skinPillRect && inRect(x, y, skinPillRect)) { SFX.uiToggle(); toggleSkin(); return; }
+    if (inRect(x, y, L.vault)) { vaultOpen = true; SFX.uiOpen(); return; }
+    if (inRect(x, y, dexBtnGeom())) { G.state = 'dex'; dexScroll = 0; dexTab = 'grid'; dossierDetail = null; SFX.uiOpen(); return; }
+    if (inRect(x, y, L.adv)) { advOpen = true; SFX.uiOpen(); return; }
     // the whole hero card is one door: one tap, one decision, Back to change it
     if (inRect(x, y, L.hero)) { openSetupFor('junkie'); return; }
     return;
@@ -1773,21 +1777,21 @@ function onPress(x, y) {
     if (cheatOpen) {
       const C2 = cheatLayout();
       if (inRect(x, y, C2.close) || !inRect(x, y, { x: C2.px, y: C2.py, w: C2.pw, h: C2.ph })) {
-        cheatOpen = false; return;
+        cheatOpen = false; SFX.uiClose(); return;
       }
       for (let i = 0; i < SKIN.cheatItems.length; i++) {
         if (inRect(x, y, C2.chip(i))) { applyCheat(i); return; }
       }
       return;
     }
-    if (inRect(x, y, cheatBtnGeom())) { cheatOpen = true; SFX.wall(); return; }
+    if (inRect(x, y, cheatBtnGeom())) { cheatOpen = true; SFX.uiOpen(); return; }
     if (inRect(x, y, pauseMusicGeom())) { toggleMusic(); return; } // AFT-021 P2: sound lives on pause
     if (inRect(x, y, pauseSettingsGeom())) {
       cheatOpen = false;
       // A phone player arriving from pause most likely needs pad size,
       // handedness, or follow speed; open directly on the useful tab.
       settingsPage = IS_TOUCH ? 1 : settingsPage;
-      advOpen = true; SFX.wall(); return;
+      advOpen = true; SFX.uiOpen(); return;
     }
     if (inRect(x, y, pauseQuitGeom())) { cheatOpen = false; quitToMenu(); return; }
     paused = false;
@@ -2104,6 +2108,7 @@ function primaryAction() {
   if (G.state === 'gameover') { if (G.rush && G.stateT < 1) return; retryFromSummary(); return; } // a rush summary is READ before a key can retry
   if (G.state === 'results') { advanceResults(); return; }
   if (G.state === 'ceremony') { advanceCeremony(); return; }
+  if (G.state === 'voyage') { skipVoyage(); return; }
   if (G.state === 'upgrade') return;
   fireAction();
 }
