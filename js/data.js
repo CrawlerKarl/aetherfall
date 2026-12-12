@@ -1803,6 +1803,78 @@ function encounterScript(lvl) {
 }
 function encounterObjective(lvl) { return SKIN.encounterObjectives[regionIdx(lvl) + ':' + stageIdx(lvl)] || null; }
 
+// ============================================================
+// THE INTRODUCTION SCHEDULE (owner, 2026-12-12: "fewer things interrupting
+// the game and coming on screen as explanations towards the beginning…
+// a lot of people will just be playing it for the first time").
+// ONE table says at which stage (absolute level) each thing may FIRST
+// appear in the flight game. The opening stages are a plain, readable fight
+// with fast upgrades; after that a stage adds at most ONE new mechanic (and
+// at most one new pickup kind), reaching today's full variety at the start
+// of realm 5 (every core system is in by realm 4). To retune the on-ramp, edit the numbers here — nothing else.
+//
+//   stage  mechanic introduced            pickup introduced
+//   L1     fly + fire, the quick pick     shield, potion
+//   L2     SHELL ARMOR + the charged shot (peel-off dives start, unannounced)
+//   L3     the first Sovereign (three rounds)
+//   L4     (the round call-out becomes a  support lasers
+//          named strip; the quick pick)
+//   L5     the warned RAID (+ its breather) score ×2, binding sigils
+//   L6     the second Sovereign
+//   L7     SPECTRAL VEIL                  fireball
+//   L8     the first OBJECTIVE            slow-mo, aspect orbs
+//   L10    ROCK TOMB cover                wide catch
+//   L11    the realm CONDITION            draco missiles
+//   L13    the SURGE beat; rolled arrival conditions
+//   L14    the FINAL PUSH
+//   L16    the bonus flock
+//
+// RULES. (1) The schedule belongs to the STAGE, not the player: a trial of
+// level 2, a resumed checkpoint and the journey all meet the same level 2,
+// so seeds stay comparable. BOSS RUSH only plays finales and nothing in a
+// finale is gated. The TIME SPIRAL (28+) is past every entry. (2) It gates
+// the FLIGHT game only — BREAKER, BLASTER and the daily are unchanged.
+// (3) A gate never moves a gameRand() draw: gated code still consumes the
+// draws it always did and then declines to act (see each call site).
+// (4) The secret Rift is the one thing gated by the PLAYER instead: its
+// shards and courier wait for a returning player (`G.riftOpen`, resetRun).
+// (5) `introNewAt(lvl)` lists what a stage introduces — the Field Guide can
+// read it to know which single lesson a stage owns.
+const INTRO_SCHEDULE = {
+  // mechanics
+  coachCharge: 2,      // the first-flight coach's HOLD-TO-CHARGE step (L1 teaches fly + fire only)
+  armor: 2,            // SHELL ARMOR (and its tutorial card)
+  dives: 2,            // peel-off dives — motion only, never announced
+  barriers: 10,        // ROCK TOMB cover (it used to stand from level 5)
+  reinforceCard: 4,    // "REINFORCEMENTS!" as a named strip (before this: a small call-out)
+  raid: 5,             // director beat: the warned raid
+  recovery: 5,         // director beat: the breather that follows it
+  veil: 7,             // SPECTRAL VEIL
+  objective: 8,        // win-condition objectives (the first is SURVIVE THE MIGRATION)
+  condition: 11,       // the Challenge stage's realm condition (CONVEYOR SHIFT, GRID SURGE…)
+  arrivalCondition: 13, // the 25% rolled condition on a realm's arrival stage
+  surge: 13,           // director beat: the flock bolts
+  finalPush: 14,       // director beat: the last stand
+  bonusFlock: 16,      // director beat: the reward flock
+  // pickups (a locked kind simply does not drop; potions and shields always do)
+  'drop:heal': 1, 'drop:shield': 1,
+  'drop:laser': 4,
+  'drop:star': 5, catch: 5,
+  'drop:fire': 7,
+  'drop:slow': 8, orbs: 8,
+  'drop:wide': 10,
+  'drop:draco': 11,
+};
+function introOpen(key, lvl) {
+  if (typeof G !== 'undefined' && G.mode !== 'junkie') return true; // the flight game's on-ramp only
+  const at = INTRO_SCHEDULE[key];
+  return at == null || (lvl == null ? G.level : lvl) >= at;
+}
+// what a stage introduces (keys whose first stage is exactly `lvl`)
+function introNewAt(lvl) {
+  return Object.keys(INTRO_SCHEDULE).filter(k => INTRO_SCHEDULE[k] === lvl);
+}
+
 // ---- discipline lexicon (Round S2): a skin may voice the six path names
 // per class discipline (SKIN.treeLexicon). Node keys/effects never change —
 // this is presentation only; skins without a lexicon read PATHS[k].name.

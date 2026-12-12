@@ -730,8 +730,11 @@ function upgradeLayout() {
   // layout reads the live hand size so both branches stay contained; the
   // Forge menu reads its live action count (unavailable actions are omitted)
   const n = forgeMenu ? Math.max(1, typeof forgeActions === 'function' ? forgeActions().length : 3)
-    : Math.max(3, (G.upgradeChoices || []).length || 3);
+    : Math.max(G.quickPick ? 2 : 3, (G.upgradeChoices || []).length || 3);
   const short = H < 520;
+  // the very first hand of a journey (the level-1 quick pick) is two cards and
+  // nothing else to read: the route panel waits for the second hand
+  const firstPick = !!(G.quickPick && G.level === 1);
   const stacked = W < 560 && !short;
   const F = sheetFrame(stacked ? 560 : 1120);
   if (!stacked && F.bottom - F.top > 640) { // desktop: one composed block, centred
@@ -752,14 +755,14 @@ function upgradeLayout() {
   if (stacked) {
     const cgap = n > 3 ? 8 : 10;
     const avail = cardsBottom - regionTop - metaH - 8;
-    const ch = Math.max(58, Math.min(forgeMenu ? 116 : 124, (avail - (n - 1) * cgap) / n));
+    const ch = Math.max(58, Math.min(forgeMenu ? 116 : G.quickPick ? 150 : 124, (avail - (n - 1) * cgap) / n));
     const y0 = cardsBottom - (n * ch + (n - 1) * cgap);
     const meta = { x: F.x, y: y0 - metaH - 8, w: F.w, h: metaH };
     const room = meta.y - regionTop;
     // 2026-12-12: THE ROUTE takes the spare room first (where the focused
     // offer LEADS — drawDraftRoute); the journey map + its prompt line keep
     // whatever is left above it, centred
-    const RH = 36, rows = forgeMenu ? 0 : Math.min(3, Math.floor((room - 8 - 34) / RH));
+    const RH = 36, rows = (forgeMenu || firstPick) ? 0 : Math.min(3, Math.floor((room - 8 - 34) / RH));
     const route = rows >= 1 ? { x: F.x, w: F.w, h: 30 + rows * RH, rows, rowH: RH, cols: false } : null;
     if (route) route.y = meta.y - 8 - route.h;
     const mapRoom = route ? route.y - 8 - regionTop : room;
@@ -775,7 +778,7 @@ function upgradeLayout() {
   const mapB = mapH ? mapH + 16 : 0;
   // THE ROUTE (2026-12-12) docks under the cards where a full card still
   // fits beside it (desktop/tablet); short landscape has no room — hidden
-  const routeH = !short && !forgeMenu && avail - mapB - 82 >= 220 ? 70 : 0;
+  const routeH = !short && !forgeMenu && !firstPick && avail - mapB - 82 >= 220 ? 70 : 0;
   const routeB = routeH ? routeH + 12 : 0;
   const ch = Math.max(120, Math.min(short ? 260 : forgeMenu ? 240 : 310, avail - mapB - routeB));
   const free = Math.max(0, avail - mapB - ch - routeB);
@@ -1205,6 +1208,22 @@ function resumeRecoveryDraft() {
   G.enemyShotCD = Math.max(G.enemyShotCD || 0, 2.2);
   G.bossShotCD = Math.max(G.bossShotCD || 0, 2.2);
 }
+// THE QUICK PICK hands the SAME stage back: the second mini-round is armed by
+// the clear block on the next update() frame (never buildLevel — that would
+// replay the first). The pick proves itself first; the new flight then opens
+// under a short fire grace, like every other resumed fight.
+function resumeQuickPick() {
+  const Q = G.quickPick;
+  if (Q) G.qpTaken[Q.lvl] = true;
+  G.quickPick = null;
+  G.upgradeChoices = null;
+  upgradeTreeOpen = false;
+  G.state = 'play'; G.stateT = 0;
+  G.rerolled = false;
+  G.invuln = Math.max(G.invuln, 1.5);
+  G.enemyShotCD = Math.max(G.enemyShotCD || 0, 2.2);
+  beginProve(); // THE PROVING SHOT: the pick performs once before round two arrives
+}
 function pickUpgrade(i) {
   const c = G.upgradeChoices && G.upgradeChoices[i];
   if (!c) return;
@@ -1265,6 +1284,7 @@ function pickUpgrade(i) {
     SFX.power();
     if (holdBonusPick(remaining)) return;
     if (G.recoveryDraft) { resumeRecoveryDraft(); return; }
+    if (G.quickPick) { resumeQuickPick(); return; }
     G.forge = null; // AFT-009R P3: one Forge decision per realm
     if (rushArmoryNext()) return; // BOSS RUSH: skipped stages still pay their hands
     enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed
@@ -1291,6 +1311,7 @@ function pickUpgrade(i) {
     SFX.power();
     if (holdBonusPick(remaining)) return;
     if (G.recoveryDraft) { resumeRecoveryDraft(); return; }
+    if (G.quickPick) { resumeQuickPick(); return; }
     G.forge = null; // AFT-009R P3: one Forge decision per realm
     if (rushArmoryNext()) return; // BOSS RUSH: skipped stages still pay their hands
     enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed
@@ -1303,7 +1324,7 @@ function pickUpgrade(i) {
   const junkieName = junkieTierName(c.pathKey, c.tierIdx);
   statsUpgradePick(c.pathKey + ':' + (c.tierIdx + 1));
   const tier = advancePath(c.pathKey);
-  if (c.pathKey === 'bond') maybeRelicNotice(); // AFT-007: first relic rank explains the reforge
+  if (c.pathKey === 'bond') maybeRelicNotice(c.tierIdx === 0); // AFT-007: an OLD build's relic ranks explain the reforge; a first rank drafted today has nothing to explain
   beginUpgradeInstallFx(tier.icon, c.path.color, junkieName, c.pathKey, c.tierIdx);
   noteInstall({ key: tier.key, kind: 'tier', pathKey: c.pathKey, tierIdx: c.tierIdx, name: junkieName, icon: tier.icon,
     color: c.path.color, see: upgradeSeeLine(c), show: c.pathKey });
@@ -1312,6 +1333,7 @@ function pickUpgrade(i) {
   SFX.power();
   if (holdBonusPick(remaining)) return;
   if (G.recoveryDraft) { resumeRecoveryDraft(); return; }
+  if (G.quickPick) { resumeQuickPick(); return; }
   G.forge = null; // AFT-009R P3: one Forge decision per realm
   const capped = pathLvl(c.pathKey) >= 4;
   if (rushArmoryNext()) return; // BOSS RUSH: skipped stages still pay their hands
@@ -1351,6 +1373,7 @@ function applyCheat(i) {
 }
 
 function rerollDraft() {
+  if (G.quickPick) return; // the quick pick is two fixed cards — never rerolled
   // AFT-009R P5: rerolls spend FOCUS CHARGES (2 to start, +1 per realm,
   // cap 3) — multiple rerolls of one hand are legal while charges last;
   // the rejected hand's keys stay avoided (the anti-repeat memory).
@@ -1397,6 +1420,13 @@ function afterResultsDestination() {
   if (G.rush && G.rush.done) { finishRush(); return; } // BOSS RUSH: the ninth finale ends here
   if (G.forge || G.upgradeChoices || (G.secret && G.secret.rewardDraft)) {
     G.state = 'upgrade'; G.stateT = 0;
+    // PACING STEP 3: a Forge with ONE possible action opens its hand
+    // directly — a one-row menu is a tap that decides nothing. The hand is
+    // a dealt decision surface and waits for the player like any other.
+    if (G.forge && G.forge.step === 'menu' && !G.upgradeChoices && !(G.secret && G.secret.rewardDraft)) {
+      const acts = forgeActions();
+      if (acts.length === 1) { forgeChoose(acts[0].key); G.stateT = 0; }
+    }
   } else {
     if (rushArmoryNext()) return;
     enterNextStage(); // build + serve, then THE VOYAGE when a realm was crossed

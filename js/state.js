@@ -55,6 +55,12 @@ const FINALE_WORK_MODE = {
   // crossed its cap. The fix belongs to the mode that was short.)
   classic: [0.28, 0.30, 0.66, 0.68, 0.85, 1.50, 0.85, 1.40, 0.90],
   blaster: [0.22, 1.0, 0.24, 0.85, 0.62, 2.75, 1.08, 0.45, 0.9],
+  // PACING STEP 3 (the faster start, 2026-12-12): the flight game's first
+  // two Sovereigns carry 25% less work. The first boss was the longest
+  // unrewarded stretch of the opening (62-83s for the autopilot, faced with
+  // two upgrades). Measured: L3 74.0s → see MATRIX_PACE_STEP3; BREAKER and
+  // BLASTER rows are untouched (their finale bands were never the problem).
+  junkie: [0.75, 0.75, 1, 1, 1, 1, 1, 1, 1],
 };
 function sovereignHp(rIdx, cycle) {
   const p = preset();
@@ -71,6 +77,13 @@ function sovereignHp(rIdx, cycle) {
 // AFT-023: the curve starts earlier and rises through the whole back half —
 // the old (r-4)·0.22 left L10–L26 clearing in ~20-25s flat while build DPS
 // grew ×15 (measured, matrix-aft009r): midgame targets 30-45s, late 40-60s.
+// PACING STEP 3 (the faster start): the second flight of the flight game's
+// first two stages is a SHORT flight of the realm's ordinary rank and file —
+// `n` riders (before any a tall phone is owed) at `hp`× the preset's brick
+// HP, unevolved and normal-sized. The full flight (11 evolved riders, 3 HP)
+// made the second half of level 1 take 15-40s across seeds against a ~10s
+// first half; this makes the two mini-rounds a matched pair.
+const EARLY_FLIGHT = { 1: { n: 9, hp: 2 }, 2: { n: 4, hp: 2 } }; // (L1 8→9: a 412px phone measured 13.9s, 0.1s under the opening floor)
 function lateWaveMul(regionsIn) { return 1 + Math.max(0, regionsIn - 2) * 0.17; }
 // AFT-027: BREAKER wall durability by realm (ordinary stages only). Measured
 // with a ball-tracking probe at phone portrait, 6 seeds per stage: the old
@@ -269,6 +282,83 @@ function dealStageDividend() {
   A.presented = (A.presented || 0) + 1;
   rollAttunementHand(); // hands 1-3 stay curated; the roller takes over after
   G.dividendBonus = 0;
+}
+// ── THE QUICK PICK (pacing step 4, owner-approved 2026-12-12) ──────────────
+// The ONE authored exception to "nothing interrupts a stage": stage 1 of
+// realms 1 and 2 in the flight game (levels 1 and 4, nowhere else, ever)
+// is two short mini-rounds, and between them — on an EMPTY field, with
+// every hostile shot and telegraph gone — a two-card hand opens. It is a
+// fixed point in the stage, not a resonance event: a full bank still cannot
+// open a draft (suite-asserted), and the pick is taken once per stage per
+// run (`G.qpTaken` — a knockout retry never deals a second one, so dying
+// cannot farm it). The hand is never widened, never rerolled and spends no
+// banked level; it counts as a presented hand, and the curated opening
+// continues from it: quick pick = two of the weapon trio, the stage-1 hand =
+// the weapon ranks not yet owned + the first shield, the stage-2 hand = the
+// support trio, then deepen-or-branch (rollAttunementHand, G.qpFirst). Nothing is saved: the
+// realm checkpoint is written at stage entry, BEFORE the pick, so a resumed
+// realm 2 simply meets its quick pick again (schema v5 untouched).
+// DESIGN HOOK (the late-game rounds, next task): `stageRounds()` is the one
+// place that says how many rounds a stage has and `quickPickLevel()` which
+// round breaks carry a decision — round pips, the round-clear breath and an
+// ordinary-stage round resume should key off these two, not new level lists.
+// PACING STEP 3: realms 1-2 merge the results interstitial into the stage
+// hand (settleStageResolution). G.level has already advanced when this runs.
+// Dormant under the headless suite unless a test opts in — ~45 fixtures
+// assert the 'results' state after an early clear.
+const EARLY_MERGE_REALMS = 2;
+function earlyResultsMerge(clearedStage, secretVictory) {
+  if (clearedStage === 2 || secretVictory || !G.upgradeChoices || G.ceremony || G.forge || G.rush) return false;
+  if (regionIdx(Math.max(1, G.level - 1)) >= EARLY_MERGE_REALMS) return false;
+  if (typeof window !== 'undefined' && window.__SUITE && !window.__SUITE_MERGE) return false;
+  return true;
+}
+const QUICK_PICK_LEVELS = [1, 4];
+const QUICK_PICK_BEAT = 0.55; // seconds of empty field before the hand opens
+function quickPickLevel(lvl) {
+  if (G.mode !== 'junkie' || !QUICK_PICK_LEVELS.includes(lvl)) return false;
+  if (!G.attune || G.daily || G.rush || (G.trial && G.trialNoAttune)) return false;
+  // dormant under the headless suite unless a test opts in (the reveal /
+  // voyage / proving-shot convention): ~40 older fixtures clear level 1 by
+  // hand and expect the second flight on the very next frame
+  if (typeof window !== 'undefined' && window.__SUITE && !window.__SUITE_QUICK) return false;
+  return true;
+}
+// rounds in a stage as the player meets them (today: the opening formation
+// plus its reinforcement flights; finales keep their three authored beats)
+function stageRounds(lvl) {
+  if (stageIdx(lvl) === 2) return 3;
+  return 1 + Math.max(0, G.stageReinf0 || 0);
+}
+function quickPickDue() {
+  return quickPickLevel(G.level) && !(G.qpTaken && G.qpTaken[G.level]) && G.reinforce > 0;
+}
+// the two cards. Hand 1 of a fresh journey is authored (the two first ranks
+// you can SEE most plainly — a wider bolt, a thrown blade); any later quick
+// pick rides the ordinary roller and shows its first two offers.
+function dealQuickPick() {
+  const A = G.attune;
+  if (!A) return false;
+  A.presented = (A.presented || 0) + 1;
+  G.dividendBonus = 0; // never widened, never spends a banked level
+  let choices = null;
+  if (A.presented === 1) {
+    const order = ['impact', 'bond', 'arsenal', 'aegis', 'surge', 'prism'];
+    choices = order.filter(k => pathLvl(k) === 0).slice(0, 2).map(attuneTierChoice).filter(Boolean);
+    if (choices.length < 2) choices = null;
+    else {
+      G.qpFirst = true; // the curated opening continues from a quick pick (rollAttunementHand)
+      G.lastOfferKeys = choices.map(c => 'path:' + c.pathKey + ':' + c.tierIdx);
+      statsOffer(choices.map(c => c.pathKey));
+    }
+  }
+  if (!choices) {
+    G.upgradeChoices = null;
+    rollAttunementHand();
+    choices = G.upgradeChoices ? G.upgradeChoices.slice(0, 2) : null;
+  }
+  G.upgradeChoices = choices && choices.length ? choices : null;
+  return !!G.upgradeChoices;
 }
 // AFT-022 F4: the STARFIGHTER edge clamp must cover the ship's full RENDERED
 // footprint — the hull sprite grows with form (54 + 6·form px), the sworn
@@ -538,7 +628,10 @@ function freshSecretState() {
   };
 }
 function secretEligible() {
-  return !G.trial && !G.daily && regionIdx(G.level) === 0 && G.level <= 3;
+  // (INTRODUCTION SCHEDULE: in the flight game the Rift waits for a
+  // RETURNING player — G.riftOpen is fixed at run start, see resetRun)
+  return !G.trial && !G.daily && regionIdx(G.level) === 0 && G.level <= 3
+    && (G.mode !== 'junkie' || G.riftOpen !== false);
 }
 function secretShardCount() { return G.secret.shards.reduce((n, held) => n + (held ? 1 : 0), 0); }
 const G = {
@@ -738,7 +831,40 @@ function statsOverheat() { const L = statsCur(); if (L) L.overheats++; }
 function statsCoolTick(dt) { const L = statsCur(); if (L) L.coolT += dt; }
 function statsMega() { const L = statsCur(); if (L) L.megas++; }
 function statsReroll() { const L = statsCur(); if (L) L.rerolls++; }
-function statsUpgradePick(key) { const L = statsCur(); if (L) L.upgrades.push(key); }
+function statsUpgradePick(key) {
+  const L = statsCur();
+  // PACING LEDGER (step 0): WHEN each pick lands, in run play-seconds, and
+  // which surface dealt it — the numbers the ?pace readout and the baseline
+  // read ("first upgrade at", "upgrades in the first three minutes")
+  const kind = G.quickPick ? 'quick' : G.recoveryDraft ? 'recovery' : G.forge ? 'forge' : 'stage';
+  if (L) {
+    L.upgrades.push(key);
+    (L.pickAt = L.pickAt || []).push({ t: +(G.playT || 0).toFixed(1), kind });
+  }
+  paceNotePick(key, kind);
+}
+// ?pace — the real-time half of the pacing ledger. Wall-clock, outside G,
+// read only by the readout (render.js drawPaceReadout) and the console
+// (PACELOG.table()): it never feeds the sim, the report or a save.
+const PACELOG = {
+  on: (() => { try { return new URLSearchParams(location.search).has('pace'); } catch (e) { return false; } })(),
+  wall0: 0, picks: [], playWall: 0, otherWall: 0, lastWall: 0,
+  table() {
+    return this.picks.map((p, i) => ({ n: i + 1, kind: p.kind, key: p.key, stage: p.lv,
+      playT: p.playT, realT: +p.wall.toFixed(1),
+      sincePrev: +(p.playT - (i ? this.picks[i - 1].playT : 0)).toFixed(1) }));
+  },
+};
+function paceNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+function paceReset() {
+  PACELOG.wall0 = paceNow(); PACELOG.lastWall = PACELOG.wall0;
+  PACELOG.picks = []; PACELOG.playWall = 0; PACELOG.otherWall = 0;
+}
+function paceNotePick(key, kind) {
+  const L = statsCur();
+  PACELOG.picks.push({ key, kind, lv: L ? L.lv : G.level, playT: +(G.playT || 0).toFixed(1),
+    wall: (paceNow() - PACELOG.wall0) / 1000 });
+}
 function statsPlayTick(dt) { const L = statsCur(); if (L) L.t += dt; }
 function statsEndLevel() { const L = statsCur(); if (L) L.cleared = true; }
 function statsKnockout() {
@@ -831,10 +957,13 @@ function awardMedal(lvl, key) {
 // AFT-007 one-time notice: an owned pick must never silently change what it
 // does. The first time a player with bond ranks meets the reforged path
 // (checkpoint restore or a fresh draft advance), one card explains it.
-function maybeRelicNotice() {
+function maybeRelicNotice(quiet) {
   if (pathLvl('bond') <= 0) return;
   if (loadStore(storeKey('relicNotice'), 0)) return;
   saveStore(storeKey('relicNotice'), 1);
+  // a player who just DRAFTED their first relic rank has nothing "carried
+  // over" — the card is for old saves; a new build simply marks it seen
+  if (quiet) return;
   setAnnounce('magnet', '#ec407a', skinPathName('bond') + ' — PATH REFORGED',
     'YOUR RANKS CARRIED OVER · THE PATH NOW FLIES A RETURNING RELIC GLAIVE', 4.5,
     'MAGNET, FORTUNE, LIVES AND SCORE PERKS MOVED TO BASELINE, RESEARCH, AEGIS AND MEDALS');
@@ -1570,6 +1699,7 @@ function streamAetherfallRealm(rIdx2) {
   realmArtPrefetchTimer = setTimeout(flushAetherfallRealmPrefetch, 1200);
 }
 function buildLevel(lvl) {
+  G.resultsStrip = null; G.quickPick = null; G.qpArm = null; // (pacing: nothing of the last stage's hand outlives it)
   G.bricks = []; G.powerups = []; G.lasers = []; G.missiles = []; G.enemyShots = [];
   G.relics = []; G.relicCount = 0; // a wave never inherits mid-flight relics
   G.fragments = []; G.ghosts = []; G.telegraphs = []; G.columnStrikes = []; G.rings = [];
@@ -2461,7 +2591,7 @@ function buildLevel(lvl) {
     // flyers cycle a shimmer that CHARGED shots phase straight through —
     // basic fire is the answer. The counterweight to armor: charge-spraying
     // a mixed wave now wastes the big shot exactly where armor rewards it.
-    if (regionsIn >= 2 && !hasBoss) {
+    if (introOpen('veil', lvl) && !hasBoss) {
       const spirits = G.bricks.filter(b => b.flight && ['ghost', 'psychic', 'fairy', 'dark'].includes(b.poke.t) && !b.shellArmor);
       for (let i = 0; i < Math.min(2, spirits.length); i++) {
         spirits[i].specVeil = { ph: gameRand() * 3.4 };
@@ -2474,7 +2604,7 @@ function buildLevel(lvl) {
     }
     // between the flocks and your airspace. Normal bolts shatter ON them —
     // only a CHARGED shot cracks the rock. Living cover for the enemy.
-    if (regionsIn >= 1) {
+    if (introOpen('barriers', lvl)) {
       const nB = Math.min(3, 1 + Math.floor(regionsIn / 3)) + (stage >= 1 ? 1 : 0) - 1;
       const rockId = [74, 75, 76][actIdx(lvl)];
       const by0 = geo.floorY - 26;
@@ -2506,6 +2636,13 @@ function buildLevel(lvl) {
   // a tall phone that could not seat most of a wave gets one more flight to
   // deliver the riders it is owed (AFT-029)
   if (!hasBoss && junkie && G.reinfBonus > 6) G.reinforce++;
+  // PACING STEP 3 (the faster start): the flight game's very first Challenge
+  // stage is ONE round. Its second flight used to be hidden behind the
+  // ward objective (which ended the stage early); with the objective moved
+  // out of the opening by the introduction schedule the flight made level 2
+  // the longest ordinary stage of the first two realms (51.7s measured).
+  if (!hasBoss && junkie && EARLY_FLIGHT[lvl]) G.reinforce = 1; // exactly one short flight, phone or not
+  G.stageReinf0 = G.reinforce; // rounds this stage was built with (stageRounds)
   G.marchDir = gameRand() < 0.5 ? -1 : 1;
   // move (bosses keep their guard-ring choreography)
   G.blocksStatic = !hasBoss;
@@ -2518,7 +2655,7 @@ function buildLevel(lvl) {
   // peel-off dives too: realm 1 was two stages of a formation that only ever
   // drifted, and that is the stretch every new player judges the game by.
   // Level 1 stays the calm tutorial; finales keep their own choreography.)
-  G.divers = classic ? false : junkie ? (regionsIn >= 1 || stage === 1) : (regionsIn >= 2 || (regionsIn >= 1 && stage >= 1));
+  G.divers = classic ? false : junkie ? (introOpen('dives', lvl) && (regionsIn >= 1 || stage === 1)) : (regionsIn >= 2 || (regionsIn >= 1 && stage >= 1));
   G.diveCD = 6;
   if (upgN('guard')) {
     const preGuard = G.shieldCharges;
@@ -2538,9 +2675,13 @@ function buildLevel(lvl) {
       G.modifier = (authoredKey && MODIFIERS.some(m => m.key === authoredKey))
         ? MODIFIERS.find(m => m.key === authoredKey)
         : MODIFIERS[Math.floor(roll * MODIFIERS.length)];
+      // INTRODUCTION SCHEDULE: the draw above is always spent; an early
+      // flight stage then simply runs without a condition
+      if (!introOpen('condition', lvl)) G.modifier = null;
     } else {
       G.modifier = (stage === 0 && lvl > STAGES && gameRand() < 0.25)
         ? MODIFIERS[Math.floor(gameRand() * MODIFIERS.length)] : null;
+      if (G.modifier && !introOpen('arrivalCondition', lvl)) G.modifier = null; // (draws already spent)
     }
   }
   // ---- stage presentation ----
@@ -2599,11 +2740,13 @@ function buildLevel(lvl) {
     }
   }
   if (G.mode === 'junkie' && !hasBoss) {
-    const beats = encounterScript(lvl).map(b => ({ ...b, fired: false }));
+    // INTRODUCTION SCHEDULE: a beat type that has not been introduced yet is
+    // left out of the script (an afterPrev beat then keys off the beat before it)
+    const beats = encounterScript(lvl).filter(b => introOpen(b.type, lvl)).map(b => ({ ...b, fired: false }));
     G.director = { beats, baseline: G.bricks.filter(b => !b.dead && !b.barrier).length,
       t: 0, lastFireT: 0, threatMul: 1, threatT: 0 };
     // a live in-wave OBJECTIVE that changes how the stage is cleared
-    const o = encounterObjective(lvl);
+    const o = introOpen('objective', lvl) ? encounterObjective(lvl) : null;
     if (o) {
       G.objective = { ...o, t: 0, done: false, failed: false, progress: 0, spawnT: 4 };
       // PROTECT families (escort/defend) carry a FRIENDLY mon — a G.bricks
@@ -2747,11 +2890,13 @@ function spawnReinforcement() {
   // riders a tall phone's narrow formations could not seat ride in with the
   // reinforcements instead (AFT-029 — set by the squad builder, 0 elsewhere)
   let nBonus = 0;
-  const nBase = Math.min(junkie && regionsIn >= 5 ? 20 : 16,
+  let nBase = Math.min(junkie && regionsIn >= 5 ? 20 : 16,
     8 + regionsIn + (junkie && regionsIn >= 5 ? 3 : 0) + (junkie && regionsIn <= 1 ? 3 : 0)
       // (+1 on the realm-2 Challenge: an orderly rank falls a little faster
       // than the old jostling pack did, and J05 slipped 0.1s under its floor)
       + (junkie && regionsIn === 1 && stageIdx(lvl) === 1 ? 1 : 0));
+  const early = junkie ? EARLY_FLIGHT[lvl] : null;
+  if (early) nBase = early.n; // pacing step 3: a short second flight
   if (junkie && G.reinfBonus > 0) {
     nBonus = Math.min(G.reinfBonus, Math.max(0, 20 - nBase));
     G.reinfBonus -= nBonus;
@@ -2828,12 +2973,13 @@ function spawnReinforcement() {
   }
   const rankSpd = 1 / (7.5 * Math.max(0.01, G.pathSpeed)); // one full patrol every 7.5s
   for (let i = 0; i < rankKeep; i++) {
-    const rTier = i % 3 === 0 ? 3 : 2;
+    const rTier = early ? 1 : i % 3 === 0 ? 3 : 2;
     const pool = themedPool(gen, rTier, theme);
     const [id, t] = pool[Math.floor(gameRand() * pool.length)];
     // reinforcements are all EVOLVED — bigger and tankier in junkie mode
-    const rMul = junkie ? (rTier === 3 ? 1.5 : 1.25) : 1;
-    const hp = Math.max(2, Math.round((2 + Math.floor(regionsIn / 2)) * p.brickHp * (junkie ? (rTier === 3 ? 1.7 : 1.25) : 1) * lateWaveMul(regionsIn)));
+    const rMul = early ? 1 : junkie ? (rTier === 3 ? 1.5 : 1.25) : 1;
+    const hp = early ? Math.max(1, Math.round(early.hp * p.brickHp))
+      : Math.max(2, Math.round((2 + Math.floor(regionsIn / 2)) * p.brickHp * (junkie ? (rTier === 3 ? 1.7 : 1.25) : 1) * lateWaveMul(regionsIn)));
     G.bricks.push({
       bx: i % 2 ? -70 : W + 70, by: -50 - (i % 5) * 24,
       hx: W / 2, hy: rankCy, row: 0, col: i,
@@ -2855,7 +3001,7 @@ function spawnReinforcement() {
   SFX.roar();
   // AFT-022 F6: the first reinforcement wave of a stage explains itself;
   // later waves in the same stage get a compact call-out, not another banner
-  if (!G.reinforceAnnounced) {
+  if (!G.reinforceAnnounced && introOpen('reinforceCard', lvl)) {
     G.reinforceAnnounced = true;
     setAnnounce('swift', gen.accent, 'REINFORCEMENTS!', 'A FRESH FLIGHT SWOOPS IN — FINISH THEM', 2.6);
   } else {
@@ -2950,6 +3096,7 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
   G.emberN = 0; G.emberFloatT = 0; // AFT-023: fire-vessel shooter kindle counters
   G.fireBufT = 0; // AFT-023c: no tap buffer crosses a run boundary
   G.dividendBonus = 0; G.recoveryDraft = null; G.recoverN = 0; G.recoverStageLvl = 0; // AFT-024 draft state
+  G.quickPick = null; G.qpTaken = {}; G.qpArm = null; G.qpFirst = false; G.resultsStrip = null; paceReset(); // the quick pick + merged early results (pacing steps 3-4)
   G.justEvolved = false; G.ceremony = null;
   G.encounter = null; G.waveThemeObj = null; G.ending = null; G.guardSwapCD = 8;
   G.blasterTutDone = false; G.rescueCD = 0; G.veilHintCD = 0;
@@ -2958,6 +3105,12 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
   G.finaleCkpt = null; G.finaleResume = false; // AFT-023 knockout checkpoint
   G.specVeilTaught = false; // re-teach the veil once per journey
   G.daily = !!opts.daily; G.runSeed = opts.seed || null; G.runStartLevel = startLevel;
+  // INTRODUCTION SCHEDULE: the secret Rift (shards, courier, RIFT KEY) is a
+  // second-visit discovery in the flight game — a brand-new player's first
+  // realm is not also a three-piece scavenger hunt. Fixed here for the whole
+  // run (the codex fills during play), open under the headless suite.
+  G.riftOpen = !(typeof pilotFreshSession === 'function' && pilotFreshSession())
+    || (typeof window !== 'undefined' && !!window.__SUITE);
   // BOSS RUSH: ONE object owns the run's clock, splits and penalties. It is
   // pure bookkeeping (never touches gameRand), so a null rush leaves every
   // seeded stream bit-identical.

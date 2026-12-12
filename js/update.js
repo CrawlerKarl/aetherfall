@@ -194,7 +194,16 @@ function tickEffects(dt) {
 // MISSILES, but homing missiles trivialise region 1's small 1-hp flocks (the
 // two hinted "CATCH!" drops made them near-guaranteed) — so the first region
 // swaps to a score star instead and draco waits for tankier waves.
+// (modePowerRaw is the pure remap; modePower also records the drop)
 function modePower(p) {
+  if (!p || !p.key) return p;
+  const out = modePowerRaw(p);
+  // AFT-008: every type-keyed drop routes through here — record the POST-remap
+  // key so the matrix can audit which power families flood a mode
+  if (out && out.key) statsDrop(out.key);
+  return out;
+}
+function modePowerRaw(p) {
   if (!p || !p.key) return p;
   // classic no longer has a paddle gun, so a LASER drop would be dead — hand out
   // a MULTIBALL instead (fun, calm, and on-theme for the ball-first game).
@@ -206,9 +215,6 @@ function modePower(p) {
   const swap = { multi: regionIdx(G.level) >= 1 ? (regionIdx(G.level) % 2 ? 'draco' : 'star') : 'star', magnet: 'shield', warp: 'star' };
     return swap[p.key] ? POWERS[swap[p.key]] : p;
   })();
-  // AFT-008: every type-keyed drop routes through here — record the POST-remap
-  // key so the matrix can audit which power families flood a mode
-  if (out && out.key) statsDrop(out.key);
   return out;
 }
 
@@ -1342,15 +1348,21 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
         statsDrop('heal');
         G.powerups.push({ x: br.bx + G.fx, y: br.by + G.fy, vy: 112, p: POWERS.heal, rot: 0, hint: true });
       } else if (gameRand() < d.dropChance) {
-        const p = modePower(POWERS[POWER_BY_TYPE[br.poke.t] || 'star']);
+        // INTRODUCTION SCHEDULE: the roll above is always spent; a pickup
+        // kind the flight game has not introduced yet simply does not drop
+        const rawP = POWERS[POWER_BY_TYPE[br.poke.t] || 'star'];
+        if (introOpen('drop:' + modePowerRaw(rawP).key)) {
+        const p = modePower(rawP);
         const pu = { x: br.bx + G.fx, y: br.by + G.fy, vy: 130, p, srcType: br.poke.t, rot: 0 };
         if (G.level === 1 && G.dropHint < 2) { pu.hint = true; G.dropHint++; } // first drops get a CATCH! tag
         G.powerups.push(pu);
         // BOND FORTUNE proc: the blessed drop rate shows itself — every drop
         // born under Fortune arrives with a gold blessing ring
         if (upgN('fortune')) { ringFx(pu.x, pu.y, '#ffd54f', 4, 26, 2, 0.32); sparkle(pu.x, pu.y, 4); }
+        }
       } else if (gameRand() < d.catchChance && (G.daily || !DEX.has(br.poke.id))) {
-        G.powerups.push({ x: br.bx + G.fx, y: br.by + G.fy, vy: 120, p: { key: 'pokeball' }, dexId: br.poke.id, rot: 0 });
+        if (introOpen('catch')) // (draw spent either way)
+          G.powerups.push({ x: br.bx + G.fx, y: br.by + G.fy, vy: 120, p: { key: 'pokeball' }, dexId: br.poke.id, rot: 0 });
       }
     }
     // last brick → dramatic slow-mo (harmless bonus crossers / protect allies don't hold it)
@@ -2541,7 +2553,28 @@ function attuneTierChoice(k) {
 }
 function rollAttunementHand() {
   const A = G.attune;
-  const hand = A ? A.presented : 99;
+  let hand = A ? A.presented : 99;
+  // THE QUICK PICK opened this journey (two of the weapon trio, already
+  // shown): the curated opening continues from there — the stage-1 hand
+  // offers the weapon ranks NOT yet owned plus the first shield, then the
+  // support trio, then deepen-or-branch. (The plan's first draft put the
+  // support trio straight after the quick pick; measured, that kept VOLLEY —
+  // the main gun — out of every curated hand and the continuous runs' builds
+  // came out weaker: more late knockouts on all three seeds.)
+  if (A && G.qpFirst) {
+    if (hand === 2) {
+      const picks = ['arsenal', 'impact', 'bond'].filter(k => pathLvl(k) === 0);
+      for (const k of ['aegis', 'surge', 'prism']) if (picks.length < 3 && pathLvl(k) === 0) picks.push(k);
+      const choices = picks.slice(0, 3).map(attuneTierChoice).filter(Boolean);
+      if (choices.length >= 2) {
+        G.upgradeChoices = choices;
+        G.lastOfferKeys = choices.map(c => 'path:' + c.pathKey + ':' + c.tierIdx);
+        statsOffer(choices.map(c => c.pathKey));
+        return;
+      }
+    }
+    if (hand >= 3 && hand <= 4) hand--; // support trio, then deepen-or-branch
+  }
   if (hand === 1 || hand === 2) {
     const trio = hand === 1 ? ['arsenal', 'impact', 'bond'] : ['prism', 'aegis', 'surge'];
     const backup = hand === 1 ? ['prism', 'aegis', 'surge'] : ['arsenal', 'impact', 'bond'];
@@ -5694,7 +5727,7 @@ function update(dt) {
     // this breather was silently eating the realm's one Forge decision 2.2s
     // after it appeared (owner report, 2026-09-01 — "only stays on for a
     // second"). A decision surface waits for the player, always.
-    if (!G.upgradeChoices && !G.forge && G.stateT > 2.2) { if (rushArmoryNext()) return; enterNextStage(); }
+    if (!G.upgradeChoices && !G.forge && !G.quickPick && G.stateT > 2.2) { if (rushArmoryNext()) return; enterNextStage(); }
     return;
   }
   if (G.state === 'ceremony') {
@@ -5901,7 +5934,7 @@ function update(dt) {
         const done =
           jc.step === 1 ? jc.moved > 150 :
           jc.step === 2 ? G.shotsFired >= 3 :
-          jc.step === 3 ? G.chargedEver :
+          jc.step === 3 ? (introOpen('coachCharge') && G.chargedEver) : // stage 1 teaches fly + fire only
           jc.step === 4 ? orbNow :
           jc.step === 5 ? G.megaT > 0 : true;
         if (done) jc.doneT = 0.9;
@@ -5953,7 +5986,8 @@ function update(dt) {
         const domType = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
         const cands = Object.keys(EFFECTIVE).filter(el => EFFECTIVE[el].includes(domType) && el !== curEl);
         const el = cands.length ? cands[Math.floor(gameRand() * cands.length)] : 'normal';
-        G.powerups.push({ x: 50 + gameRand() * (W - 100), y: -20, vy: 62, p: { key: 'element', t: el }, rot: gameRand() * 6, orb: true });
+        const orbX = 50 + gameRand() * (W - 100), orbRot = gameRand() * 6; // draws spent before the schedule gate
+        if (introOpen('orbs')) G.powerups.push({ x: orbX, y: -20, vy: 62, p: { key: 'element', t: el }, rot: orbRot, orb: true });
       }
     } else {
       G.elementOrbCD = 8;
@@ -8171,6 +8205,12 @@ function update(dt) {
     if (G.objective && !G.objective.done && !G.objective.failed) return;
     // the enemies are gone — any ROCK TOMB barriers crumble on their own
     for (const b of G.bricks) if (!b.dead && b.barrier) { b.dead = true; burst(b.bx + G.fx, b.by + G.fy, '#a1887f', 12, 180, 0.5); }
+    // THE QUICK PICK (levels 1 and 4 of the flight game): the first
+    // mini-round is down and the field is empty — the two-card hand opens
+    // here, and the second mini-round is armed only after the pick resolves
+    // (a draft freezes update(), so nothing may be mid-entrance behind it)
+    if (quickPickDue()) { advanceQuickPick(dt); return; }
+    G.qpArm = null;
     if (G.reinforce > 0) {
       G.reinforce--;
       spawnReinforcement();
@@ -8193,6 +8233,52 @@ function update(dt) {
     beginStageResolution();
     return;
   }
+}
+
+// ── THE QUICK PICK BEAT ────────────────────────────────────────────────────
+// Called every frame from the clear block while a quick pick is due — i.e.
+// only while every hostile is dead (barriers have just crumbled). On the
+// first frame every hostile shot, telegraph and lane strike dissolves and a
+// held charge disarms (the resolution beat's own rules); the hand then opens
+// after QUICK_PICK_BEAT seconds, and never while anything is still on the
+// field: a live shot, a telegraph, a bonus crosser on its way out, or a
+// pickup still falling (bounded at 3s — a pickup simply resumes its fall).
+// No gameRand, no wall clock: the hand opens at a fixed point of the sim.
+function quickPickFieldClear() {
+  if (G.enemyShots.length || G.telegraphs.length || G.columnStrikes.length) return false;
+  for (const b of G.bricks) if (!b.dead) return false; // crossers included: nothing hostile on screen
+  return true;
+}
+function advanceQuickPick(dt) {
+  if (!G.qpArm) {
+    let sparks = 0;
+    for (const s of G.enemyShots) if (!s.dead && sparks < 10) { burst(s.x, s.y, '#b0bec5', 5, 120, 0.3); sparks++; }
+    G.enemyShots.length = 0; G.telegraphs.length = 0; G.columnStrikes.length = 0;
+    chargeHeld = false; chargeTouchId = null; touchFirePendingId = null;
+    G.charge = 0; G.chargeFullT = 0;
+    G.qpArm = { t: 0 };
+    return;
+  }
+  G.qpArm.t += dt;
+  if (G.qpArm.t < QUICK_PICK_BEAT || !quickPickFieldClear()) return;
+  if (G.powerups.length && G.qpArm.t < 3) return;
+  G.qpArm = null;
+  openQuickPick();
+}
+function openQuickPick() {
+  if (!combatIsLive() || !quickPickFieldClear()) return false; // belt and braces: never over a fight
+  const lvl = G.level;
+  if (!dealQuickPick()) { G.qpTaken[lvl] = true; return false; } // nothing to offer: the stage just goes on
+  const L = statsCur();
+  if (L) L.quickAt = +(L.t || 0).toFixed(1);
+  G.quickPick = { lvl };
+  G.announce = null; G.announceQueue = []; // a stale combat card would sit on the hand
+  if (typeof captureArenaPlate === 'function') captureArenaPlate(); // nothing moves behind the cards
+  G.state = 'upgrade'; G.stateT = 0;
+  draftSel = null; upgradeTreeOpen = false; G.rerolled = false;
+  SFX.levelUp();
+  a11yAnnounce('Quick pick. The field is clear. Choose one of two upgrades.', true);
+  return true;
 }
 
 // ── AFT-021 P1: THE STAGE-RESOLUTION BEAT ──────────────────────────────────
@@ -8420,6 +8506,16 @@ function settleStageResolution() {
       rushAfterFinaleClear();
     }
     SFX.levelUp();
+    // PACING STEP 3 — ONE SCREEN BETWEEN EARLY STAGES: in realms 1 and 2 an
+    // ordinary clear goes straight to its hand, with the results as one
+    // strip in the hand's header (time · defeated · hits · mastery). A
+    // 20-second stage no longer hands the player two panels in a row. The
+    // results are still BUILT (medals, the ledger, the arena plate) — only
+    // the separate interstitial is skipped, and results never ran any sim.
+    if (earlyResultsMerge(clearedStage, secretVictory)) {
+      G.resultsStrip = G.results; G.results = null;
+      G.state = 'upgrade'; G.stateT = 0;
+    }
     // (the clear confetti fires at RESOLUTION entry now — celebration plays
     // over the live departures, never frozen behind a panel)
   }

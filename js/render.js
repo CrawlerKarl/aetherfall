@@ -11850,7 +11850,7 @@ function drawTreeCameraControls(T) {
 // The shared REROLL / INSTALL action row at the panel's foot — tier and web
 // details both end in exactly these two actions.
 function drawTreeDetailButtons(T, offered, chosen, offer, accent) {
-  const rr = T.reroll, canRR = (G.focus || 0) > 0 && !G.secret.rewardDraft && !!G.upgradeChoices;
+  const rr = T.reroll, canRR = (G.focus || 0) > 0 && !G.secret.rewardDraft && !!G.upgradeChoices && !G.quickPick;
   // AFT-029 kit buttons: FOCUS is the gold (reward currency) secondary
   uiButton(rr, canRR ? 'FOCUS ×' + G.focus + (IS_TOUCH ? '' : ' · R') : 'NO FOCUS',
     { accent: canRR ? UI.gold : UI.mute, disabled: !canRR, size: 11 });
@@ -13336,6 +13336,16 @@ function drawRouteStep(s, C) {
 // VIEW BUILD. The INSTALL slab is the only thing that applies a pick (the
 // cards inspect); VIEW BUILD opens the non-installing journal. Nothing
 // here advances on its own: a decision surface waits for the player.
+// the merged early results: the stage's ledger as ONE line in the hand's
+// header — time, defeated, hits taken, mastery objectives met
+function resultsStripLine(R) {
+  const t = Math.max(0, Math.round(R.t || 0));
+  const parts = [Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'), (R.kills || 0) + ' DEFEATED',
+    R.hitsTaken ? R.hitsTaken + (R.hitsTaken === 1 ? ' HIT TAKEN' : ' HITS TAKEN') : 'NO HITS TAKEN'];
+  const objs = R.objectives || [];
+  if (objs.length) parts.push('MASTERY ' + objs.filter(o => o.done).length + '/' + objs.length);
+  return parts.join(' · ');
+}
 function drawDraftSheet() {
   const secretDraft = !!G.secret.rewardDraft;
   const wasBossStage = G.clearedStage === 2;
@@ -13369,10 +13379,16 @@ function drawDraftSheet() {
     sub = 'THE SKIPPED STAGE\'S DRAFT · NEXT: ' + (stageTitle(fl) || genFor(fl).name);
   } else if (G.recoveryDraft) {
     title = 'RECOVERY HAND'; sub = 'BANKED RESONANCE · YOUR RETRY IS READY';
+  } else if (G.quickPick) {
+    // THE QUICK PICK: say plainly that nothing is attacking while you read
+    title = 'QUICK PICK'; sub = 'FIRST WAVE DOWN';
+    prompt = 'THE SKY IS CLEAR — THE NEXT WAVE WAITS FOR YOUR CHOICE';
   } else {
     title = bounty ? 'RIFT BOUNTY' : G.mode === 'junkie' ? lex('CHOOSE A HELD ITEM') : 'CHOOSE AN UPGRADE';
     sub = wasBossStage ? clearedGen.name + ' CLEARED' : 'STAGE CLEAR'; bonus = stageBonus;
     prompt = bounty || (stageIdx(G.level) === 0 ? 'NEXT STOP: ' + genFor(G.level).name : null);
+    // PACING STEP 3: realms 1-2 carry the results HERE, as one strip
+    if (G.resultsStrip && !bounty) prompt = resultsStripLine(G.resultsStrip);
   }
   const extra = !G.forge && (G.dividendBonus || 0) > 0
     ? '+' + G.dividendBonus + ' RESONANCE CARD' + (G.dividendBonus > 1 ? 'S' : '') : null;
@@ -13441,9 +13457,10 @@ function drawDraftSheet() {
     const forgeBackBtn = G.forge && G.forge.step === 'hand' && G.forge.action !== 'refine';
     const canRR = forgeBackBtn || (!secretDraft && (G.focus || 0) > 0);
     const key = s => IS_TOUCH ? '' : ' · ' + s;
-    uiButton(L.reroll, forgeBackBtn ? '‹ BACK' : secretDraft ? 'FIXED' : 'REROLL', {
-      accent: forgeBackBtn ? UI.sub : UI.gold, disabled: !canRR,
-      sub: forgeBackBtn ? 'FORGE MENU' : secretDraft ? 'NO REROLL' : (G.focus || 0) > 0 ? 'FOCUS ' + G.focus + key('R') : 'NO FOCUS' });
+    const fixedHand = secretDraft || !!G.quickPick; // a quick pick is two fixed cards
+    uiButton(L.reroll, forgeBackBtn ? '‹ BACK' : fixedHand ? 'FIXED' : 'REROLL', {
+      accent: forgeBackBtn ? UI.sub : UI.gold, disabled: !canRR || !!G.quickPick,
+      sub: forgeBackBtn ? 'FORGE MENU' : fixedHand ? 'NO REROLL' : (G.focus || 0) > 0 ? 'FOCUS ' + G.focus + key('R') : 'NO FOCUS' });
     const selC = draftSel != null && G.upgradeChoices[draftSel];
     const selM = selC ? draftCardModel(selC) : null;
     uiButton(L.confirm, selM ? 'INSTALL' : 'PICK A CARD', { primary: true, accent: selM ? selM.color : UI.player, disabled: !selM,
@@ -13726,7 +13743,7 @@ function drawOverlays() {
     const txt =
       jc.step === 1 ? (IS_TOUCH ? 'DRAG ANYWHERE — ' + SKIN.strings.follows : 'MOVE THE MOUSE — ' + SKIN.strings.follows) :
       jc.step === 2 ? (IS_TOUCH ? 'TAP FIRE TO ATTACK' : 'CLICK OR SPACE — FIRE') :
-      jc.step === 3 ? (IS_TOUCH ? 'HOLD FIRE TO CHARGE A BIG SHOT' : 'HOLD SHIFT OR RIGHT-CLICK — CHARGE A BIG SHOT') :
+      jc.step === 3 ? (!introOpen('coachCharge') ? null : IS_TOUCH ? 'HOLD FIRE TO CHARGE A BIG SHOT' : 'HOLD SHIFT OR RIGHT-CLICK — CHARGE A BIG SHOT') :
       jc.step === 4 ? ((orbFalling || hit) ? 'GRAB THE FALLING ORB — IT CHANGES YOUR ATTACK TYPE' : null) :
       jc.step === 5 ? ((megaReady || hit) ? lex(IS_TOUCH ? 'MEGA IS FULL — TAP THE GLOWING RING' : 'MEGA IS FULL — PRESS E') : null) : null;
     // AFT-021 P2: the coach is the LOWEST-priority surface — it yields to a
@@ -13826,6 +13843,32 @@ function hintPill(text, y, color = '#a9d4ff') {
 
 // `?fps` on the URL: a small frame-rate readout in the top-left corner, so a
 // player can report what their phone is doing (FPS · work ms · effects rung).
+// `?pace` on the URL: the pacing readout (plan step 0) — how long since the
+// last upgrade, how many so far, and when the first one landed, in PLAY
+// seconds (G.playT) with real elapsed time beside it. It sits under the
+// ?fps readout. Console: PACELOG.table() lists every pick. Display only.
+function drawPaceReadout() {
+  const P = PACELOG, now = paceNow();
+  const live = G.state === 'play' || G.state === 'serve';
+  if (G.state !== 'menu' && G.state !== 'dex' && !paused) {
+    const d = Math.min(1000, now - P.lastWall) / 1000;
+    if (live && !G.prove && !G.reveal) P.playWall += d; else P.otherWall += d;
+  }
+  P.lastWall = now;
+  if (G.state === 'menu' || G.state === 'dex') return;
+  const n = P.picks.length, last = n ? P.picks[n - 1] : null;
+  const mm = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+  const in3 = P.picks.filter(p => p.playT <= 180).length;
+  const txt = 'PACE ' + mm(G.playT || 0) + ' PLAY · ' + mm(P.playWall + P.otherWall) + ' REAL · ' + n + ' UPG'
+    + (last ? ' · LAST ' + Math.round((G.playT || 0) - last.playT) + 'S AGO · FIRST ' + Math.round(P.picks[0].playT) + 'S · ' + in3 + ' IN 3:00' : ' · NONE YET');
+  ctx.save();
+  ctx.font = '700 10px Orbitron, sans-serif';
+  const w = Math.min(W - SAFE_L - 8, ctx.measureText(txt).width + 14), y = SAFE_T + (FPS_READOUT ? 22 : 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(SAFE_L + 4, y, w, 18);
+  ctx.fillStyle = '#ffd54f'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(txt, SAFE_L + 11, y + 9.5, w - 12);
+  ctx.restore();
+}
 const FPS_READOUT = (() => { try { return new URLSearchParams(location.search).has('fps'); } catch (e) { return false; } })();
 function drawFpsReadout() {
   const cad = PERF.cadenceRecent(30), fps = cad > 0 ? 1000 / cad : 0;
@@ -13927,6 +13970,7 @@ function render() {
   if (!G.prove) drawBossReveal(); // AFT-002: modal, above HUD and overlays (it waits out a proving shot)
   uiFlushRings(); // travelling selection highlights
   if (FPS_READOUT) drawFpsReadout();
+  if (PACELOG.on) drawPaceReadout();
   uiDrawTransition(); // the outgoing screen leaves over everything
   drawCursor();
 }
