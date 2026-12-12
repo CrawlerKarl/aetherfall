@@ -474,11 +474,14 @@ const MUSIC_SONGS = Object.freeze({
   // "DEAD ORBIT" — dark and atmospheric: 78 bpm, no drum kit, a heartbeat
   // kick under wide slow pads, a glass lead drifting through a long echo.
   menuDark: {
-    theme: { region: 'TITLE', title: 'DEAD ORBIT', root: 59, bpm: 78, scale: [0,2,3,5,7,8,10], prog: [0,5,3,4],
+    // owner, 2026-12-12: "the music at the beginning is too slow" — 78 → 96 bpm,
+    // a two-bar intro (was four: ~12s before anything moved), and the
+    // heartbeat runs from the first bar
+    theme: { region: 'TITLE', title: 'DEAD ORBIT', root: 59, bpm: 96, scale: [0,2,3,5,7,8,10], prog: [0,5,3,4],
       motif: [4,2,1,0,2,1,0,4], rhythm: [0,6,12], bass: [0], kick: [], snare: [], hat: [], voice: 'glass', counter: [8], echo: 0.577, kit: 3 },
     form: [['A', 8], ['B', 8], ['BRIDGE', 4], ['B2', 8]], chorus: [0, 5, 3, 4, 5, 4, 3], bridge: [3, 0, 5, 4],
     calm: true, hero: 'pulse', oct: false, harm: 'glass', ctr: 'bell', call: 'glass', desc: 'bell', bed: 'glass', bedSub: 4, bedLv: 0.8,
-    contrast: ['aug', 'dot', 'frag'], bassA: 'pulse', bassB: 'dotted', color: null, timp: false, heart: [0, 2], levels: [0.8, 1.7, 1, 1.1, 0.9] },
+    contrast: ['aug', 'dot', 'frag'], bassA: 'pulse', bassB: 'dotted', color: null, timp: false, heart: [0, 2], heartIntro: true, introBars: 2, levels: [0.8, 1.7, 1, 1.1, 0.9] },
 });
 // WHICH SONG THE TITLE SCREEN PLAYS: 'menu' (the orchestral OVERTURE),
 // 'menuHeroic' (IGNITION) or 'menuDark' (DEAD ORBIT). One line to change.
@@ -523,7 +526,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
   const near = r => { const x = md(r); return x > n / 2 ? x - n : x; }; // smallest signed transposition
   const leadBase = cfg.root + (cfg.root >= 66 ? 0 : 12);
   // ---- form + harmony
-  const intro = [boss ? 'RISER' : 'INTRO', boss ? 2 : 4];
+  const intro = [boss ? 'RISER' : 'INTRO', boss ? 2 : (S.introBars || 4)]; // a song may ask for a shorter drift-in
   const form = [intro].concat(S.form), secs = [];
   let bars = 0;
   for (const [name, nb] of form) { secs.push({ name, bar: bars, bars: nb }); bars += nb; }
@@ -917,7 +920,7 @@ function buildMusicPattern(genIdx, boss = false, variant) {
         kick(8); pat.tom[st + 10] = 220; pat.tom[st + 12] = 165; pat.tom[st + 14] = 120; snare(15, 0.6);
         if (sec.kind === 'bridge' || nextSec.kind === 'verse' && boss) pat.swell[st] = 16;
       } else if (fillBar && calm) { pat.timp[st + 12] = timpMidi(fifthOf(r)); pat.timpV[st + 12] = 0.5; }
-      if (calm && S.heart && sec.kind !== 'intro') for (const s of S.heart) pat.kick[st + s] = 1; // the heartbeat
+      if (calm && S.heart && (sec.kind !== 'intro' || S.heartIntro)) for (const s of S.heart) pat.kick[st + s] = 1; // the heartbeat
     }
   }
   if (S.timp === false) { pat.timp.fill(0); pat.timpV.fill(0); }

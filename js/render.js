@@ -1616,7 +1616,34 @@ function lifeLayers(img, size) {
   const ver = img._artVer || 0;
   let byRes = lifeCache.get(img);
   if (!byRes || byRes.ver !== ver) { byRes = { ver }; lifeCache.set(img, byRes); }
-  return byRes[R] || (byRes[R] = { R, img, light: [], shadow: null, sheen: [] });
+  return byRes[R] || (byRes[R] = { R, img, light: [], shadow: null, sheen: [], dark: lifeDarkness(img), halo: null });
+}
+// DARK ON DARK (owner, 2026-12-12: "hard to see dark in dark — some of these
+// figures are hard to see against the dark background"). How dark a
+// sprite's own paint is, 0 (fine) … 1 (very dark), from the mean luma of its
+// opaque pixels on a 24px sample. Measured once per art version. A dark
+// sprite gets (1) a brightness lift and (2) an all-around light contour
+// baked into its light layer — so both the still and the skeleton texture
+// carry it at zero per-frame cost — and (3) a soft pale backlight behind it
+// in play (lifeHalo), the one thing that separates a dark body from a dark sky.
+const LIFE_LUMA_OK = 0.46;
+function lifeDarkness(img) {
+  try {
+    const n = 24, c = lifeCanvas(n), q = c.getContext('2d', { willReadFrequently: true });
+    q.drawImage(img, 0, 0, n, n);
+    const d = q.getImageData(0, 0, n, n).data;
+    let sum = 0, w = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3] / 255;
+      if (a < 0.5) continue;
+      sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255 * a; w += a;
+    }
+    if (w < 4) return 0;
+    return Math.max(0, Math.min(1, (LIFE_LUMA_OK - sum / w) / 0.26));
+  } catch (e) { return 0; }
+}
+function lifeHalo(L) {
+  return L.halo || (L.halo = lifeSil(L.img, '#d6e4ff', `blur(${5 * L.R / 96}px)`, L.R));
 }
 // side 0 = sprite drawn unflipped, 1 = mirrored (face -1). ONE baked layer
 // carries both the lower-edge form shading and the upper-edge key-light rim,
@@ -1637,6 +1664,22 @@ function lifeLight(L, side) {
   lq.drawImage(lifeEdge(L.img, '#fff', side ? -1.8 : 1.8, 2.2, 0.7, R), 0, 0);
   q.globalAlpha = 0.9;
   q.drawImage(lit, 0, 0);
+  if (L.dark > 0.02) {
+    // (1) LIFT: a brightened copy of the body over itself, by how dark it is
+    const lift = lifeCanvas(R), fq = lift.getContext('2d');
+    if ('filter' in fq) fq.filter = 'brightness(2.1) saturate(1.1)';
+    fq.drawImage(L.img, 0, 0, R, R);
+    q.globalAlpha = 0.7 * L.dark;
+    q.drawImage(lift, 0, 0);
+    // (2) CONTOUR: the brightened body kept only on its outer edge, all the
+    // way round — a dark silhouette still has a readable outline
+    const ring = lifeCanvas(R), rq = ring.getContext('2d');
+    for (const [dx, dy] of [[1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]]) rq.drawImage(lifeEdge(L.img, '#fff', dx, dy, 0.5, R), 0, 0);
+    fq.globalCompositeOperation = 'destination-in';
+    fq.drawImage(ring, 0, 0);
+    q.globalAlpha = 0.45 + 0.5 * L.dark;
+    q.drawImage(lift, 0, 0);
+  }
   return (L.light[side] = c);
 }
 function lifeShadow(L) {
@@ -1675,10 +1718,20 @@ function drawLivingSprite(img, s, face, opts = {}) {
       tex: opts.noSprite ? null : lifeTex(img, L, side), sheen: lifeSheenAt(L, opts.sheenT), flash: lf.flash || 0, dyn: lf.dyn || null,
     });
   }
-  if (L && opts.shadow) {
-    // the shadow falls down-right in screen space: undo the flip for x
-    ctx.globalAlpha = a0 * a * 0.42 * opts.shadow;
-    ctx.drawImage(lifeShadow(L), -s / 2 + s * 0.05 * face, -s / 2 + s * 0.09, s, s);
+  if (L && (opts.shadow || opts.halo)) {
+    // the backlight is legibility, not decoration: it survives the effects
+    // ladder (opts.halo) where the drop shadow does not
+    if (L.dark > 0.02 && G.state !== 'menu') {
+      // a dark body on a dark sky: a pale backlight separates it (a dark
+      // drop shadow would only deepen the problem)
+      const hs = s * 1.22;
+      ctx.globalAlpha = a0 * a * (0.18 + 0.32 * L.dark);
+      ctx.drawImage(lifeHalo(L), -hs / 2, -hs / 2, hs, hs);
+    } else if (opts.shadow) {
+      // the shadow falls down-right in screen space: undo the flip for x
+      ctx.globalAlpha = a0 * a * 0.42 * opts.shadow;
+      ctx.drawImage(lifeShadow(L), -s / 2 + s * 0.05 * face, -s / 2 + s * 0.09, s, s);
+    }
   }
   ctx.globalAlpha = a0 * a;
   if (lifeSlot && !opts.noSprite && AetherLife.blit(ctx, lifeSlot, -s / 2, -s / 2, s)) {
@@ -2386,7 +2439,7 @@ function drawBricks() {
         ctx.scale(face * sclX * (1 + 0.12 * hk), sclY * (1 - 0.1 * hk));
         const hitF = br.flash > 0.3 ? Math.min(0.92, (br.flash - 0.3) * 1.5) : 0;
         let animated = false;
-        if (living) animated = drawLivingSprite(img2, s2, face, { shadow: lifeShadowOn ? 1 : 0, sheenT: lifeSheenT(br.wobble),
+        if (living) animated = drawLivingSprite(img2, s2, face, { shadow: lifeShadowOn ? 1 : 0, halo: true, sheenT: lifeSheenT(br.wobble),
           life: rigged2 ? { id: br.poke.id, t: lifeClock(br), flash: hitF, slot: lifePreMap.get(br) } : null });
         else ctx.drawImage(img2, -s2 / 2, -s2 / 2, s2, s2);
         if (!animated && br.flash > 0.3) { // hit flash: the sprite's OWN shape goes white
