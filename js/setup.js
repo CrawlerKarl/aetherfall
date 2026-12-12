@@ -13,6 +13,45 @@ const ctx = canvas.getContext('2d');
 // size is scaled exactly once on the way in, and nothing in the codebase
 // reads ctx.font back (use ctx.save/restore), so no compounding path exists.
 const FONT_SCALE = { scale: 1, map: new Map() };
+// THE TYPE SYSTEM (owner, 2026-12-12: "the text is just hard to read… the
+// letters just run into each other"). Orbitron is a wide DISPLAY face with
+// tight sidebearings: at title sizes it is the game's voice, at label sizes
+// (and at weight 800–900) its strokes close up into a solid bar. So:
+//   · DISPLAY — 15.5px and up stays Orbitron, opened with a little tracking,
+//     and only true headline sizes (20px+) keep the 900 weight;
+//   · LABEL — anything smaller is set in the device's own UI sans (Roboto on
+//     Android, San Francisco on Apple, Segoe on Windows) at a calmer weight
+//     with wide tracking: small caps that stay separate letters.
+// Body copy (bodyFont) was already a plain sans and is left alone. One
+// place, the font setter, so every screen follows it; offscreen bakes are
+// untouched. `ls` is the canvas letterSpacing that goes with the font.
+const TYPE_LABEL_FAMILY = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+const TYPE_DISPLAY_MIN = 15.5;
+// fitLabel decides a label's face from the size it ASKED for and holds it
+// while shrinking (TYPE_FORCE), so a row of sibling buttons never ends up
+// half Orbitron, half sans because one label was longer.
+let TYPE_FORCE = null; // 'display' | 'label' | null
+function typeFaceFor(px) { // the face a requested size gets at the current scale
+  const s = ((typeof SETTINGS !== 'undefined' && SETTINGS.textScale) || 1) * textBaseScale();
+  return px * s >= TYPE_DISPLAY_MIN ? 'display' : 'label';
+}
+function typeResolve(v, scale, force) {
+  const m = /^(italic\s+)?(\d+)\s+(\d+(?:\.\d+)?)px\s+(.+)$/.exec(v);
+  if (!m) return { font: v, ls: '0px' };
+  const px = Math.round(parseFloat(m[3]) * scale * 10) / 10;
+  let weight = +m[2], family = m[4], ls = 0;
+  if (/^['"]?Orbitron/.test(family)) {
+    if (force ? force === 'label' : px < TYPE_DISPLAY_MIN) {
+      family = TYPE_LABEL_FAMILY;
+      weight = weight >= 800 ? 700 : weight >= 700 ? 600 : weight;
+      ls = px * 0.045;
+    } else {
+      if (px < 20 && weight > 800) weight = 800;
+      ls = px * 0.03;
+    }
+  }
+  return { font: (m[1] || '') + weight + ' ' + px + 'px ' + family, ls: (Math.round(ls * 100) / 100) + 'px' };
+}
 // READABILITY BASELINE (owner, 2026-12-12: "so much of the text is too small").
 // The UI was sized on a desktop; on a phone its 8–10px labels were below
 // what anyone reads comfortably. Every UI font is lifted 15% on a portrait
@@ -32,19 +71,18 @@ if (typeof CanvasRenderingContext2D !== 'undefined'
     set(v) {
       const s = ((typeof SETTINGS !== 'undefined' && SETTINGS.textScale) || 1) * textBaseScale();
       if (FONT_SCALE.scale !== s) { FONT_SCALE.scale = s; FONT_SCALE.map.clear(); }
-      if (s === 1) { fd.set.call(this, v); return; }
-      // Every size is scaled exactly once on the way in. (An earlier version
-      // also skipped any string that matched a previous OUTPUT, to survive a
-      // read-back; with a 1.15 phone baseline that swallowed real sizes —
-      // 10px scales to 11.5px, and 11.5px is the standard label size. Nothing
-      // reads ctx.font back any more, so the skip is gone.)
-      let sv = FONT_SCALE.map.get(v);
-      if (sv === undefined) {
-        sv = String(v).replace(/(\d+(?:\.\d+)?)px/, (m, n) => (Math.round(n * s * 10) / 10) + 'px');
-        if (FONT_SCALE.map.size > 600) FONT_SCALE.map.clear();
-        FONT_SCALE.map.set(v, sv);
+      // Every font the UI asks for passes through typeResolve exactly once:
+      // it applies the size scale AND the type system (below). Nothing reads
+      // ctx.font back (use ctx.save/restore), so no compounding path exists.
+      const key = TYPE_FORCE ? TYPE_FORCE + '|' + v : v;
+      let r = FONT_SCALE.map.get(key);
+      if (r === undefined) {
+        r = typeResolve(String(v), s, TYPE_FORCE);
+        if (FONT_SCALE.map.size > 900) FONT_SCALE.map.clear();
+        FONT_SCALE.map.set(key, r);
       }
-      fd.set.call(this, sv);
+      fd.set.call(this, r.font);
+      if (this.letterSpacing !== undefined) this.letterSpacing = r.ls;
     },
     get() { return fd.get.call(this); },
   });

@@ -5919,7 +5919,8 @@ function drawShootHint() {
     // AFT-022 F6: the tutor is DOCKED in the control-adjacent band (the same
     // lane the movement hint and flight coach use), never mid-screen — at
     // H·0.62 it sat across the portrait flight lane the player fights in
-    const hy2 = IS_TOUCH ? FLOOR() - 168 : shipY() - (G.mode === 'junkie' ? 96 : 72);
+    // 2026-12-12: that band is under the thumbs — touch takes the top lane
+    const hy2 = IS_TOUCH ? (uiTopLaneY() != null ? uiTopLaneY() : FLOOR() - 168) : shipY() - (G.mode === 'junkie' ? 96 : 72);
     claimSurface('chargeTutor', W / 2 - tw2 / 2, hy2 - 17, tw2, 34);
     // AFT-030: a kit panel with a firm cyan edge — the pulse is in its
     // alpha, never a blur glow
@@ -7284,6 +7285,9 @@ function fitLabel(text, x, y, o = {}) {
   let size = Math.max(min, o.size || 13);
   const family = o.family || 'Orbitron, sans-serif';
   const weight = o.weight || 800;
+  // the face follows the size ASKED for, and is held while shrinking
+  const force0 = TYPE_FORCE;
+  TYPE_FORCE = o.family ? null : typeFaceFor(size);
   ctx.font = `${weight} ${size}px ${family}`;
   let t = String(text);
   let w = ctx.measureText(t).width;
@@ -7313,6 +7317,7 @@ function fitLabel(text, x, y, o = {}) {
   ctx.textAlign = align;
   ctx.fillText(t, ax, y, maxW); // maxWidth stays as belt-and-braces only
   ctx.textAlign = pa;
+  TYPE_FORCE = force0;
   const x0 = align === 'center' ? ax - w / 2 : align === 'right' ? ax - w : ax;
   const b = { x0, x1: x0 + w, w, y, size, text: t };
   if (zoneLog) { b.zone = o.zone || null; zoneLog.push(b); }
@@ -8369,7 +8374,8 @@ function drawSetupHeader(L, mode) {
     roundRect(sb.x + i * (segW + sg), sb.y, segW, sb.h, sb.h / 2);
     ctx.fillStyle = i < step ? mode.accent : 'rgba(255,255,255,0.1)'; ctx.fill();
   }
-  const cap = 'STEP ' + step + ' OF 2  ·  ' + (step === 1 ? 'CHOOSE YOUR ' + SKIN.strings.partnerWord : 'CHOOSE YOUR CHALLENGE');
+  // (the two-segment bar above already says which step this is)
+  const cap = step === 1 ? 'CHOOSE YOUR ' + SKIN.strings.partnerWord : 'CHOOSE YOUR CHALLENGE';
   if (L.twoCol) fitLabel(cap, sb.x + sb.w, sb.y - 11, { size: 9.5, min: 8, weight: 800, color: UI.sub, maxW: sb.w + 60, align: 'right' });
   else fitLabel(cap, W / 2, L.sectionY, { size: L.short ? 10 : 11.5, min: 8.5, weight: 800, color: UI.ink, maxW: L.contentW });
 }
@@ -8516,7 +8522,7 @@ function drawSetupTile(r, key, label, sel, hov, compact) {
     color: sel ? UI.ink : hov ? UI.ink : UI.sub });
 }
 function drawPilotSetup(L, mode) {
-  drawVesselHero(L.hero, SETTINGS.starter, { neutral: true, effect: true, evo: true });
+  drawVesselHero(L.hero, SETTINGS.starter, { neutral: true, effect: true, evo: W >= 560 }); // phones: fewer words
   const roster = skinStarters();
   if (L.simple) {
     // AFT-023 FIRST-SESSION VIEW: four readable archetypes + BROWSE ALL
@@ -8535,7 +8541,7 @@ function drawPilotSetup(L, mode) {
       const big = r.h >= 90 && r.w >= 220;
       const cy = r.y + r.h / 2 + (rec ? 6 : 0);
       fitLabel(st ? st.label : A.key, tx, cy - (big ? 11 : 8), { maxW: tw, align: 'left', min: 8, size: big ? 15 : 12, weight: 900, color: UI.ink });
-      fitLabel(A.tag, tx, cy + (big ? 11 : 9), { maxW: tw, align: 'left', min: 7.5, size: big ? 10.5 : 9, weight: 700, color: sel ? col : UI.sub });
+      fitLabelWrap(A.tag, tx, cy + (big ? 11 : 9), { maxW: tw, align: 'left', min: 8, size: big ? 10.5 : 9, weight: 700, color: sel ? col : UI.sub, maxLines: 2 });
       if (rec) uiChip(tx, cy - (big ? 34 : 27), 'RECOMMENDED', { h: 16, size: 7.5, pad: 7, color: UI.good });
     }
     uiButton(L.browse, 'BROWSE ALL 18 ' + SKIN.strings.partnerWord + 'S   ›', { accent: UI.sub, size: 11 });
@@ -8559,16 +8565,15 @@ function drawPilotSetup(L, mode) {
   {
     const r = L.none, sel = SETTINGS.starter === 'none';
     const junk = SETTINGS.mode === 'junkie';
-    uiButton(r, junk ? 'FLY SOLO' : 'NO ' + SKIN.strings.partnerWord, { accent: sel ? UI.ink : UI.sub, size: 11,
-      sub: r.h >= 46 ? (junk ? 'TRAINING DRONE' : 'NEUTRAL START') : null });
+    uiButton(r, junk ? 'FLY SOLO' : 'NO ' + SKIN.strings.partnerWord, { accent: sel ? UI.ink : UI.sub, size: 12 });
     if (sel) { roundRect(r.x, r.y, r.w, r.h, 12); ctx.lineWidth = 1.8; ctx.strokeStyle = UI.ink; ctx.stroke(); }
   }
-  uiButton(L.next, 'CONTINUE   ›', { primary: true, accent: mode.accent, size: 15, sub: L.next.h >= 46 ? 'NEXT · CHOOSE CHALLENGE' : null });
+  uiButton(L.next, 'CONTINUE   ›', { primary: true, accent: mode.accent, size: 16 });
 }
 function drawDifficultySetup(L, mode) {
   // the recap: the vessel you're taking, big, with a quiet CHANGE
   const S = L.summary;
-  drawVesselHero(S, SETTINGS.starter, { neutral: false, effect: !L.short && S.h >= 150, evo: false, vertical: L.vertical,
+  drawVesselHero(S, SETTINGS.starter, { neutral: false, effect: false, evo: false, vertical: L.vertical,
     reserveB: L.vertical ? L.editPilot.h + 14 : L.showcase ? L.editPilot.h + 8 : 0, reserveR: L.showcase ? 0 : L.editPilot.w + 12 });
   uiButton(L.editPilot, L.narrow ? 'CHANGE' : 'CHANGE ' + SKIN.strings.partnerWord, { accent: UI.sub, size: 10.5 });
   // AFFINITY (skins with SKIN.affinities): the LIGHT/DARK oath is a
@@ -8592,11 +8597,11 @@ function drawDifficultySetup(L, mode) {
       }
       const glyph = affs[i] === 'light' ? '☀' : '☾';
       const tall = r.h >= 66;
-      fitLabel((sel ? '◆ ' : '') + glyph + ' ' + A.name, r.x + r.w / 2, r.y + (tall ? 18 : r.h * 0.36), { size: L.short ? 12 : 14,
-        min: 9, weight: 900, color: sel ? UI.ink : A.color, maxW: r.w - 14 });
-      fitLabel(lex(A.tag), r.x + r.w / 2, r.y + (tall ? 36 : r.h * 0.7), { size: 8.5, min: 7, weight: 800, color: sel ? A.color : UI.sub, maxW: r.w - 12 });
-      if (tall) fitLabelWrap(lex(A.desc), r.x + r.w / 2, r.y + 52, { size: 8.5, min: 8, weight: 500, family: BODY_FAMILY,
-        color: UI.sub, maxW: r.w - 14, maxLines: Math.max(1, Math.min(4, Math.floor((r.h - 50) / 12.5))) });
+      // an oath is its NAME and three words — the long satellite sentence
+      // was the densest text on the screen and nobody picks by it
+      fitLabel((sel ? '◆ ' : '') + glyph + ' ' + A.name, r.x + r.w / 2, r.y + r.h * 0.36, { size: L.short ? 13 : 17,
+        min: 10, weight: 900, color: sel ? UI.ink : A.color, maxW: r.w - 14 });
+      fitLabel(lex(A.tag), r.x + r.w / 2, r.y + r.h * 0.7, { size: 9.5, min: 8, weight: 800, color: sel ? A.color : UI.sub, maxW: r.w - 12 });
       if (flash) { // the moment of commitment gets a visible ring
         const p = 1 - (G.affinityFx.until - G.time) / 0.9;
         ctx.globalAlpha = Math.max(0, 1 - p);
@@ -8608,9 +8613,8 @@ function drawDifficultySetup(L, mode) {
     if (L.affNone) {
       const r = L.affNone, selN = SETTINGS.affinity === 'none';
       uiPanel(r.x, r.y, r.w, r.h, { soft: !selN, lift: selN, sel: selN, accent: selN ? '#cfd8dc' : null });
-      fitLabel((selN ? '◆ ' : '') + 'UNSWORN', r.x + r.w / 2, r.y + r.h / 2 - (r.h >= 50 ? 7 : 0), { size: 10, min: 7.5, weight: 900,
+      fitLabel((selN ? '◆ ' : '') + 'UNSWORN', r.x + r.w / 2, r.y + r.h / 2, { size: 10.5, min: 8, weight: 900,
         color: selN ? UI.ink : UI.sub, maxW: r.w - 10 });
-      if (r.h >= 50) fitLabel('FOR NOW', r.x + r.w / 2, r.y + r.h / 2 + 10, { size: 9, min: 8, weight: 700, color: UI.sub, maxW: r.w - 10 });
     }
   }
   fitLabel('DIFFICULTY', L.chipsLabelX, L.chipsLabelY, { size: 10, min: 8, weight: 800, color: UI.mute, maxW: 200, align: 'left' });
@@ -8632,22 +8636,18 @@ function drawDifficultySetup(L, mode) {
     ctx.fillStyle = sel ? cbSafeColor('hpGood') : 'rgba(126,224,160,0.55)';
     for (let k = 0; k < n; k++) { roundRect(cx - rowW / 2 - 26 + k * (pw + 3), py - 2.5, pw, 5, 2.5); ctx.fill(); }
     fitLabel(n + ' HP', cx - rowW / 2 - 20 + rowW + 6, py + 0.5, { size: 9, min: 8, weight: 800, color: UI.sub, maxW: 44, align: 'left' });
-    if (tall) {
-      fitLabel(c2.tone, cx, py + 17, { size: 9, min: 7.5, weight: 800, color: sel ? mode.accent : UI.sub, maxW: pg.w - 14 });
-      if (pg.h >= 88) fitLabel(c2.desc, cx, py + 32, { size: 9, min: 7.5, weight: 500, family: BODY_FAMILY, color: UI.mute, maxW: pg.w - 14 });
-    }
+    // one word for the pressure; the second descriptive line is gone
+    if (tall) fitLabel(c2.tone, cx, py + 19, { size: 10, min: 8, weight: 800, color: sel ? mode.accent : UI.sub, maxW: pg.w - 14 });
     if (c2.recommended && tall && pg.w >= 120) { // centred above the name on narrow cards, top-right on wide ones
       const wide = pg.w >= 240;
       uiChip(wide ? pg.x + pg.w - 8 : cx, pg.y + (wide ? 13 : 10), 'RECOMMENDED', { h: 14, size: 7, pad: 6, color: UI.good, align: wide ? 'right' : 'center' });
     }
   }
   // the bottom bar: PRACTICE (the trial picker) beside the ONE primary
-  uiButton(L.trial, 'PRACTICE', { accent: UI.player, size: 11, sub: L.trial.h >= 46 ? 'TRIAL · ANY STAGE' : null });
+  uiButton(L.trial, 'PRACTICE', { accent: UI.player, size: 12 });
   const needAff = SKIN.affinities && !SETTINGS.affinity;
-  const dn = (DIFFICULTY_UI[SETTINGS.preset] || {}).name || SETTINGS.preset;
-  uiButton(L.start, needAff ? 'CHOOSE ☀ LIGHT OR ☾ DARK' : mode.key === 'junkie' ? 'LAUNCH  ▶' : 'START  ▶',
-    { primary: !needAff, accent: mode.accent, size: needAff ? 12 : 15,
-      sub: L.start.h >= 46 ? (needAff ? 'OR CHOOSE UNSWORN' : mode.label + '  ·  ' + dn + '  ·  ' + PRESETS[SETTINGS.preset].lives + ' HP') : null });
+  uiButton(L.start, needAff ? 'PICK AN OATH  ↑' : mode.key === 'junkie' ? 'LAUNCH  ▶' : 'START  ▶',
+    { primary: !needAff, accent: mode.accent, size: needAff ? 13 : 16 });
 }
 
 // PAGE 2 — setup is deliberately split so neither decision competes for room.
@@ -10374,7 +10374,7 @@ function drawPauseSheet() {
   // AFT-021 P2: the sound toggle lives HERE — never a circle over live combat
   const mb = P.music, on = MUSIC.on;
   uiButton(mb, on ? 'MUSIC ON' : 'MUSIC OFF', { accent: on ? UI.player : UI.mute,
-    sub: (on ? 'TAP TO MUTE' : 'TAP TO PLAY') + (IS_TOUCH ? '' : ' · M') });
+    sub: IS_TOUCH ? null : (on ? 'M TO MUTE' : 'M TO PLAY') });
   drawGlyph(ctx, 'sound', mb.x + 24, mb.y + mb.h / 2, 7, on ? UI.player : UI.mute);
   if (!on) {
     ctx.strokeStyle = UI.danger; ctx.lineWidth = 2;
@@ -10384,7 +10384,7 @@ function drawPauseSheet() {
   // required abandoning the journey. Quit stays visibly destructive (red).
   uiButton(P.settings, 'SETTINGS', { accent: UI.player });
   uiButton(P.quit, 'QUIT TO MENU', { accent: UI.danger });
-  uiButton(P.resume, 'RESUME', { primary: true, accent: UI.player, sub: IS_TOUCH ? 'OR TAP ANYWHERE' : 'P · ESC · CLICK' });
+  uiButton(P.resume, 'RESUME', { primary: true, accent: UI.player, sub: IS_TOUCH ? null : 'P · ESC · CLICK' });
   // ✦ CHEAT CODES — a small dashed chip: the seam marks it OUTSIDE the rules
   {
     const cb = P.cheat, hov = !IS_TOUCH && inRect(mouseX, lastMouseY, cb);
@@ -11077,7 +11077,7 @@ function drawResults() {
     ctx.globalAlpha = be.a;
   }
   uiButton(B, 'CONTINUE', { primary: true, accent, disabled: !ready,
-    sub: IS_TOUCH ? 'TAP ANYWHERE' : 'CLICK · ENTER' });
+    sub: IS_TOUCH ? null : 'CLICK · ENTER' });
   ctx.restore();
 }
 // AFT-009R P1 → AFT-029: THE ATTUNEMENT CARD — one anatomy for every offer
@@ -11139,7 +11139,7 @@ function drawAttunementCard(c, r, i, a) {
       const dw = m.delta ? ctx.measureText(m.delta).width : 0;
       ctx.font = '700 9px Orbitron, sans-serif';
       const hw = m.hint ? ctx.measureText(m.hint).width : 0;
-      const both = !!(m.delta && m.hint) && dw + hw + 14 <= tw;
+      const both = !!(m.delta && m.hint) && W >= 560 && dw + hw + 14 <= tw;
       if (m.delta) fitLabel(m.delta, tx, yB, { size: 9.5, min: 8, weight: 900, color: m.color, align: 'left', maxW: both ? dw + 2 : tw });
       if (m.hint && (both || !m.delta)) fitLabel(m.hint, both ? tx + tw : tx, yB, { size: 9, min: 8, weight: 700, color: UI.sub,
         align: both ? 'right' : 'left', maxW: both ? hw + 2 : tw });
@@ -11422,9 +11422,9 @@ function drawDraftSheet() {
     const selC = draftSel != null && G.upgradeChoices[draftSel];
     const selM = selC ? draftCardModel(selC) : null;
     uiButton(L.confirm, selM ? 'INSTALL' : 'PICK A CARD', { primary: true, accent: selM ? selM.color : UI.player, disabled: !selM,
-      sub: selM ? (IS_TOUCH ? selM.name : selM.name + ' · ENTER') : (IS_TOUCH ? 'TAP ONE TO INSPECT' : 'CLICK OR PRESS 1–' + G.upgradeChoices.length) });
+      sub: selM ? (IS_TOUCH ? selM.name : selM.name + ' · ENTER') : (IS_TOUCH ? null : 'CLICK OR PRESS 1–' + G.upgradeChoices.length) });
     uiButton(L.tree, W < 380 ? 'BUILD' : 'VIEW BUILD', { accent: UI.player, disabled: secretDraft,
-      sub: secretDraft ? 'SECRET ONLY' : 'JOURNAL' + key('T') });
+      sub: secretDraft ? 'SECRET ONLY' : IS_TOUCH ? null : 'JOURNAL · T' });
     ctx.restore();
     if (upgradeTreeOpen) drawFullUpgradeTree();
   }

@@ -504,7 +504,7 @@ function setupLayout() {
   } else {
     chipH = Math.max(tapH, Math.min(short ? 54 : 92, (colBot - colTop) * 0.15));
     chipY = colBot - (rows * chipH + gap * (rows - 1));
-    affH = hasAff ? (short ? 50 : Math.max(58, Math.min(112, (colBot - colTop) * 0.17))) : 0; // room for the oath's whole sentence at readable size
+    affH = hasAff ? (short ? 50 : Math.max(58, Math.min(78, (colBot - colTop) * 0.13))) : 0; // name + three words; the sentence is gone (2026-12-12)
     affY = chipY - labelH - gap - affH;
     const sTop = bodyTop, sBot = (hasAff ? affY : chipY - labelH) - gap;
     summary = { x: x0, y: sTop, w: contentW, h: Math.max(60, sBot - sTop) };
@@ -764,7 +764,7 @@ function resultsLayout() {
     ],
     tail: [
       R.nextName ? { k: 'next', h: 26 + nextN * 14, gap: c ? 8 : 12 } : null,
-      R.flavor ? { k: 'flavor', h: 34, gap: 10, opt: 9 } : null,
+      R.flavor && W >= 560 ? { k: 'flavor', h: 34, gap: 10, opt: 9 } : null, // phones: fewer words (2026-12-12)
     ],
   });
   const minNeed = list => list.filter(b => b && !b.opt).reduce((s, b, i) => s + b.h + (i ? (b.gap || 0) * 0.3 : 0), 0);
