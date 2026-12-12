@@ -7112,9 +7112,13 @@ function update(dt) {
         // shot-down bolt never reads as an enemy hit landing
         burst(s.x, s.y, destroyed ? '#ffab91' : '#ffd180', destroyed ? 8 : 5, 170, 0.4);
         ringFx(s.x, s.y, '#e0f7ff', 3, 20, 2, 0.22);
-        addFloater(s.x, s.y - 14, !destroyed ? 'CRACK ' + (s.interceptMax - s.interceptHP) + '/' + s.interceptMax
-          : L.hits > 1 && upgN('intercept') ? '✕ INTERCEPTOR ×' + L.hits : '✕ INTERCEPTED',
-          L.hits > 1 ? '#b3e5fc' : '#80d8ff', 11);
+        // QUIET INTERCEPTS (owner, 2026-12-12: "every time you intercept a
+        // missile for a text pop-up to come on is a little distracting").
+        // Shooting a shot down is routine — the spark and the ring ARE the
+        // read. Words are kept for the one case that is news: a single bolt
+        // taking out several shots with the INTERCEPTOR upgrade.
+        if (destroyed) ringFx(s.x, s.y, '#80d8ff', 2, 30, 1.5, 0.3); // a second, wider ring marks the kill
+        if (destroyed && L.hits > 1 && upgN('intercept')) addFloater(s.x, s.y - 14, '✕ ×' + L.hits, '#b3e5fc', 11);
         tone(740, 0.08, 'square', 0.05, -300);
         if (destroyed) G.score += 25;
       }
