@@ -13157,13 +13157,18 @@ function drawAttunementCard(c, r, i, a) {
   const sel = draftSel === i;
   const hov = !IS_TOUCH && inRect(mouseX, lastMouseY, r);
   const row = r.w > r.h * 1.5;
+  // under THE SHOWCASE a row card is LEAN (tag, name, effect pills): the
+  // see-line, delta and synergy belong to the hero above. The card the hero
+  // is showing lifts, so the two read as one object.
+  const lean = row && DRAFT_SHOW;
+  const focus = DRAFT_FOCUS === i;
   const tierPip = (c.pathKey && c.tierIdx != null && !c.web && !c.stack && !c.secret && !c.reforge) ? c.tierIdx : -1;
   ctx.save();
   // the panel stays opaque (nothing reads through a card); an UNSELECTED
   // card's contents recede once another card is inspected
   ctx.globalAlpha = a;
   const cp = uiHit(r, UI.r);
-  uiPanel(r.x, r.y, r.w, r.h, { accent: m.color, bar: row ? 'left' : 'top', sel, lift: sel || hov });
+  uiPanel(r.x, r.y, r.w, r.h, { accent: m.color, bar: row ? 'left' : 'top', sel, lift: sel || hov || focus });
   uiSheen(r, UI.r);
   uiPressGlow(r, UI.r, cp);
   // the travelling selection ring is the CARD screen's — while the journal
@@ -13172,7 +13177,7 @@ function drawAttunementCard(c, r, i, a) {
   // a box in the upgrade's colour up and down ACROSS the journal (owner,
   // 2026-12-12: "an extra box that doesn't do any good")
   if (sel && !upgradeTreeOpen) uiSelRing('draft-card', r, UI.r, m.color);
-  ctx.globalAlpha = a * (draftSel != null && !sel ? 0.55 : 1);
+  ctx.globalAlpha = a * (draftSel != null && !sel ? 0.55 : DRAFT_FOCUS >= 0 && !focus && draftSel == null ? 0.82 : 1);
   const badgeDisc = (x, y, br) => {
     ctx.beginPath(); ctx.arc(x, y, br + 6, 0, Math.PI * 2);
     ctx.fillStyle = m.color + '1c'; ctx.fill();
@@ -13187,6 +13192,16 @@ function drawAttunementCard(c, r, i, a) {
     const tx = bx + br + 16, tw = r.x + r.w - 14 - tx;
     const y1 = r.y + 15;
     const tagW = uiTag(tx, y1, m.tag, m.color);
+    if (lean) {
+      const big = r.h >= 92;
+      fitLabel(m.head || '', tx + tagW + 8, y1, { size: 9, min: 8, weight: 800, color: UI.mute, align: 'left', maxW: tw - tagW - 8 - (sel ? 24 : 0) });
+      const y2 = r.y + (big ? 36 : 33);
+      fitLabel(m.name, tx, y2, { size: big ? 15 : 13.5, min: 10, weight: 900, color: UI.ink, align: 'left', maxW: tw });
+      uiEffectPills(m.sentence, tx, y2 + 12, tw, r.y + r.h - 6 - (y2 + 12), { size: big ? 10.5 : 10, min: 8.5, color: m.color, ink: UI.ink });
+      if (sel) uiStateIcon(r.x + r.w - 15, r.y + 15, 8, 'done', m.color);
+      ctx.restore();
+      return;
+    }
     if (r.h < 84) { // compact row (5-card hands on small phones): tag + name share
       // the first line so the effect sentence keeps two full lines
       fitLabel(m.name, tx + tagW + 8, y1, { size: 13, min: 9.5, weight: 900, color: UI.ink, align: 'left', maxW: tw - tagW - 8 - (sel ? 24 : 0) });
@@ -13335,8 +13350,9 @@ function drawResonanceMeter(D) {
 // SLOTS (the four-path cap's visual anchor), the current build identity,
 // and the reroll resource. Reads real state only; a run grandfathered past
 // four slots shows the overflow honestly. Lives in upgradeLayout().meta.
-function drawBuildMetaRow(L) {
+function drawBuildMetaRow(L, c) {
   const M = L.meta || { x: L.card(0).x, y: L.card(0).y - 30, w: L.card(0).w, h: 24 };
+  if (M.h >= 40) { drawBuildRail(M, c); return; }
   const owned = PATH_KEYS.filter(k => pathLvl(k) > 0);
   const y = M.y + M.h / 2;
   ctx.save();
@@ -13412,6 +13428,206 @@ function drawForgeMenu(L, accent) {
     ctx.restore();
   }
 }
+// ============================================================
+//  THE SHOWCASE (2026-12-13) — the draft screen's upper band
+// ============================================================
+// Owner, on his phone: "use more of the blank space up at the top where
+// there's just the thin horizontal line". On a tall phone the band above
+// the cards is ONE lit panel with three sections, all read from
+// upgradeLayout(): the HERO (the focused offer — the inspected card, else
+// the first — as a large medallion with its name, rank pips and what you
+// will SEE on the vessel), WHERE IT LEADS (drawDraftRoute, inset), and the
+// BUILD RAIL (six paths × four ranks; the rank this offer would fill
+// breathes in its colour). The journey rides one compact line above it.
+// It inspects and orients — it never installs and takes no taps.
+let DRAFT_SHOW = false, DRAFT_FOCUS = -1; // set by drawDraftSheet for its cards
+// the compact journey: nine pips + one short label, centred on cx
+function drawJourneyMini(cx, y, maxW, o = {}) {
+  const N = SKIN.gens.length;
+  const completed = Math.min(N, Math.floor((Math.max(1, G.level) - 1) / STAGES));
+  const current = Math.min(N - 1, regionIdx(Math.max(1, G.level)));
+  const regWord = (SKIN.strings && SKIN.strings.regionWord) || 'REGION';
+  const txt = completed >= N ? 'ALL 9 ' + regWord + 'S CLEARED'
+    : o.short ? regWord + ' ' + (current + 1) + '/9 · STAGE ' + (stageIdx(G.level) + 1) + '/3'
+      : SKIN.gens[current].name + ' · STAGE ' + (stageIdx(G.level) + 1) + '/3';
+  const step = 11, pw = (N - 1) * step;
+  ctx.save();
+  ctx.font = '800 9px Orbitron, sans-serif';
+  const tw = Math.min(ctx.measureText(txt).width + 4, maxW - pw - 14);
+  const align = o.align || 'center';
+  let x = align === 'right' ? cx - (pw + 14 + tw) : align === 'left' ? cx : cx - (pw + 14 + tw) / 2;
+  ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(x, y - 0.5, pw, 1);
+  for (let i = 0; i < N; i++) {
+    const done = i < completed, here = i === current && completed < N;
+    const col = SKIN.gens[i].accent;
+    ctx.beginPath(); ctx.arc(x + i * step, y, here ? 4 : 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = done ? col : here ? '#eaf7ff' : '#1b2740'; ctx.fill();
+    if (here || !done) { ctx.lineWidth = here ? 1.8 : 1; ctx.strokeStyle = here ? col : 'rgba(255,255,255,0.28)'; ctx.stroke(); }
+  }
+  fitLabel(txt, x + pw + 14, y + 0.5, { size: 9, min: 8, weight: 800, align: 'left', maxW: Math.max(30, tw),
+    color: completed >= N ? UI.gold : SKIN.gens[current].accent });
+  ctx.restore();
+}
+// which rank pips / path cells the focused offer touches on the rail
+function draftRailMarks(c) {
+  const mk = { pip: null, paths: [], refund: false };
+  if (!c) return mk;
+  if (c.reforge) { mk.pip = { k: c.reforge.pathKey, i: pathLvl(c.reforge.pathKey) - 1 }; mk.refund = true; }
+  else if (c.web && c.web.paths) mk.paths = c.web.paths.slice();
+  else if (c.stack && c.stack.path) mk.paths = [c.stack.path];
+  else if (c.pathKey && c.tierIdx != null && !c.secret && !c.stack && !c.web) mk.pip = { k: c.pathKey, i: c.tierIdx };
+  return mk;
+}
+// THE BUILD RAIL: every path as its own badge over four rank pips — owned
+// ranks filled in the path's colour, the focused offer's rank breathing.
+// FOCUS (the reroll currency) sits at the right; the wide form also carries
+// the journey. M.inset = a section of the showcase (no panel of its own).
+function drawBuildRail(M, c) {
+  const mk = draftRailMarks(c);
+  const cy = M.y + M.h / 2;
+  ctx.save();
+  if (M.inset) { ctx.fillStyle = UI.lineSoft; ctx.fillRect(M.x + 12, M.y, M.w - 24, 1); }
+  else uiPanel(M.x, M.y, M.w, M.h, { r: 14, soft: true });
+  const focusW = 54, jW = M.journey && M.w >= 520 ? Math.min(250, M.w * 0.36) : 0;
+  const area = M.w - 20 - focusW - jW;
+  const cw = Math.min(64, area / PATH_KEYS.length);
+  const br = M.h >= 54 ? 11 : 10;
+  const by = cy - 5, py = by + br + 8;
+  const pulse = SETTINGS.reduceFlash ? 0.7 : 0.5 + 0.5 * Math.sin(UIM.now * 4.2);
+  for (let k = 0; k < PATH_KEYS.length; k++) {
+    const key = PATH_KEYS[k], P = PATHS[key], n = pathLvl(key);
+    const x = M.x + 10 + cw * (k + 0.5);
+    const touched = (mk.pip && mk.pip.k === key) || mk.paths.includes(key);
+    const a0 = ctx.globalAlpha;
+    ctx.globalAlpha = a0 * (n > 0 || touched ? 1 : 0.5);
+    const icon = P.tiers[Math.max(0, Math.min(3, n - 1))].icon;
+    blitBadge(icon, x, by, br, P.color, n > 0 ? 'lit' : 'dim');
+    ctx.globalAlpha = a0;
+    if (touched) { // the offer lands HERE
+      ctx.beginPath(); ctx.arc(x, by, br + 3.5, 0, Math.PI * 2);
+      ctx.lineWidth = 1.5; ctx.strokeStyle = mk.refund ? '#ff8a65' : P.color;
+      ctx.globalAlpha = a0 * (0.45 + 0.5 * pulse); ctx.stroke(); ctx.globalAlpha = a0;
+    }
+    for (let d = 0; d < 4; d++) {
+      const px = x - 10.5 + d * 7, hit = mk.pip && mk.pip.k === key && mk.pip.i === d;
+      ctx.beginPath(); ctx.arc(px, py, hit ? 3 : 2.3, 0, Math.PI * 2);
+      if (hit) {
+        ctx.fillStyle = mk.refund ? '#ff8a65' : '#ffffff';
+        ctx.globalAlpha = a0 * (0.55 + 0.45 * pulse); ctx.fill(); ctx.globalAlpha = a0;
+        ctx.lineWidth = 1; ctx.strokeStyle = mk.refund ? '#ff8a65' : P.color; ctx.stroke();
+      } else if (d < n) { ctx.fillStyle = P.color; ctx.fill(); }
+      else { ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); }
+    }
+  }
+  const fx = M.x + M.w - 10 - focusW / 2 - jW;
+  const idX = M.x + 10 + cw * PATH_KEYS.length + 14, idW = fx - focusW / 2 - 10 - idX;
+  if (idW >= 150) { // desktop: the build's identity fills the rail's middle
+    const owned = PATH_KEYS.filter(k => pathLvl(k) > 0).sort((a, b) => pathLvl(b) - pathLvl(a));
+    fitLabel(owned.slice(0, 2).map(skinPathName).join(' · ') || 'FIRST ATTUNEMENT', idX, cy + 0.5, { size: 10, min: 8.5, weight: 800, color: UI.sub, align: 'left', maxW: idW });
+  }
+  const f = G.focus || 0;
+  fitLabel(String(f), fx, cy - 6, { size: 16, min: 12, weight: 900, color: f > 0 ? UI.player : UI.mute, maxW: focusW });
+  fitLabel('FOCUS', fx, cy + 10, { size: 8.5, min: 8, weight: 800, color: UI.sub, maxW: focusW });
+  if (jW) {
+    ctx.fillStyle = UI.lineSoft; ctx.fillRect(M.x + M.w - jW - 6, M.y + 9, 1, M.h - 18);
+    drawJourneyMini(M.x + M.w - 14, cy, jW - 16, { align: 'right', short: true });
+  }
+  ctx.restore();
+}
+// the hero medallion: one soft light, the badge large, two slow arcs
+function drawHeroMedallion(x, y, r, icon, color) {
+  const a0 = ctx.globalAlpha;
+  if (effectsLevel() < 2) {
+    ctx.globalAlpha = a0 * 0.55;
+    ctx.drawImage(uiGlowDisc(color), x - r * 2.1, y - r * 2.1, r * 4.2, r * 4.2);
+    ctx.globalAlpha = a0;
+  }
+  ctx.beginPath(); ctx.arc(x, y, r + 7, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(8,12,30,0.7)'; ctx.fill();
+  ctx.lineWidth = 1; ctx.strokeStyle = color + '55'; ctx.stroke();
+  const t = SETTINGS.reduceFlash || !uiMotionLive() ? 0.6 : UIM.now * 0.5;
+  ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.lineCap = 'round';
+  for (let k = 0; k < 2; k++) {
+    ctx.beginPath(); ctx.arc(x, y, r + 7, t + k * Math.PI, t + k * Math.PI + 0.9); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  blitBadge(icon, x, y, r, color);
+}
+// THE HERO: the focused offer, large. Forge menu / no hand: YOUR BUILD.
+let draftHeroKey = null, draftHeroT0 = 0;
+function drawDraftHero(L, c) {
+  const R = L.hero;
+  if (!R) return;
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  const r = Math.max(21, Math.min(38, (R.h - 36) / 2));
+  const bx = R.x + 20 + r, by = R.y + R.h / 2 + 1;
+  const tx = bx + r + 22, tw = R.x + R.w - 14 - tx;
+  if (!c) { // the build itself is the subject (the Forge's action menu)
+    const owned = PATH_KEYS.filter(k => pathLvl(k) > 0).sort((a, b) => pathLvl(b) - pathLvl(a));
+    const lead = owned[0], col = lead ? PATHS[lead].color : UI.player;
+    drawHeroMedallion(bx, by, r, lead ? PATHS[lead].tiers[pathLvl(lead) - 1].icon : 'star', col);
+    const ranks = owned.reduce((s, k) => s + pathLvl(k), 0);
+    const y0 = by - 22;
+    fitLabel('YOUR BUILD', tx, y0, { size: 9, min: 8, weight: 800, color: UI.sub, align: 'left', maxW: tw });
+    fitLabel(owned.slice(0, 2).map(skinPathName).join(' · ') || 'UNWRITTEN', tx, y0 + 20, { size: 15, min: 10, weight: 900, color: UI.ink, align: 'left', maxW: tw });
+    let x = tx;
+    const form = webForm();
+    for (const [t, cc] of [['FORM ' + ['I', 'II', 'III'][form - 1], col], [ranks + (ranks === 1 ? ' RANK' : ' RANKS'), UI.sub]]) {
+      x += uiChip(x, y0 + 43, t, { color: cc, size: 9, h: 18, pad: 8 }) + 6;
+    }
+    ctx.restore();
+    return;
+  }
+  const m = draftCardModel(c);
+  // a new focus ARRIVES: the medallion comes forward, the copy settles in
+  const key = m.name + '|' + m.tag;
+  if (key !== draftHeroKey) { draftHeroKey = key; draftHeroT0 = UIM.now; }
+  const live = uiMotionLive(), dt = live ? UIM.now - draftHeroT0 : 9;
+  const pop = uiPop(dt, 0.26), e = uiEnter(dt, 0.2);
+  ctx.save(); uiPopApply({ a: 1, s: pop.s }, bx, by);
+  drawHeroMedallion(bx, by, r, m.icon, m.color);
+  ctx.restore();
+  ctx.globalAlpha *= e.a; ctx.translate(e.dy * 0.6, 0);
+  const tierPip = (c.pathKey && c.tierIdx != null && !c.web && !c.stack && !c.secret && !c.reforge) ? c.tierIdx : -1;
+  // the third line: what you will SEE (first-time picks), else what changes
+  const seeTxt = m.see ? lex(m.see) : null;
+  const seeO = { size: 10, min: 9, weight: 700, family: PILL_FONT, maxW: tw - 17, maxLines: 3 }; // must-read: it wraps, never cuts
+  const foot = seeTxt || m.delta || m.hint;
+  const footN = seeTxt ? Math.min(seeO.maxLines, wrapLinesNeeded(seeTxt, seeO)) : foot ? 1 : 0;
+  const tight = footN >= 3 && R.h < 96; // three wrapped lines in the smallest hero
+  const blockH = 14 + (tight ? 19 : 22) + (footN ? (tight ? 5 : 8) + footN * 12 : 0);
+  const y1 = by - blockH / 2 + 6;
+  const tagW = uiTag(tx, y1, m.tag, m.color);
+  let hx = tx + tagW + 8;
+  if (tierPip >= 0) {
+    for (let d = 0; d < 4; d++) {
+      ctx.beginPath(); ctx.arc(hx + 3 + d * 9, y1, 3, 0, Math.PI * 2);
+      ctx.fillStyle = d < tierPip ? m.color : d === tierPip ? UI.ink : 'rgba(255,255,255,0.18)'; ctx.fill();
+    }
+    hx += 42;
+  }
+  const headTxt = tierPip >= 0 ? skinPathName(c.pathKey) : (m.head || '');
+  fitLabel(headTxt, hx, y1, { size: 9, min: 8, weight: 800, color: UI.sub, align: 'left', maxW: Math.max(30, tx + tw - hx) });
+  const y2 = y1 + (tight ? 19 : 22);
+  fitLabel(m.name, tx, y2, { size: R.h >= 96 ? 19 : tight ? 15 : 17, min: 11, weight: 900, color: UI.ink, align: 'left', maxW: tw });
+  const y3 = y2 + (tight ? 17 : 21);
+  if (seeTxt) {
+    drawEyeMark(tx + 6, y3, 5.5, m.color);
+    fitLabelWrap(seeTxt, tx + 17, y3, { ...seeO, color: UI.sub, align: 'left' });
+  } else if (m.delta) fitLabel(m.delta, tx, y3, { size: 10, min: 8.5, weight: 900, color: m.color, align: 'left', maxW: tw });
+  else if (m.hint && labelFitsAt(m.hint, tw, 8.5, 700)) fitLabel(m.hint, tx, y3, { size: 9.5, min: 8.5, weight: 700, color: UI.sub, align: 'left', maxW: tw });
+  ctx.restore();
+}
+// the showcase's body: one lit panel, edged in the focused offer's colour
+function drawDraftShowcase(L, c) {
+  const S = L.show;
+  if (!S) return;
+  const col = c ? draftCardModel(c).color : UI.player;
+  uiPanel(S.x, S.y, S.w, S.h, { r: 16, accent: col, bar: 'top' });
+  uiSheen(S, 16);
+  drawDraftHero(L, c);
+}
 // THE ROUTE PANEL (2026-12-12): the draft screen's spare room orients the
 // player in the web — for the FOCUSED offer (the inspected card, else the
 // hovered one, else the first), the next rank on its path and the nearest
@@ -13435,14 +13651,16 @@ function drawDraftRoute(L) {
   const m = draftCardModel(c), route = webRouteFor(c);
   if (!route) return;
   ctx.save();
-  uiPanel(R.x, R.y, R.w, R.h, { r: 12, soft: true, accent: m.color, bar: 'left' });
+  if (R.inset) { // a section of THE SHOWCASE: a hairline above, no panel of its own
+    ctx.fillStyle = UI.lineSoft; ctx.fillRect(R.x + 12, R.y, R.w - 24, 1);
+  } else uiPanel(R.x, R.y, R.w, R.h, { r: 12, soft: true, accent: m.color, bar: 'left' });
   ctx.textBaseline = 'middle';
   const hy = R.y + 14;
   const steps = route.steps.slice(0, R.cols ? 3 : R.rows);
   const head = steps.length && route.note ? 'WHERE IT LEADS · ' + route.note : 'WHERE IT LEADS';
   const lb = fitLabel(head, R.x + 14, hy, { size: 9, min: 8, weight: 800, color: UI.sub, align: 'left', maxW: R.w * 0.58 });
-  fitLabel(m.name, R.x + R.w - 12, hy, { size: 9.5, min: 8, weight: 900, color: m.color, align: 'right', maxW: Math.max(40, R.x + R.w - 24 - lb.x1) });
-  const top = R.y + 28;
+  if (!R.inset) fitLabel(m.name, R.x + R.w - 12, hy, { size: 9.5, min: 8, weight: 900, color: m.color, align: 'right', maxW: Math.max(40, R.x + R.w - 24 - lb.x1) });
+  const top = R.y + (R.inset ? 25 : 28);
   if (!steps.length) {
     fitLabelWrap(route.note || '', R.x + R.w / 2, top + (R.h - 28) / 2 - 6,
       { size: 10, min: 8.5, weight: 700, color: UI.sub, maxW: R.w - 28, maxLines: 2 });
@@ -13452,7 +13670,7 @@ function drawDraftRoute(L) {
   const n = steps.length;
   // rows share the panel's height: fewer steps get roomier rows (their
   // requirement chips may then take a second line) instead of a blank tail
-  const rh = R.cols ? R.rowH : Math.max(R.rowH, Math.min(54, (R.h - 30) / n));
+  const rh = R.cols ? R.rowH : Math.max(R.rowH, Math.min(54, (R.h - (R.inset ? 27 : 30)) / n));
   const cell = k => R.cols
     ? { x: R.x + 8 + k * (R.w - 16) / n, y: top, w: (R.w - 16) / n, h: R.rowH }
     : { x: R.x + 8, y: top + k * rh, w: R.w - 16, h: rh };
@@ -13588,6 +13806,23 @@ function drawDraftSheet() {
   }
   // ---- the journey map (where there is room) + the prompt line
   let promptY = L.head.y + L.head.h + 12;
+  if (L.stacked) {
+    // phones: ONE compact context block above the showcase — the prompt
+    // (when this hand has one) and the journey line share L.ctx
+    const C = L.ctx;
+    if (C) {
+      const two = C.h >= 40;
+      const showP = !!prompt, showJ = !secretDraft && (two || !prompt);
+      const n = (showP ? 1 : 0) + (showJ ? 1 : 0);
+      let y = C.y + C.h / 2 - (n - 1) * 10;
+      ctx.save(); ctx.globalAlpha = fade * uiEnter(t - 0.1, 0.22).a;
+      if (showJ) { drawJourneyMini(C.x + C.w / 2, y, C.w); y += 20; }
+      if (showP) fitLabelWrap(prompt, C.x + C.w / 2, y, { size: 10, min: 9, weight: 800, color: bounty ? '#d780ff' : UI.sub,
+        maxW: C.w, maxLines: n === 1 && two ? 2 : 1 });
+      ctx.restore();
+    }
+    prompt = null;
+  }
   if (L.map && !secretDraft) {
     const e = uiEnter(t - 0.1, 0.22);
     ctx.save(); ctx.globalAlpha = fade * e.a;
@@ -13606,8 +13841,15 @@ function drawDraftSheet() {
   }
   ctx.restore();
   // ---- the Forge's action menu
+  DRAFT_SHOW = false; DRAFT_FOCUS = -1;
   if (G.forge && G.forge.step === 'menu' && G.stateT > 0.5) {
-    if (L.meta) { ctx.save(); ctx.globalAlpha = uiEnter(t - 0.45, 0.22).a; drawBuildMetaRow(L); ctx.restore(); }
+    if (L.meta) {
+      const e = uiEnter(t - 0.45, 0.22);
+      ctx.save(); ctx.globalAlpha = e.a; ctx.translate(0, e.dy);
+      drawDraftShowcase(L, null); // YOUR BUILD is the subject of the Forge
+      drawBuildMetaRow(L, null);
+      ctx.restore();
+    }
     drawForgeMenu(L, accent);
   }
   // ---- the hand
@@ -13615,19 +13857,29 @@ function drawDraftSheet() {
     const a = Math.min(1, (G.stateT - 0.8) / 0.25);
     ctx.save();
     ctx.globalAlpha = a;
-    drawBuildMetaRow(L);
+    // THE SHOWCASE: the focused offer (inspected, else hovered, else first)
+    const fi = draftRouteIndex(L), fc = G.upgradeChoices[fi] || null;
+    {
+      const e = uiEnter(G.stateT - 0.8, 0.24);
+      ctx.save(); ctx.globalAlpha = a * e.a; ctx.translate(0, -e.dy);
+      drawDraftShowcase(L, fc);
+      drawBuildMetaRow(L, fc);
+      ctx.restore();
+    }
     if (L.route) { // where the focused offer leads (2026-12-12)
       const e = uiEnter(G.stateT - 0.95, 0.22);
-      ctx.save(); ctx.globalAlpha = a * e.a; ctx.translate(0, e.dy);
+      ctx.save(); ctx.globalAlpha = a * e.a; ctx.translate(0, L.route.inset ? 0 : e.dy);
       drawDraftRoute(L);
       ctx.restore();
     }
+    DRAFT_SHOW = !!L.show; DRAFT_FOCUS = L.show ? fi : -1;
     for (let i = 0; i < G.upgradeChoices.length; i++) {
-      const e = uiEnter(G.stateT - 0.8 - i * 0.05, 0.22);
+      const e = uiEnter(G.stateT - 0.86 - i * 0.05, 0.22);
       ctx.save(); ctx.translate(0, e.dy);
       drawAttunementCard(G.upgradeChoices[i], L.card(i), i, a * e.a);
       ctx.restore();
     }
+    DRAFT_SHOW = false; DRAFT_FOCUS = -1;
     // the action bar: REROLL (spends Focus) / BACK on a focused Forge step ·
     // INSTALL (primary — the only thing that applies the inspected pick) ·
     // VIEW BUILD (the journal: it inspects, never installs)

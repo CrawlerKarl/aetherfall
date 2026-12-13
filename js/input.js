@@ -720,8 +720,9 @@ function handleSavePress(x, y, A) {
 // THE DRAFT SHEET (AFT-029) — the one layout behind every hand (stage
 // dividend, recovery, rush armory, Forge steps) AND the Forge action menu.
 // Header at the top; on phones the cards stack BOTTOM-anchored (thumb
-// reach) with the build strip above them and the journey map in the spare
-// room; landscape/desktop deal the cards in a row. ONE action bar anchors
+// reach) under THE SHOWCASE (hero · where it leads · build rail) with one
+// compact context line above it; landscape/desktop deal the cards in a row
+// under the build rail. ONE action bar anchors
 // at the bottom above SAFE_B: REROLL/BACK · the primary INSTALL · VIEW BUILD.
 // Render and every hit-test read this function only.
 function upgradeLayout() {
@@ -730,7 +731,7 @@ function upgradeLayout() {
   // layout reads the live hand size so both branches stay contained; the
   // Forge menu reads its live action count (unavailable actions are omitted)
   const n = forgeMenu ? Math.max(1, typeof forgeActions === 'function' ? forgeActions().length : 3)
-    : Math.max(G.quickPick ? 2 : 3, (G.upgradeChoices || []).length || 3);
+    : Math.max(2, (G.upgradeChoices || []).length || (G.quickPick ? 2 : 3)); // the hand's real size: a two-card hand is two cards, not three slots
   const short = H < 520;
   // the very first hand of a journey (the level-1 quick pick) is two cards and
   // nothing else to read: the route panel waits for the second hand
@@ -753,42 +754,71 @@ function upgradeLayout() {
   const cardsBottom = forgeMenu ? F.bottom : bar.y - (short ? 10 : 14);
   const regionTop = head.y + headH + gap;
   if (stacked) {
+    // THE SHOWCASE (2026-12-13): the upper band is ONE designed panel — the
+    // focused relic's HERO (large badge, name, what you will see), WHERE IT
+    // LEADS, and the BUILD RAIL (six paths × four ranks, the offer's slot
+    // lit). Cards are lean rows under it, bottom-anchored for the thumb.
+    // It degrades in steps as the hand grows / the phone shrinks:
+    // show (hero + rail [+ route rows]) → rail → the old one-line pill.
     const cgap = n > 3 ? 8 : 10;
-    const avail = cardsBottom - regionTop - metaH - 8;
-    const ch = Math.max(58, Math.min(forgeMenu ? 116 : G.quickPick ? 150 : 124, (avail - (n - 1) * cgap) / n));
+    const avail = cardsBottom - regionTop;
+    const pref = forgeMenu ? (n <= 3 ? 124 : 104) : n <= 2 ? 118 : n === 3 ? 90 : n === 4 ? 84 : 76;
+    const HERO = 78, RAIL = 46;
+    let mode = 'pill', ch = 58;
+    for (const [m, need] of [['show', HERO + RAIL], ['rail', RAIL], ['pill', metaH]]) {
+      const c = Math.min(pref, (avail - 10 - need - (n - 1) * cgap) / n);
+      if (c >= (m === 'show' ? 70 : 62) || m === 'pill') { mode = m; ch = Math.max(58, c); break; }
+    }
     const y0 = cardsBottom - (n * ch + (n - 1) * cgap);
-    const meta = { x: F.x, y: y0 - metaH - 8, w: F.w, h: metaH };
-    const room = meta.y - regionTop;
-    // 2026-12-12: THE ROUTE takes the spare room first (where the focused
-    // offer LEADS — drawDraftRoute); the journey map + its prompt line keep
-    // whatever is left above it, centred
-    const RH = 36, rows = (forgeMenu || firstPick) ? 0 : Math.min(3, Math.floor((room - 8 - 34) / RH));
-    const route = rows >= 1 ? { x: F.x, w: F.w, h: 30 + rows * RH, rows, rowH: RH, cols: false } : null;
-    if (route) route.y = meta.y - 8 - route.h;
-    const mapRoom = route ? route.y - 8 - regionTop : room;
-    const map = mapRoom >= (route ? 48 : 56) ? { x: F.x, y: regionTop + Math.max(0, (mapRoom - 48 - 34) * 0.5), w: F.w, h: 48 } : null;
-    return { stacked, short, n, forgeMenu, head, meta, map, route, bar, reroll, confirm, tree,
-      card: i => ({ x: F.x, y: y0 + i * (ch + cgap), w: F.w, h: ch }) };
+    const card = i => ({ x: F.x, y: y0 + i * (ch + cgap), w: F.w, h: ch });
+    const room = y0 - 10 - regionTop; // everything above the cards
+    const base = { stacked, short, n, forgeMenu, head, bar, reroll, confirm, tree, card, map: null, mode };
+    if (mode !== 'show') {
+      const mh = mode === 'rail' ? RAIL : metaH;
+      const meta = { x: F.x, y: y0 - (mode === 'rail' ? 10 : 8) - mh, w: F.w, h: mh };
+      const cr = meta.y - 6 - regionTop;
+      const ctxH = cr >= 40 ? 40 : cr >= 18 ? 20 : 0;
+      return { ...base, meta, route: null, hero: null, show: null,
+        ctx: ctxH ? { x: F.x, y: regionTop + (cr - ctxH) * 0.5, w: F.w, h: ctxH } : null };
+    }
+    const need0 = HERO + RAIL;
+    const ctxH = room >= need0 + 46 ? 40 : room >= need0 + 26 ? 20 : 0;
+    const sAvail = room - (ctxH ? ctxH + 6 : 0);
+    const RH = 36, rows = (forgeMenu || firstPick) ? 0 : Math.max(0, Math.min(3, Math.floor((sAvail - need0 - 26) / RH)));
+    const routeH = rows ? 26 + rows * RH : 0;
+    let spare = sAvail - need0 - routeH;
+    const railH = RAIL + Math.min(10, spare); spare -= railH - RAIL;
+    const heroH = HERO + Math.min(rows ? 30 : 74, spare);
+    const sh = heroH + routeH + railH, sBot = y0 - 10, sTop = sBot - sh;
+    const show = { x: F.x, y: sTop, w: F.w, h: sh };
+    const hero = { x: F.x, y: sTop, w: F.w, h: heroH };
+    const route = rows ? { x: F.x, y: sTop + heroH, w: F.w, h: routeH, rows, rowH: RH, cols: false, inset: true } : null;
+    const meta = { x: F.x, y: sBot - railH, w: F.w, h: railH, inset: true };
+    const cr = sTop - 6 - regionTop;
+    return { ...base, show, hero, route, meta,
+      ctx: ctxH ? { x: F.x, y: regionTop + Math.max(0, (cr - ctxH) * 0.5), w: F.w, h: ctxH } : null };
   }
+  // landscape / desktop: the cards are full columns (each its own showcase);
+  // the BUILD RAIL above them carries the build AND the journey — the old
+  // stand-alone journey line is gone
+  const railH = short ? metaH : 46;
   const cgap = n > 3 ? 12 : 16;
   const cw = Math.min(short ? 210 : 260, (F.w - (n - 1) * cgap) / n);
   const total = cw * n + cgap * (n - 1);
-  const avail = cardsBottom - regionTop - metaH - 8;
-  const mapH = !short && avail >= 300 + 64 ? 48 : 0;
-  const mapB = mapH ? mapH + 16 : 0;
+  const avail = cardsBottom - regionTop - railH - 8;
   // THE ROUTE (2026-12-12) docks under the cards where a full card still
   // fits beside it (desktop/tablet); short landscape has no room — hidden
-  const routeH = !short && !forgeMenu && !firstPick && avail - mapB - 82 >= 220 ? 70 : 0;
+  const routeH = !short && !forgeMenu && !firstPick && avail - 82 >= 220 ? 70 : 0;
   const routeB = routeH ? routeH + 12 : 0;
-  const ch = Math.max(120, Math.min(short ? 260 : forgeMenu ? 240 : 310, avail - mapB - routeB));
-  const free = Math.max(0, avail - mapB - ch - routeB);
-  const metaY = regionTop + mapB + free * 0.45;
+  const ch = Math.max(120, Math.min(short ? 260 : forgeMenu ? 240 : 310, avail - routeB));
+  const free = Math.max(0, avail - ch - routeB);
+  const metaY = regionTop + free * 0.5;
   const x0 = F.cx - total / 2;
-  const map = mapH ? { x: F.cx - Math.min(F.w, 720) / 2, y: regionTop + free * 0.3, w: Math.min(F.w, 720), h: mapH } : null;
-  const route = routeH ? { x: x0, y: metaY + metaH + 8 + ch + 12, w: total, h: routeH, rows: 1, rowH: 36, cols: true } : null;
-  return { stacked, short, n, forgeMenu, head, map, route, bar, reroll, confirm, tree,
-    meta: { x: x0, y: metaY, w: total, h: metaH },
-    card: i => ({ x: x0 + i * (cw + cgap), y: metaY + metaH + 8, w: cw, h: ch }) };
+  const railW = Math.max(total, Math.min(F.w, 560));
+  const route = routeH ? { x: F.cx - railW / 2, y: metaY + railH + 8 + ch + 12, w: railW, h: routeH, rows: 1, rowH: 36, cols: true } : null;
+  return { stacked, short, n, forgeMenu, head, map: null, route, bar, reroll, confirm, tree, hero: null, show: null, ctx: null, mode: 'wide',
+    meta: { x: F.cx - railW / 2, y: metaY, w: railW, h: railH, journey: !short },
+    card: i => ({ x: x0 + i * (cw + cgap), y: metaY + railH + 8, w: cw, h: ch }) };
 }
 // which tree node the player last tapped, so the detail panel can explain it.
 // kind: 'tier' (pi,ti) · 'bridge' (bi) · 'fusion' (fi) · 'apex' (ai) · 'sat' (si)
