@@ -103,7 +103,7 @@ function tickEffects(dt) {
       G.ballElement = null;
       // SPACE JUNKIE: a temporary type change reverts to the pilot's base type
       if (G.mode === 'junkie' && G.state === 'play') {
-        addFloater(G.paddle.x, shipY() - 52, 'BACK TO ' + typeLabel(pilotInfo().t) + ' ' + typeWord(), TYPE_COLORS[pilotInfo().t], 12);
+        addFloater(G.paddle.x, shipY() - 52, 'BACK TO ' + typeLabel(pilotInfo().t) + (elementFams() ? '' : ' ' + typeWord()), TYPE_COLORS[pilotInfo().t], 12);
         tone(340, 0.14, 'sine', 0.04, -80);
       }
     }
@@ -172,7 +172,7 @@ function tickEffects(dt) {
       const counts = {};
       for (const br of G.bricks) if (!br.dead && !br.dormant && !br.barrier) counts[br.poke.t] = (counts[br.poke.t] || 0) + 1;
       const dom = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
-      const counter = dom && Object.keys(TYPE_COLORS).find(t => (EFFECTIVE[t] || []).includes(dom));
+      const counter = dom && typeCounters(dom)[0];
       if (counter) {
         if (counter !== attackElement()) {
           procName('ascension', G.paddle.x, shipY() - 66, 'ASCENSION · ' + typeLabel(counter), TYPE_COLORS[counter], 12);
@@ -696,7 +696,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
   // type effectiveness: super effective ×2 (PRISM AMPLIFY pushes it further),
   // resisted ×¼ — unless the OMNI LENS capstone ignores resistances outright
   if (element && dmg < 90) {
-    if ((EFFECTIVE[element] || []).includes(br.poke.t)) {
+    if (typeBeats(element, br.poke.t)) {
       dmg *= 2 * (upgN('amplify') ? 1.3 : 1);
       if (upgN('amplify')) buildPulse('amplify', 700);
       // AURORA DRIVE: super-effective hits feed the Mega ring (gold motes)
@@ -710,16 +710,17 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       effMark(br, 'super', TYPE_COLORS[element] || '#ffd54f', sx, sy);
       if (G.seCD <= 0) {
         // PRISM AMPLIFY proc: the notice itself reports the boosted multiplier
-        if (effTeach(upgN('amplify') ? 'amp' : 'super') && !fieldTip('super', { icon: element, color: '#ffd54f',
+        if (effTeach(upgN('amplify') ? 'amp' : 'super') && !(elementFams() ? (elementsShown() && fieldTip('elements', elementsLesson(br)))
+          : fieldTip('super', { icon: element, color: '#ffd54f',
           name: 'SUPER EFFECTIVE', desc: 'YOUR ' + typeWord() + ' BEATS ITS ' + typeWord() + ' — DOUBLE DAMAGE',
-          sub: 'GOLD ARROWS OVER A CREATURE MEAN YOUR HITS LAND HARD', subject: br })) {
+          sub: 'GOLD ARROWS OVER A CREATURE MEAN YOUR HITS LAND HARD', subject: br }))) {
           setCombatNotice(upgN('amplify') ? 'SUPER EFFECTIVE · AMPLIFIED 2.6×' : 'SUPER EFFECTIVE · 2× DAMAGE',
             upgN('amplify') ? '#80e8ff' : '#ffd54f');
         }
         SFX.superFx();
         G.seCD = 0.45;
       }
-    } else if ((RESIST[element] || []).includes(br.poke.t) && (upgN('prismX') || G.secretUpg.lens)) {
+    } else if (typeResists(element, br.poke.t) && (upgN('prismX') || G.secretUpg.lens)) {
       // OMNI LENS proc: this hit WOULD have been resisted — say the capstone
       // just pierced it, so the upgrade never feels like a silent no-op
       effMark(br, 'pierce', '#b39ddb', sx, sy);
@@ -728,18 +729,19 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
         if (effTeach('lens')) setCombatNotice('OMNI LENS · RESIST PIERCED', '#b39ddb', 1.1);
         G.seCD = 0.45;
       }
-    } else if ((RESIST[element] || []).includes(br.poke.t)) {
+    } else if (typeResists(element, br.poke.t)) {
       // resisted hits barely scratch — gentler on Easy, brutal beyond
       dmg *= SETTINGS.preset === 'easy' ? 0.5 : 0.25;
       effMark(br, 'weak', '#c9d6e6', sx, sy);
       if (G.seCD <= 0) {
         // AFT-023: the advice must be actionable IN THIS MODE — the shooter
         // modes have no ball; their answer is an element pickup
-        if (effTeach('weak') && !fieldTip('weak', { icon: 'shield', color: '#b0bec5',
+        if (effTeach('weak') && !(elementFams() ? (elementsShown() && fieldTip('elements', elementsLesson(br)))
+          : fieldTip('weak', { icon: 'shield', color: '#b0bec5',
           name: 'RESISTED', desc: 'IT SHRUGS OFF YOUR ' + typeWord() + ' — A QUARTER DAMAGE',
           sub: 'CATCH A FALLING ' + ((SKIN.strings && SKIN.strings.orbWord) || 'ORB') + ' TO CHANGE ' + (G.mode === 'classic' ? 'YOUR BALL' : 'YOUR ATTACK'),
-          subject: br })) setCombatNotice(G.mode === 'classic' ? 'RESISTED · CHANGE BALL TYPE'
-          : 'RESISTED · CATCH AN ELEMENT PICKUP', '#b0bec5');
+          subject: br }))) setCombatNotice(G.mode === 'classic' ? lex('RESISTED · CHANGE BALL TYPE')
+          : elementFams() ? 'RESISTED · AIM FOR THE GOLD RINGS' : 'RESISTED · CATCH AN ELEMENT PICKUP', '#b0bec5');
         tone(180, 0.1, 'sine', 0.04, -60);
         G.seCD = 0.45;
       }
@@ -1725,7 +1727,7 @@ function collectPickup(pu) {
     // tier stops being an invisible multiplier on a timer nobody reads
     if (upgN('attune')) procName('attune', pu.x, pu.y - 22, 'ATTUNED · +50% DURATION', '#4dd0e1', 11);
     celestialSector('t');   // CELESTIAL GUARDIAN: a type event
-    const strong = (EFFECTIVE[pu.p.t] || []).slice(0, 3).map(typeLabel).join(', ');
+    const strong = typeBeatsList(pu.p.t).slice(0, 3).map(typeLabel).join(', ');
     setAnnounce(pu.p.t, TYPE_COLORS[pu.p.t], typeLabel(pu.p.t) + ' ' + ((SKIN.strings && SKIN.strings.orbWord) || 'BALL'),
       strong ? '2× vs ' + strong : 'ELEMENT CHANGED', 1.8);
   } else if (pu.p.key === 'pokeball') {
@@ -2897,6 +2899,13 @@ function beginMeteorRain() {
   procName('meteor', G.paddle.x, shipY() - 74, 'METEOR MATRIX!', '#40c4ff', 14);
 }
 // the wave's most useful attacking elements: up to n types that are super-
+// THE ONE ELEMENTS LESSON (family skins): the ring, drawn as a ring, taught
+// once — whichever matchup hit comes first, strong or resisted, opens it.
+function elementsLesson(br) {
+  return { ring: true, icon: 'target', color: '#ffd54f', name: 'THE FIVE ELEMENTS',
+    desc: 'EACH ELEMENT BEATS THE NEXT ONE ALONG — DOUBLE DAMAGE',
+    sub: 'A GOLD RING ON AN ENEMY BADGE MEANS YOUR ATTACK BEATS IT. GREY MEANS IT RESISTS YOU.', subject: br };
+}
 // effective against the most common living enemy types (ascension,
 // prismstorm, chorus and the celestial ward all tune with this)
 function counterElements(n = 1) {
@@ -2905,7 +2914,7 @@ function counterElements(n = 1) {
   const doms = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, n);
   const out = [];
   for (const dom of doms) {
-    const counter = Object.keys(TYPE_COLORS).find(t => (EFFECTIVE[t] || []).includes(dom));
+    const counter = typeCounters(dom)[0];
     if (counter && !out.includes(counter)) out.push(counter);
   }
   return out;
@@ -3004,6 +3013,7 @@ function releaseBatteryBeam() {
 // favorable-type companion strike on the strongest targets — once per wave
 function chorusRecord(t) {
   if (!upgN('chorus') || G.chorusUsed || !t) return;
+  t = typeFamily(t) || t; // family skins: three different ELEMENTS, as the card says
   if (!G.chorusTypes.includes(t)) G.chorusTypes.push(t);
   if (G.chorusTypes.length < 3) return;
   G.chorusUsed = true;
@@ -3176,6 +3186,7 @@ function loseLife(cause = 'MISSED BALL', shot = null) {
         if (G.finaleCkpt && G.finaleCkpt.lvl === G.level) G.finaleCkpt.kos = (G.finaleCkpt.kos || 0) + 1;
         else G.finaleCkpt = { lvl: G.level, beat: 0, kos: 1 };
       }
+      const roundKO = G.roundCkpt; // (buildLevel keeps it for the same stage; read first for clarity)
       buildLevel(G.level);
       serve();
       // AFT-023 KNOCKOUT CHECKPOINT: a finale knockout resumes at the
@@ -3186,6 +3197,12 @@ function loseLife(cause = 'MISSED BALL', shot = null) {
       // the price; beat resonance is never re-paid (G.finaleResume).
       const CK = G.finaleCkpt;
       let resumeLine = null;
+      // PACING STEP 5: a late ordinary stage resumes at its reached ROUND
+      if (stageIdx(G.level) !== 2 && roundKO && roundKO.lvl === G.level && G.round
+        && resumeStageRound(roundKO.n)) {
+        G.roundCkpt = roundKO;
+        resumeLine = 'RESUMING AT ROUND ' + roundKO.n + '/' + G.round.plan.length;
+      }
       if (stageIdx(G.level) === 2 && CK && CK.lvl === G.level && (CK.beat > 0 || CK.raid)) {
         G.finaleResume = true;
         try {
@@ -3196,6 +3213,18 @@ function loseLife(cause = 'MISSED BALL', shot = null) {
         const F = G.finale;
         const bLabel = F && F.profile && F.profile.beats && F.profile.beats[F.beat] && F.profile.beats[F.beat].label;
         resumeLine = 'RESUMING AT ' + (bLabel || ('BEAT ' + ((F ? F.beat : 0) + 1)) ).toUpperCase();
+      }
+      // SOVEREIGN MERCY, the second half (pacing step 5): from the THIRD
+      // knockout on one finale the retry also opens under a seeded ward —
+      // one per knockout past the second, at most two. The pool easing alone
+      // never broke the measured spiral: a build with no shield path died to
+      // the same three or four hits every attempt (16-27 knockouts on the
+      // L24 raid, in the control build as well). A start-of-attempt SEED
+      // like AEGIS Guard — outside the shield income budget, deterministic,
+      // never persisted, gone when the finale is cleared or left.
+      if (stageIdx(G.level) === 2 && CK && CK.lvl === G.level) {
+        const wards = Math.min(2, Math.max(0, (CK.kos || 0) - 2));
+        for (let i = 0; i < wards; i++) tryShieldGain('mercy');
       }
       // post-knockout grace: the retry never opens under immediate fire
       G.invuln = Math.max(G.invuln, 2.5);
@@ -3972,6 +4001,7 @@ function jumpToBossPhase(round, phase) {
 // Phase 2 flips the drive direction for the first non-ladder formats.
 function startFinaleBeat(i) {
   const F = G.finale; if (!F || i === F.beat) return;
+  if (i > F.beat && typeof roundCue === 'function') roundCue(i + 1, 3, true, false); // pacing step 5: BOSS ROUND pips
   if (i > F.beat && !G.finaleResume) resEvent('beat'); // AFT-009R P2: an earned beat is resonance (never re-paid on a knockout resume)
   F.beatClocks[F.beatKey] = +(((F.beatClocks[F.beatKey] || 0) + F.beatT)).toFixed(1);
   F.beat = i; F.beatT = 0;
@@ -5973,7 +6003,7 @@ function update(dt) {
       // in junkie the CURRENT attack type is what matters — walled off means
       // most of the field resists what you're firing right now
       const curEl = jkOrbs ? attackElement() : G.ballElement;
-      const resisted = curEl ? alive.filter(b => (RESIST[curEl] || []).includes(b.poke.t)).length : 0;
+      const resisted = curEl ? alive.filter(b => typeResists(curEl, b.poke.t)).length : 0;
       const struggling = curEl && resisted >= alive.length * (jkOrbs ? 0.35 : 0.5);
       // orbs are a rescue mechanic, not a scheduled shower: quick when you're
       // genuinely walled off, otherwise scarce
@@ -5984,10 +6014,20 @@ function update(dt) {
         const counts = {};
         for (const b of alive) counts[b.poke.t] = (counts[b.poke.t] || 0) + 1;
         const domType = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
-        const cands = Object.keys(EFFECTIVE).filter(el => EFFECTIVE[el].includes(domType) && el !== curEl);
-        const el = cands.length ? cands[Math.floor(gameRand() * cands.length)] : 'normal';
+        let cands = typeCounters(domType).filter(el => el !== curEl);
+        let el;
+        if (elementFams()) {
+          // FAMILY skins: answer the biggest family on screen that the live
+          // attack does not already beat — and offer nothing at all when the
+          // player is already holding the right element (no filler orbs)
+          const fc = {}, curF = typeFamily(curEl);
+          for (const b of alive) { const f = typeFamily(b.poke.t); if (f) fc[f] = (fc[f] || 0) + 1; }
+          const tgt = Object.entries(fc).sort((a, b) => b[1] - a[1]).map(e => e[0]).find(f => famBeats(curF) !== f);
+          const w = tgt ? famWeakTo(tgt) : null;
+          el = w && w !== curF ? famInfo(w).rep : null;
+        } else el = cands.length ? cands[Math.floor(gameRand() * cands.length)] : 'normal';
         const orbX = 50 + gameRand() * (W - 100), orbRot = gameRand() * 6; // draws spent before the schedule gate
-        if (introOpen('orbs')) G.powerups.push({ x: orbX, y: -20, vy: 62, p: { key: 'element', t: el }, rot: orbRot, orb: true });
+        if (el && introOpen('orbs')) G.powerups.push({ x: orbX, y: -20, vy: 62, p: { key: 'element', t: el }, rot: orbRot, orb: true });
       }
     } else {
       G.elementOrbCD = 8;
@@ -6578,6 +6618,15 @@ function update(dt) {
         else if (G.fx <= lo && G.marchDir < 0) { G.fx = lo; G.marchDir = 1; G.fy += stepDown; tone(70, 0.1, 'sine', 0.045); }
       }
       G.fy += d.descent * 0.07 * thin * ts * dt; // whisper of constant pressure
+      // THE FLIGHT GAME HAS NO DANGER LINE for its station-keeping finale
+      // actors (AFT-021 P9 exempted row<0 from it), so nothing ever pushed
+      // this drift back there: a long finale sank its bosses a few px every
+      // second until they passed BELOW the ship, where no shot can reach —
+      // the stage then never ended. Measured (pacing step 5 attribution):
+      // the chase's linked pair at y=2500-5000 on a 900px screen, in the
+      // pre-change control too. The drift is now BOUNDED in the flight game:
+      // the whisper of pressure stays, the unwinnable sink is gone.
+      if (G.mode === 'junkie' && G.fy > H * 0.16) G.fy = H * 0.16;
     }
     // ---- choreography rides ON TOP of the march. Boss guards instead
     // ripple in rings around their legendary, who patrols its arena.
@@ -8212,8 +8261,14 @@ function update(dt) {
     if (quickPickDue()) { advanceQuickPick(dt); return; }
     G.qpArm = null;
     if (G.reinforce > 0) {
+      // THE LATE ROUNDS (pacing step 5): flights inside a round chain at
+      // once, as they always have; when a round's last flight falls the
+      // field stays EMPTY for a short breath before the next round opens
+      const R = G.round;
+      if (R && R.left <= 0 && R.n < R.plan.length) { advanceRoundBreak(dt); return; }
       G.reinforce--;
-      spawnReinforcement();
+      if (R) R.left--;
+      spawnReinforcement(R ? 'flight' : undefined);
       return;
     }
     // A gauntlet is not clear between rounds, even though every entity from
@@ -8233,6 +8288,69 @@ function update(dt) {
     beginStageResolution();
     return;
   }
+}
+
+// ── THE ROUND BREAK (pacing step 5) ─────────────────────────────────────────
+// Called every frame from the clear block while a late stage sits between
+// rounds — i.e. only while every hostile is dead. First frame: the round's
+// stray fire dissolves (the win of a round must look won) and the HUD pips
+// step. Then ROUND_BREATH seconds of empty field — play never stops, the
+// player keeps flying and catching pickups, nothing opens — and the next
+// round's first flight arrives under ONE top-lane strip. Deterministic: no
+// gameRand, no wall clock (the pip flare alone rides the wall clock).
+function advanceRoundBreak(dt) {
+  const R = G.round;
+  if (R.breathT < 0) {
+    let sparks = 0;
+    for (const s of G.enemyShots) if (!s.dead && !s.boss && sparks < 10) { burst(s.x, s.y, '#b0bec5', 5, 120, 0.3); sparks++; }
+    G.enemyShots.length = 0; G.telegraphs.length = 0; G.columnStrikes.length = 0;
+    R.breathT = 0;
+    roundCue(R.n, R.plan.length, false, true); // the finished round's pip fills
+    SFX.comboUp(1);
+    return;
+  }
+  R.breathT += dt;
+  if (R.breathT < ROUND_BREATH) return;
+  R.breathT = -1;
+  R.n++;
+  R.left = R.plan[R.n - 1] - 1;
+  G.reinforce--;
+  const L = statsCur();
+  if (L) (L.roundAt = L.roundAt || []).push(+(L.t || 0).toFixed(1));
+  // the reached round is where a knockout resumes (never persisted)
+  G.roundCkpt = { lvl: G.level, n: R.n };
+  spawnReinforcement('open');
+  // the retry never opens under immediate fire, and neither does a round
+  G.enemyShotCD = Math.max(G.enemyShotCD || 0, 1.2);
+  announceRound(R.n, R.plan.length);
+}
+// the round cue: HUD pips (roundInfo) + a short flare; a round OPENING also
+// rides one compact top-lane strip. Presentation only.
+function roundCue(n, total, boss, cleared) {
+  G.roundCue = { n, total, boss: !!boss, cleared: !!cleared, t0: (typeof performance !== 'undefined' ? performance.now() : 0) };
+}
+function announceRound(n, total) {
+  roundCue(n, total, false, false);
+  const last = n >= total;
+  setAnnounce('swift', genFor(G.level).accent, 'ROUND ' + n + '/' + total,
+    last ? 'THE LAST FLIGHT' : 'A FRESH FLIGHT', 2.2, null, null, false, false, 'info');
+}
+// a knockout in round 2+ of a late stage: the rebuilt stage fast-forwards to
+// the reached round — earlier rounds stay won, the current one restarts from
+// its own entry (the ordinary-stage sibling of the finale checkpoint). The
+// rebuilt opening formation retires silently: no kills, drops, resonance or
+// score — it was already beaten. Deterministic; nothing is saved.
+function resumeStageRound(n) {
+  const R = G.round;
+  if (!R || n <= 1 || n > R.plan.length) return false;
+  for (const b of G.bricks) if (!b.dead && !b.friendly) b.dead = true;
+  G.enemyShots.length = 0; G.telegraphs.length = 0; G.columnStrikes.length = 0;
+  if (G.director) for (const bt of G.director.beats) bt.fired = true; // the stage's script already played
+  R.n = n - 1; R.left = 0; R.breathT = ROUND_BREATH - 0.35; // a short beat, then the round opens
+  let rest = 0;
+  for (let i = n - 1; i < R.plan.length; i++) rest += R.plan[i];
+  G.reinforce = rest;
+  return true;
 }
 
 // ── THE QUICK PICK BEAT ────────────────────────────────────────────────────

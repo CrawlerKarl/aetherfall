@@ -53,6 +53,52 @@ function drawGlyph(c, key, x, y, r, col = '#fff', lw = null) {
       c.globalCompositeOperation = 'destination-out';
       c.beginPath(); c.moveTo(-s * 0.7, s * 0.7); c.quadraticCurveTo(-s * 0.05, s * 0.05, s * 0.6, -s * 0.6); c.stroke();
       break;
+    // ── the FIVE ELEMENT glyphs (family skins; docs/ELEMENTS_PLAN.md). Bold,
+    // SOLID silhouettes with no cut-outs (a destination-out hole would punch
+    // through a badge disc) and five different outlines: teardrop flame,
+    // slanted leaf, flat-based peak, zigzag bolt, rolling wave.
+    case 'ember':
+      c.beginPath();
+      c.moveTo(s * 0.05, -s);
+      c.bezierCurveTo(s * 0.2, -s * 0.45, s * 0.85, -s * 0.2, s * 0.72, s * 0.38);
+      c.bezierCurveTo(s * 0.62, s * 0.82, s * 0.3, s, 0, s);
+      c.bezierCurveTo(-s * 0.4, s, -s * 0.74, s * 0.72, -s * 0.72, s * 0.3);
+      c.bezierCurveTo(-s * 0.7, -s * 0.05, -s * 0.42, -s * 0.22, -s * 0.36, -s * 0.52);
+      c.bezierCurveTo(-s * 0.18, -s * 0.4, -s * 0.1, -s * 0.3, -s * 0.06, -s * 0.12);
+      c.bezierCurveTo(s * 0.06, -s * 0.4, s * 0.12, -s * 0.7, s * 0.05, -s);
+      c.closePath(); c.fill();
+      break;
+    case 'grove':
+      c.beginPath();
+      c.moveTo(s * 0.82, -s * 0.86);
+      c.bezierCurveTo(s * 0.95, s * 0.1, s * 0.35, s * 0.85, -s * 0.5, s * 0.62);
+      c.bezierCurveTo(-s * 0.95, -s * 0.2, -s * 0.1, -s * 0.95, s * 0.82, -s * 0.86);
+      c.closePath(); c.fill();
+      c.lineWidth = Math.max(1.2, s * 0.26);
+      c.beginPath(); c.moveTo(-s * 0.42, s * 0.52); c.lineTo(-s * 0.9, s * 0.98); c.stroke(); // the stem
+      break;
+    case 'stone':
+      c.beginPath();
+      c.moveTo(-s, s * 0.74); c.lineTo(-s * 0.3, -s * 0.84); c.lineTo(s * 0.08, -s * 0.2);
+      c.lineTo(s * 0.4, -s * 0.56); c.lineTo(s, s * 0.74);
+      c.closePath(); c.fill();
+      break;
+    case 'storm':
+      c.beginPath();
+      c.moveTo(s * 0.3, -s); c.lineTo(-s * 0.62, s * 0.16); c.lineTo(-s * 0.06, s * 0.16);
+      c.lineTo(-s * 0.3, s); c.lineTo(s * 0.62, -s * 0.2); c.lineTo(s * 0.06, -s * 0.2);
+      c.closePath(); c.fill();
+      break;
+    case 'tide':
+      c.lineWidth = Math.max(1.6, s * 0.38);
+      for (const yy of [-s * 0.42, s * 0.42]) {
+        c.beginPath();
+        c.moveTo(-s * 0.95, yy + s * 0.12);
+        c.bezierCurveTo(-s * 0.6, yy - s * 0.5, -s * 0.3, yy - s * 0.5, 0, yy);
+        c.bezierCurveTo(s * 0.3, yy + s * 0.5, s * 0.6, yy + s * 0.5, s * 0.95, yy - s * 0.12);
+        c.stroke();
+      }
+      break;
     case 'electric': case 'laser': // bolt
       c.beginPath();
       c.moveTo(s * 0.25, -s); c.lineTo(-s * 0.55, s * 0.15); c.lineTo(-s * 0.05, s * 0.15);
@@ -717,6 +763,68 @@ const RESIST = {
   fairy: ['fire', 'poison', 'steel'],
   normal: ['rock', 'steel', 'ghost'],
 };
+
+// ── ELEMENT FAMILIES (docs/ELEMENTS_PLAN.md) ───────────────────────────────
+// A skin may collapse the 18 type keys into a few ELEMENT FAMILIES joined by
+// ONE rule: each family beats the next one round `order` and is weak to the
+// one behind it (`SKIN.elementFamilies` — { order, fams, of }). The keys stay
+// engine keys; only the ANSWER to "does A beat B" changes. Every matchup
+// question in the game goes through the four helpers below — never read
+// EFFECTIVE/RESIST directly. No family table → the classic charts, which IS
+function elementFams() { return (typeof SKIN !== 'undefined' && SKIN.elementFamilies) || null; }
+// family key of a type ('ember' …), or null when the skin has no families
+function typeFamily(t) { const F = elementFams(); return (F && t && F.of[t]) || null; }
+function famInfo(f) { const F = elementFams(); return (F && f && F.fams[f]) || null; }
+function famBeats(f) { // the family `f` beats (next round the ring)
+  const F = elementFams(); if (!F || !f) return null;
+  const i = F.order.indexOf(f); return i < 0 ? null : F.order[(i + 1) % F.order.length];
+}
+function famWeakTo(f) { // the family that beats `f` (the one behind it)
+  const F = elementFams(); if (!F || !f) return null;
+  const i = F.order.indexOf(f); return i < 0 ? null : F.order[(i + F.order.length - 1) % F.order.length];
+}
+// THE OPENING IS PLAIN: on a family skin the flight game's first stage SHOWS
+// no element UI at all — no badges, no cues, no readout, no lesson
+// (INTRO_SCHEDULE.matchups). Presentation only: the damage rule itself is
+// live from the first shot, so the gate can never move the sim or a seed.
+function elementsShown() {
+  return !!elementFams() && (typeof G === 'undefined' || !G || introOpen('matchups'));
+}
+// does an attack of type `att` deal SUPER damage to a defender of type `def`?
+function typeBeats(att, def) {
+  if (!att || !def) return false;
+  const F = elementFams();
+  if (!F) return (EFFECTIVE[att] || []).includes(def);
+  return !!F.of[att] && famBeats(F.of[att]) === F.of[def];
+}
+// is an attack of type `att` RESISTED by a defender of type `def`?
+function typeResists(att, def) {
+  if (!att || !def) return false;
+  const F = elementFams();
+  if (!F) return (RESIST[att] || []).includes(def);
+  return !!F.of[def] && famBeats(F.of[def]) === F.of[att];
+}
+// the types an attack beats / is resisted by, for copy and for picking a
+// counter. Family skins answer with ONE representative type per family.
+function typeBeatsList(att) {
+  const F = elementFams();
+  if (!F) return EFFECTIVE[att] || [];
+  const b = famBeats(F.of[att]); return b ? [F.fams[b].rep] : [];
+}
+function typeWeakList(att) {
+  const F = elementFams();
+  if (!F) return RESIST[att] || [];
+  const w = famWeakTo(F.of[att]); return w ? [F.fams[w].rep] : [];
+}
+// every attack type that beats `def` (orb offers, counter-tuning). Family
+// skins offer each beating family ONCE, as its representative type.
+function typeCounters(def) {
+  const F = elementFams();
+  if (!F) return Object.keys(EFFECTIVE).filter(el => EFFECTIVE[el].includes(def));
+  const w = famWeakTo(F.of[def]); return w ? [F.fams[w].rep] : [];
+}
+// the glyph that DRAWS a type: its family's glyph on a family skin
+function typeGlyph(t) { const f = famInfo(typeFamily(t)); return f ? f.glyph : t; }
 
 // ============================================================
 //  WAVE MODIFIERS (announced twists, one-line multipliers)
@@ -1843,6 +1951,7 @@ function encounterObjective(lvl) { return SKIN.encounterObjectives[regionIdx(lvl
 const INTRO_SCHEDULE = {
   // mechanics
   coachCharge: 2,      // the first-flight coach's HOLD-TO-CHARGE step (L1 teaches fly + fire only)
+  matchups: 2,         // ELEMENT badges, cues, readout + lesson (family skins; presentation only — see elementsShown)
   armor: 2,            // SHELL ARMOR (and its tutorial card)
   dives: 2,            // peel-off dives — motion only, never announced
   barriers: 10,        // ROCK TOMB cover (it used to stand from level 5)
@@ -1884,7 +1993,16 @@ function introNewAt(lvl) {
 // (SKIN.strings.typeWord — "ASPECT" on aetherfall). No table → the raw
 function typeLabel(t) {
   if (!t) return 'NEUTRAL';
+  const fam = famInfo(typeFamily(t));
+  if (fam) return fam.name; // a family skin speaks its few ELEMENTS, never 18 names
   return (SKIN.typeNames && SKIN.typeNames[t]) || t.toUpperCase();
+}
+// one identity line for a type: "FIRE TYPE" classically; on a family skin the
+// element AND the one thing worth knowing about it — "EMBER · BEATS GROVE"
+function typeLine(t) {
+  const f = typeFamily(t);
+  if (!f) return typeLabel(t) + ' ' + typeWord();
+  return famInfo(f).name + ' · BEATS ' + famInfo(famBeats(f)).name;
 }
 function typeWord() { return (SKIN.strings && SKIN.strings.typeWord) || 'TYPE'; }
 

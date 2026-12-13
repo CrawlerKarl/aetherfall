@@ -918,6 +918,69 @@ function relicGlaiveSprite(color) {
   fxCache[key] = c;
   return c;
 }
+// ── ELEMENT BADGES (docs/ELEMENTS_PLAN.md) ────────────────────────────────
+// Every enemy wears its ELEMENT as a small badge: a dark disc, a ring in the
+// family colour and the family glyph (shape + colour, never colour alone).
+// The badge also answers "what should I aim for": state 1 = the live attack
+// BEATS it (a second, gold ring + an up-chevron), state 2 = it RESISTS the
+// live attack (greyed, dimmed, a down-chevron). Baked once per family ×
+// state at 3× and blitted — no per-frame paths, gradients or blur.
+const FAM_BADGE_R = 10, FAM_BADGE_PAD = 7, FAM_BADGE_SS = 3;
+function famBadgeSprite(fam, state) {
+  const k = 'famBadge3_' + fam + '_' + state;
+  if (fxCache[k]) return fxCache[k];
+  const f = famInfo(fam), R = FAM_BADGE_R, half = R + FAM_BADGE_PAD;
+  const cv = document.createElement('canvas'); cv.width = cv.height = half * 2 * FAM_BADGE_SS;
+  const c = cv.getContext('2d');
+  c.scale(FAM_BADGE_SS, FAM_BADGE_SS); c.translate(half, half);
+  const col = state === 2 ? '#9aa8b6' : f.color;
+  c.beginPath(); c.arc(0, 0, R + 1.2, 0, Math.PI * 2); c.fillStyle = 'rgba(3,5,14,0.85)'; c.fill(); // keyline: reads on any sky
+  // a SOLID disc in the family colour with the glyph cut dark into it: at
+  // 11-16px a filled token reads from across the screen, an outline does not
+  c.beginPath(); c.arc(0, 0, R - 0.4, 0, Math.PI * 2); c.fillStyle = state === 2 ? '#56606e' : col; c.fill();
+  c.beginPath(); c.arc(0, 0, R - 1.6, Math.PI * 1.08, Math.PI * 1.62); // one lit arc, top-left
+  c.lineWidth = 1.1; c.strokeStyle = 'rgba(255,255,255,0.5)'; c.stroke();
+  drawGlyph(c, f.glyph, 0, 0.2, R * 0.62, state === 2 ? '#c3ccd6' : '#0a0e1c');
+  const chev = (y, dir, cc) => { // a filled arrowhead with a dark keyline
+    c.beginPath(); c.moveTo(-4.2, y + dir * 2.2); c.lineTo(0, y - dir * 2.6); c.lineTo(4.2, y + dir * 2.2);
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    c.lineWidth = 4.2; c.strokeStyle = 'rgba(3,5,14,0.9)'; c.stroke();
+    c.lineWidth = 2.2; c.strokeStyle = cc; c.stroke();
+  };
+  if (state === 1) {
+    c.beginPath(); c.arc(0, 0, R + 3.1, 0, Math.PI * 2);
+    c.lineWidth = 2.2; c.strokeStyle = '#ffd54f'; c.stroke();
+    chev(-R - 3.4, 1, '#ffe082');
+  } else if (state === 2) chev(R + 2.6, -1, '#9aa8b6');
+  fxCache[k] = cv;
+  return cv;
+}
+// how the LIVE attack stands against a creature of type `t`:
+// 1 beats it · 2 resisted by it · 0 even / no element
+function elemMatchState(t) {
+  const el = G.mode === 'junkie' ? attackElement() : G.ballElement;
+  if (!el || !t) return 0;
+  return typeBeats(el, t) ? 1 : typeResists(el, t) ? 2 : 0;
+}
+// draw type `t`'s family badge centred at (x, y) with disc radius `r`.
+// Returns false (and draws nothing) on a skin without families.
+function drawFamBadge(c, t, x, y, r, state) {
+  const fam = typeFamily(t);
+  if (!fam) return false;
+  const cv = famBadgeSprite(fam, state || 0);
+  const half = (FAM_BADGE_R + FAM_BADGE_PAD) * r / FAM_BADGE_R;
+  const a0 = c.globalAlpha;
+  if (state === 2) c.globalAlpha = a0 * 0.78;
+  c.drawImage(cv, x - half, y - half, half * 2, half * 2);
+  c.globalAlpha = a0;
+  return true;
+}
+// an ENEMY's badge: only once matchups are live (the first stage is plain)
+function drawEnemyBadge(br, x, y, r) {
+  if (!elementsShown() || !br.poke || br.poke.id <= 0 || br.friendly || br.barrier) return false;
+  return drawFamBadge(ctx, br.poke.t, x, y, r, elemMatchState(br.poke.t));
+}
+
 function shotSprite(color, r, spikes) {
   const key = 'shot_' + color + '_' + r + '_' + spikes;
   if (fxCache[key]) return fxCache[key];
@@ -3177,6 +3240,8 @@ function drawBricks() {
         drawGlyph(ctx, 'laser', x, yb - s2 * 0.74, 4.5, '#4dd0e1');
       }
       if (br.crackT != null) drawArmorCracks(br, x, yb, s2 * 0.5); // LIGHT CUES: armour shows its cracks
+      // ELEMENT BADGE: lower-right of the body, upright, never over the face
+      drawEnemyBadge(br, x + s2 * 0.36, yb + s2 * 0.36, br.subBoss ? 9 : Math.max(5.6, Math.min(8, s2 * 0.15)));
       ctx.restore();
       continue;
     }
@@ -3184,6 +3249,7 @@ function drawBricks() {
     // remain the free legendary arena centerpieces used by those modes.
     if (br.secretBoss) {
       drawMewVmax(br, x, y);
+      drawEnemyBadge(br, x + Math.min(br.w, br.h) * 0.4, y + Math.min(br.w, br.h) * 0.4, 11);
       continue;
     }
     if (br.isBoss) {
@@ -3195,6 +3261,8 @@ function drawBricks() {
         drawBossMon(br, x, y);
         ctx.restore();
       } else drawBossMon(br, x, y);
+      // ELEMENT BADGE: a Sovereign wears it too (and the HUD lane repeats it)
+      if (!br.hourOut && !br.gauntletEntering) drawEnemyBadge(br, x + Math.min(br.w, br.h) * 0.4, y + Math.min(br.w, br.h) * 0.4, 11);
       continue;
     }
     ctx.save();
@@ -3411,8 +3479,16 @@ function drawBricks() {
     if (br.poke.id !== -1) {
       // junkie: hints reflect the CURRENT attack type (base or temporary)
       const elem = G.mode === 'junkie' ? attackElement() : G.ballElement;
-      const strong = elem && (EFFECTIVE[elem] || []).includes(br.poke.t);
-      const weak = elem && (RESIST[elem] || []).includes(br.poke.t);
+      const strong = elem && typeBeats(elem, br.poke.t);
+      const weak = elem && typeResists(elem, br.poke.t);
+      if (elementFams()) {
+        // FAMILY skins: every card wears the baked element badge, always
+        if (!br.isBoss) {
+          const fr = tinyCard ? 5 : smallCard ? 6.5 : Math.min(9, br.h * 0.2);
+          drawEnemyBadge(br, x + hw - fr - (smallCard ? 2 : 5), y + hh - fr - (smallCard ? 2 : 5), fr);
+        }
+        ctx.restore(); continue;
+      }
       // actually says something (your element is strong or weak here)
       if (smallCard && !br.isBoss && !strong && !weak) { ctx.restore(); continue; }
       const bR = br.isBoss ? 12 : tinyCard ? 4.5 : smallCard ? 6.5 : Math.min(10, br.h * 0.22);
@@ -4308,7 +4384,7 @@ function drawPaddle() {
     for (const dir of [-1, 1]) {
       ctx.beginPath(); ctx.arc(x + dir * (pwv / 2 - 5), py, 5 + sLvl, 0, Math.PI * 2); ctx.fill();
     }
-    drawGlyph(ctx, G.starter, x, py, 6 + sLvl, '#ffffff');
+    drawGlyph(ctx, typeGlyph(G.starter), x, py, 6 + sLvl, '#ffffff');
     for (let i = 0; i < sLvl; i++) {
       ctx.fillStyle = i === sLvl - 1 ? '#ffffff' : tcol;
       ctx.beginPath(); ctx.arc(x + (i - (sLvl - 1) / 2) * 12, py + ph / 2 + 5, 2.4, 0, Math.PI * 2); ctx.fill();
@@ -6150,7 +6226,7 @@ function drawRelicPlate(col, glyphKey, pulse, pu) {
 // deep inside, its rune floating in it, a brass collar round it — baked
 function elementOrbSprite(t) {
   const col = TYPE_COLORS[t] || '#ffffff';
-  const ck = 'elemOrb3_' + t;
+  const ck = 'elemOrb3_' + t + '_' + col;
   if (fxCache[ck]) return fxCache[ck];
   const S = 72, R = 13;
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
@@ -6163,8 +6239,8 @@ function elementOrbSprite(t) {
   c.fillStyle = g; c.fill();
   c.shadowBlur = 0;
   c.lineWidth = 1.8; c.strokeStyle = col; c.stroke();
-  drawGlyph(c, t, 0.7, 1.1, 7, 'rgba(0,0,0,0.6)');
-  drawGlyph(c, t, 0, 0, 7, '#ffffff');
+  drawGlyph(c, typeGlyph(t), 0.7, 1.1, 7, 'rgba(0,0,0,0.6)');
+  drawGlyph(c, typeGlyph(t), 0, 0, 7, '#ffffff');
   c.globalAlpha = 0.55; c.fillStyle = '#ffffff';
   c.beginPath(); c.ellipse(-4.5, -6, 4.5, 2.2, -0.6, 0, Math.PI * 2); c.fill();
   c.globalAlpha = 1;
@@ -6327,7 +6403,7 @@ function drawPowerups() {
         ctx.beginPath(); ctx.arc(0, 0, 15.5, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
         ctx.beginPath(); ctx.arc(0, 0, 15.5, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
       }
-      drawGlyph(ctx, pu.p.t, 0, 0, 7.5, col);
+      drawGlyph(ctx, typeGlyph(pu.p.t), 0, 0, 7.5, col);
     } else if (pu.p.key === 'pokeball' && SKIN.relicDrops) {
       drawBindingSigil(!!pu.shiny, 0.5 + 0.5 * Math.sin(G.time * 5 + pu.rot), pu);
     } else if (pu.p.key === 'pokeball') {
@@ -7029,6 +7105,30 @@ function tipLayout() {
   const off = { x: W / 2 - 90, y: y + h - 12 - 30, w: 180, h: 30 };
   return { x, y, w, h, padX, textW, tSize, dSize, sSize, dLH, sLH, lines, subLines, medR, spots, ok, off };
 }
+// THE ELEMENT RING, as the lesson draws it: the five badges in beating order
+// with a gold arrow between each, and the first one again (dimmed) at the end
+// so the eye sees it wrap. The player's own element is white-ringed.
+function drawElementRing(cx, cy, step, r) {
+  const F = elementFams(); if (!F) return;
+  const n = F.order.length, own = typeFamily(typeof attackElement === 'function' ? attackElement() : null);
+  const x0 = cx - step * n / 2;
+  const a0 = ctx.globalAlpha;
+  for (let i = 0; i <= n; i++) {
+    const f = F.order[i % n], x = x0 + i * step;
+    ctx.globalAlpha = a0 * (i === n ? 0.5 : 1);
+    drawFamBadge(ctx, F.fams[f].rep, x, cy, r, 0);
+    if (f === own && i < n) {
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, cy, r + 3.4, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (i < n) {
+      ctx.globalAlpha = a0; ctx.fillStyle = '#ffd54f';
+      const ax = x + step / 2;
+      ctx.beginPath(); ctx.moveTo(ax - 3, cy - 4.5); ctx.lineTo(ax + 3.5, cy); ctx.lineTo(ax - 3, cy + 4.5); ctx.closePath(); ctx.fill();
+    }
+  }
+  ctx.globalAlpha = a0;
+}
 function drawTipCard() {
   const t = G.tip, L = tipLayout();
   if (!t || !L) return;
@@ -7073,23 +7173,26 @@ function drawTipCard() {
   fitLabel('FIELD GUIDE', L.x + 18, L.y + 18, { size: 11, min: 9, weight: 800, color: UI.mute, maxW: 140, align: 'left', clamp: false });
   // medallion
   const mx = W / 2, my = L.y + 22 + L.medR;
-  ctx.beginPath(); ctx.arc(mx, my + 2, L.medR, 0, Math.PI * 2); ctx.fillStyle = UI_LIP; ctx.fill();
-  ctx.beginPath(); ctx.arc(mx, my, L.medR, 0, Math.PI * 2); ctx.fillStyle = 'rgba(10,15,32,0.98)'; ctx.fill();
-  ctx.lineWidth = 2.6; ctx.strokeStyle = t.color; ctx.stroke();
-  ctx.globalAlpha = e * 0.35; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.arc(mx, my, L.medR - 3.5, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke();
-  ctx.globalAlpha = e;
-  let drewArt = false;
-  if (t.spriteId) {
-    const spr = getSprite(t.spriteId, t.spriteShiny);
-    if (spr.complete && spr.naturalWidth) {
-      ctx.save(); ctx.beginPath(); ctx.arc(mx, my, L.medR - 2.5, 0, Math.PI * 2); ctx.clip();
-      ctx.drawImage(spr, mx - L.medR, my - L.medR, L.medR * 2, L.medR * 2); ctx.restore(); drewArt = true;
+  if (t.ring && elementFams()) drawElementRing(mx, my, Math.min(40, (L.textW - 26) / 5), Math.min(13, L.medR * 0.56));
+  else {
+    ctx.beginPath(); ctx.arc(mx, my + 2, L.medR, 0, Math.PI * 2); ctx.fillStyle = UI_LIP; ctx.fill();
+    ctx.beginPath(); ctx.arc(mx, my, L.medR, 0, Math.PI * 2); ctx.fillStyle = 'rgba(10,15,32,0.98)'; ctx.fill();
+    ctx.lineWidth = 2.6; ctx.strokeStyle = t.color; ctx.stroke();
+    ctx.globalAlpha = e * 0.35; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(mx, my, L.medR - 3.5, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke();
+    ctx.globalAlpha = e;
+    let drewArt = false;
+    if (t.spriteId) {
+      const spr = getSprite(t.spriteId, t.spriteShiny);
+      if (spr.complete && spr.naturalWidth) {
+        ctx.save(); ctx.beginPath(); ctx.arc(mx, my, L.medR - 2.5, 0, Math.PI * 2); ctx.clip();
+        ctx.drawImage(spr, mx - L.medR, my - L.medR, L.medR * 2, L.medR * 2); ctx.restore(); drewArt = true;
+      }
     }
-  }
-  if (!drewArt) {
-    if (t.icon && /^[a-z]+$/.test(t.icon)) drawGlyph(ctx, t.icon, mx, my, L.medR * 0.58, t.color);
-    else if (t.icon) { ctx.textAlign = 'center'; ctx.fillStyle = t.color; ctx.font = `900 ${Math.round(L.medR)}px Orbitron, sans-serif`; ctx.fillText(t.icon, mx, my + 1); }
+    if (!drewArt) {
+      if (t.icon && /^[a-z]+$/.test(t.icon)) drawGlyph(ctx, t.icon, mx, my, L.medR * 0.58, t.color);
+      else if (t.icon) { ctx.textAlign = 'center'; ctx.fillStyle = t.color; ctx.font = `900 ${Math.round(L.medR)}px Orbitron, sans-serif`; ctx.fillText(t.icon, mx, my + 1); }
+    }
   }
   // the words — big, centred, ink on the card
   let yy = my + L.medR + 12 + L.tSize / 2;
@@ -8122,9 +8225,18 @@ function drawHudTitle(BL, scoreR) {
     : (G.trial ? 'TRIAL · ' : '') + gen.name + ' ' + (stg + 1) + '/3';
   if (BL.narrow) {
     const x0 = BL.scoreX;
-    const x1 = BL.pause ? BL.pause.x - BL.pause.r - 8 : W - 14 - SAFE_R;
+    let x1 = BL.pause ? BL.pause.x - BL.pause.r - 8 : W - 14 - SAFE_R;
+    // THE ROUND CUE (pacing step 5) takes the line's right end; the stage
+    // title yields to its short form before the cue gives up a pixel
+    const cueW = drawRoundCue(x1, BL.crumbY, 'right');
+    if (cueW) x1 -= cueW + 10;
     ctx.font = `800 ${UI.small}px Orbitron, sans-serif`;
-    const t = ctx.measureText(waveText).width > (x1 - x0) ? shortText : waveText;
+    // beside a round cue the crumb has less room: it steps down through
+    // shorter AUTHORED forms (realm + stage, then the realm alone — the cue
+    // already says which round of it) before fitLabel may ever ellipsize
+    const forms = [waveText, shortText];
+    if (cueW && !G.secret.vmax && !rushHead) forms.push((G.trial ? 'TRIAL · ' : '') + gen.name, gen.name);
+    const t = forms.find(f => ctx.measureText(f).width <= (x1 - x0)) || forms[forms.length - 1];
     const tb = fitLabel(t, x0, BL.crumbY, { size: UI.small, min: 9, weight: 800, color: UI.sub,
       align: 'left', maxW: x1 - x0, zone: 'topHud' });
     claimSurface('waveTitle', tb.x0, SAFE_T + BL.crumbY - 7, tb.w, 14);
@@ -8137,7 +8249,56 @@ function drawHudTitle(BL, scoreR) {
     claimSurface('waveTitle', tb.x0, SAFE_T + BL.cy - 10, tb.w, 20);
     fitLabel('BEST ' + G.best, BL.scoreX + 1, BL.crumbY, { size: UI.small, min: 9, weight: 700, color: UI.mute,
       align: 'left', maxW: Math.max(60, scoreR - BL.scoreX), zone: 'topHud' });
+    drawRoundCue((x0 + x1) / 2, BL.crumbY, 'center'); // under the title
   }
+}
+// THE ROUND CUE (pacing step 5): "ROUND 2/3" / "BOSS ROUND 2/3" with one pip
+// per round — won rounds filled in the realm's colour, the live round lit,
+// rounds to come hollow. A pip flares for a beat when a round is won or
+// opens (wall clock — presentation only). It lives in the top bar's
+// breadcrumb line: fixed place, out from under the thumb, never mid-screen.
+// Returns its width (0 when the stage has no rounds to show).
+function drawRoundCue(x, y, align) {
+  const RI = typeof roundInfo === 'function' ? roundInfo() : null;
+  if (!RI || RI.total < 2) return 0;
+  const accent = genFor(G.level).accent || UI.player;
+  const text = (RI.boss ? 'BOSS ROUND ' : 'ROUND ') + RI.n + '/' + RI.total;
+  ctx.save();
+  ctx.font = `800 ${UI.small}px Orbitron, sans-serif`;
+  const tw = Math.ceil(ctx.measureText(text).width);
+  const pip = 7, gap = 4, pipsW = RI.total * pip + (RI.total - 1) * gap;
+  const w = pipsW + 8 + tw;
+  const x0 = align === 'right' ? x - w : x - w / 2;
+  // the flare: 0.9s after a round is won or opens (dormant when motion is off)
+  const C = G.roundCue;
+  let fl = 0;
+  if (C && typeof performance !== 'undefined' && !SETTINGS.reduceFlash && !(G.freeze > 100)) {
+    const age = (performance.now() - C.t0) / 1000;
+    if (age >= 0 && age < 0.9) fl = 1 - age / 0.9;
+  }
+  const py = y - pip / 2;
+  for (let i = 0; i < RI.total; i++) {
+    const px = x0 + i * (pip + gap);
+    const won = i + 1 < RI.n, live = i + 1 === RI.n;
+    const hot = fl > 0 && C && i + 1 === C.n;
+    if (hot) {
+      ctx.globalAlpha = 0.55 * fl;
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
+      const g = 2 + 5 * (1 - fl);
+      roundRect(px - g, py - g, pip + g * 2, pip + g * 2, 3 + g * 0.5); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    roundRect(px, py, pip, pip, 2);
+    if (won) { ctx.fillStyle = accent; ctx.fill(); }
+    else if (live) { ctx.fillStyle = '#ffffff'; ctx.fill(); }
+    else { ctx.strokeStyle = 'rgba(210,222,240,0.55)'; ctx.lineWidth = 1; ctx.stroke(); }
+  }
+  ctx.textBaseline = 'middle';
+  fitLabel(text, x0 + pipsW + 8, y, { size: UI.small, min: 9, weight: 800, color: UI.ink,
+    align: 'left', maxW: tw + 2, zone: 'topHud' });
+  ctx.restore();
+  claimSurface('roundCue', x0, SAFE_T + y - 7, w, 14);
+  return w;
 }
 // The ONE persistent HP component: a backed plate in the bar's right
 // cluster — HP current/max, then one segment per life (a continuous rail
@@ -8548,9 +8709,12 @@ function drawHudChips(D) {
   if (G.ballElement || hudElem) {
     const el = hudElem ? attackElement() : G.ballElement;
     const timed = hudElem ? !!G.ballElement : !(G.ballElementT > 1000);
+    // FAMILY skins: the chip IS the matchup readout — [your element] NAME
+    // BEATS ▸ [the element it beats], as two badges (no wall of text)
+    const famOwn = typeFamily(el), famHit = famOwn && elementsShown() ? famBeats(famOwn) : null;
     active.push({ icon: 'target', color: el ? TYPE_COLORS[el] : '#b0bec5', pin: true,
-      t: timed ? G.ballElementT : null, label: typeLabel(el),
-      sub: timed ? null : hudElem ? 'PILOT' : SKIN.strings.partnerWord });
+      t: timed ? G.ballElementT : null, label: typeLabel(el), famOwn, famHit,
+      sub: famHit ? 'BEATS' : timed ? null : hudElem ? 'PILOT' : SKIN.strings.partnerWord });
   }
   // AFFINITY rides beside it on wide screens (light/dark skins): the oath is
   // permanent run identity
@@ -8574,12 +8738,13 @@ function drawHudChips(D) {
   active.sort((a, b) => ((b.pin ? 1 : 0) - (a.pin ? 1 : 0)) || (a.t ?? 99) - (b.t ?? 99));
   const h = 28, gap = 6, cy = D.rowA;
   for (const c of active) {
-    c.subTxt = c.t != null ? Math.max(0, Math.ceil(c.t)) + 's' : (c.sub || '');
+    c.subTxt = c.famHit ? (c.t != null ? Math.max(0, Math.ceil(c.t)) + 's · BEATS' : 'BEATS')
+      : c.t != null ? Math.max(0, Math.ceil(c.t)) + 's' : (c.sub || '');
     ctx.font = `900 ${UI.small}px Orbitron, sans-serif`;
     const lw = ctx.measureText(c.label).width;
     ctx.font = `700 ${UI.small}px Orbitron, sans-serif`;
     const sw = c.subTxt ? ctx.measureText(c.subTxt).width : 0;
-    c.w = Math.ceil(Math.max(48, 34 + Math.max(lw, sw)));
+    c.w = Math.ceil(Math.max(48, 34 + Math.max(lw, sw))) + (c.famHit ? 40 : 0);
   }
   // fit as many as the column holds, reserving room for a +N tag
   const colW = D.x1 - D.x0;
@@ -8605,6 +8770,14 @@ function drawHudChips(D) {
       ctx.font = `900 ${UI.label}px Orbitron, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = c.color;
       ctx.fillText(c.glyphText, x + 15, cy + 1);
+    } else if (c.famOwn) {
+      drawFamBadge(ctx, famInfo(c.famOwn).rep, x + 15, cy, 8.5, 0);
+      if (c.famHit) { // ▸ [the element this attack beats], gold-ringed like the enemies that carry it
+        const bx = x + c.w - 17;
+        ctx.fillStyle = '#ffd54f';
+        ctx.beginPath(); ctx.moveTo(bx - 21, cy - 4.5); ctx.lineTo(bx - 14.5, cy); ctx.lineTo(bx - 21, cy + 4.5); ctx.closePath(); ctx.fill();
+        drawFamBadge(ctx, famInfo(c.famHit).rep, bx, cy, 7.2, 1);
+      }
     } else drawGlyph(ctx, c.icon, x + 15, cy, 7, c.color);
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.font = `900 ${UI.small}px Orbitron, sans-serif`;
@@ -9418,8 +9591,10 @@ function drawBossLane(r, S) {
   const last = ph >= pc;
   uiPanel(r.x, S.y, r.w, S.h, { r: 9, soft: false, accent: last ? UI.danger : '#ff8a65' });
   ctx.textBaseline = 'middle';
+  const laneBadge = elementsShown() && r.w >= 120; // the Sovereign's element, at the lane's end
   fitLabel(br.poke.n.toUpperCase() + ' · ' + ph + '/' + pc, r.x + 10, S.cy - 3.5,
-    { size: UI.small, min: 8, weight: 900, color: last ? '#ff8a80' : '#ffccbc', align: 'left', maxW: r.w - 20, zone: 'topHud' });
+    { size: UI.small, min: 8, weight: 900, color: last ? '#ff8a80' : '#ffccbc', align: 'left', maxW: r.w - 20 - (laneBadge ? 16 : 0), zone: 'topHud' });
+  if (laneBadge) drawFamBadge(ctx, br.poke.t, r.x + r.w - 13, S.cy - 4, 6.5, elemMatchState(br.poke.t));
   roundRect(r.x + 10, S.cy + 4.5, r.w - 20, 4, 2);
   ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill();
   if (frac > 0) {
@@ -10213,10 +10388,10 @@ function drawVesselPedestal(id, key, x, y, size, col, neutral) {
       drawLivingSprite(img, size, 1, { noSprite: true, lightA: 0.85, sheenT: lifeSheenT(id * 0.37, 4.6) });
     }
     ctx.restore();
-    if (!okV) drawGlyph(ctx, key || 'normal', x, y, size * 0.26, col);
+    if (!okV) drawGlyph(ctx, typeGlyph(key || 'normal'), x, y, size * 0.26, col);
     return;
   }
-  if (!drawAffinityVessel(id, x, y + bob, size, neutral)) drawGlyph(ctx, key || 'normal', x, y, size * 0.26, col);
+  if (!drawAffinityVessel(id, x, y + bob, size, neutral)) drawGlyph(ctx, typeGlyph(key || 'normal'), x, y, size * 0.26, col);
 }
 // what a vessel (or the solo drone) IS — name, chips, effect, form line
 function vesselCopy(key) {
@@ -10226,7 +10401,7 @@ function vesselCopy(key) {
     effect: 'No passive ability. A clean, even start.', evo: '' };
   const copy = starterModeCopy(key, SETTINGS.mode, 1), col = TYPE_COLORS[key];
   const disc = mon.discipline && SKIN.disciplines && SKIN.disciplines[mon.discipline];
-  const chips = [{ text: lex(copy.ability), color: col }, { text: typeLabel(key) + ' ' + typeWord(), color: UI.sub }];
+  const chips = [{ text: lex(copy.ability), color: col }, { text: typeLine(key), color: typeFamily(key) ? col : UI.sub }];
   if (disc) chips.push({ text: disc.name, color: UI.mute });
   return { id: mon.ids[0], mon, col, name: mon.names[0], chips, effect: lex(copy.tier || copy.blurb || ''),
     evo: mon.names.join('  →  ') + '   ·   ' + SKIN.strings.evolvesIn,
@@ -10296,7 +10471,8 @@ function drawSetupTile(r, key, label, sel, hov, compact) {
   if (sel) uiSelRing('setup-tile', r, Math.min(12, r.h * 0.18), col);
   const nameH = compact ? 12 : 15;
   const sp = Math.min(r.h - nameH - 8, r.w - 8);
-  if (!mon || !drawAffinityVessel(mon.ids[0], r.x + r.w / 2, r.y + 4 + sp / 2, sp, true)) drawGlyph(ctx, key, r.x + r.w / 2, r.y + 4 + sp / 2, sp * 0.3, col);
+  if (!mon || !drawAffinityVessel(mon.ids[0], r.x + r.w / 2, r.y + 4 + sp / 2, sp, true)) drawGlyph(ctx, typeGlyph(key), r.x + r.w / 2, r.y + 4 + sp / 2, sp * 0.3, col);
+  drawFamBadge(ctx, key, r.x + 10, r.y + 10, r.w < 50 ? 5 : 6.5, 0); // which of the five ELEMENTS this vessel fights with
   if (key === 'electric' && r.w > 50) { // the one legend tag we keep
     roundRect(r.x + r.w - 19, r.y + 6, 15, 9, 3); ctx.fillStyle = UI.gold; ctx.fill();
     ctx.font = '900 5.5px Orbitron, sans-serif'; ctx.fillStyle = '#181100'; ctx.textAlign = 'center';
@@ -10319,7 +10495,8 @@ function drawPilotSetup(L, mode) {
       uiPressGlow(r, UI.r, uiHit(r, UI.r));
       if (sel) uiSelRing('setup-arch', r, UI.r, col);
       const sp = Math.max(28, Math.min(r.h - 14, r.w * (r.w < 170 ? 0.27 : 0.36), 132));
-      if (!drawAffinityVessel(mon.ids[0], r.x + 10 + sp / 2, r.y + r.h / 2, sp, true)) drawGlyph(ctx, A.key, r.x + 10 + sp / 2, r.y + r.h / 2, sp * 0.3, col);
+      if (!drawAffinityVessel(mon.ids[0], r.x + 10 + sp / 2, r.y + r.h / 2, sp, true)) drawGlyph(ctx, typeGlyph(A.key), r.x + 10 + sp / 2, r.y + r.h / 2, sp * 0.3, col);
+      drawFamBadge(ctx, A.key, r.x + r.w - 15, r.y + 15, 8, 0);
       const tx = r.x + sp + (r.w < 170 ? 14 : 20), tw = r.x + r.w - tx - 8;
       const rec = A.recommended && r.h >= 58;
       const big = r.h >= 90 && r.w >= 220;
@@ -10715,7 +10892,7 @@ function drawTrial() {
     const best = rushBest(SETTINGS.mode, SETTINGS.preset);
     const modeName = ((MODES.find(m => m.key === SETTINGS.mode) || {}).label || SETTINGS.mode).toUpperCase();
     const diffName = ((DIFFICULTY_UI[SETTINGS.preset] || {}).name || SETTINGS.preset).toUpperCase();
-    const sub = rb.h >= 40 ? (best ? 'BEST ' + fmtRushTime(best.best) + (rb.w >= 220 ? ' · ' + modeName + ' ' + diffName : '')
+    const sub = rb.h >= 40 ? (best ? (best.old ? 'EARLIER BEST ' : 'BEST ') + fmtRushTime(best.best) + (rb.w >= 220 ? ' · ' + modeName + ' ' + diffName : '')
       : '9 ' + rushFinaleWord() + ' · TIMED') : null;
     uiButton(rb, rushName(), { accent: UI.gold, sub, size: 12 });
   }
@@ -11234,7 +11411,7 @@ function drawDexDetail() {
   ty += 28;
   ctx.font = '800 11px Orbitron, sans-serif';
   ctx.fillStyle = col;
-  ctx.fillText(typeLabel(t) + ' ' + typeWord() + (info ? '  ·  ' + info.gen.name : '')
+  ctx.fillText(typeLine(t) + (info ? '  ·  ' + info.gen.name : '')
     + (info ? '  ·  FORM ' + ['I', 'II', 'III'][info.tier - 1] : ''), W / 2, ty, cw - 40);
   ty += 26;
   // RADIANT toggle — the discovery reward: preview only once recorded
@@ -12228,7 +12405,7 @@ function drawRushSummary() {
   const diffName = ((DIFFICULTY_UI[R.preset] || {}).name || R.preset).toUpperCase();
   const info = 'COMBAT ' + fmtRushTime(R.t) + ' · ' + R.kos + ' KNOCKOUT' + (R.kos === 1 ? '' : 'S')
     + (R.penalty ? ' (+' + R.penalty + 'S)' : '') + ' · ' + modeName + ' ' + diffName
-    + (S.complete && !S.newBest && best ? ' · BEST ' + fmtRushTime(best.best) : '')
+    + (S.complete && !S.newBest && best && !best.old ? ' · BEST ' + fmtRushTime(best.best) : '')
     + (G.cheated ? ' · CHEATS — NOT RECORDED' : '');
   const cols = L.narrow ? 1 : 3, rows = Math.ceil(RUSH_FINALES / cols);
   const short = L.ph < 420;
@@ -12289,7 +12466,7 @@ function drawGameOverSummary() {
     : /DANGER LINE/.test(cause) ? 'BREAK THE LOWEST ROWS FIRST TO HOLD THE LINE BACK'
       : /HEAVY/.test(cause) ? 'HEAVY BOLTS SPLASH ON IMPACT — DODGE WIDE, NOT CLOSE'
         : /BEAM/.test(cause) ? 'BEAMS TELEGRAPH FIRST — MOVE THE MOMENT THE WARNING GLOWS'
-          : /ATTACK/.test(cause) ? 'SHOTS YOUR TYPE RESISTS BOUNCE OFF — SWAP TYPES WITH ELEMENT ORBS'
+          : /ATTACK/.test(cause) ? (elementFams() ? 'LIGHT SHOTS FROM AN ELEMENT YOU BEAT BOUNCE OFF YOU' : 'SHOTS YOUR TYPE RESISTS BOUNCE OFF — SWAP TYPES WITH ELEMENT ORBS')
             : 'SHIELDS ABSORB ONE LETHAL HIT — DRAFT THE GUARD PATH EARLY';
   const metrics = [
     ['BEST RALLY', '×' + (s.bestRally || 0)], ['MAX COMBO', '×' + (s.maxCombo || 0)],
@@ -13744,7 +13921,7 @@ function drawOverlays() {
       jc.step === 1 ? (IS_TOUCH ? 'DRAG ANYWHERE — ' + SKIN.strings.follows : 'MOVE THE MOUSE — ' + SKIN.strings.follows) :
       jc.step === 2 ? (IS_TOUCH ? 'TAP FIRE TO ATTACK' : 'CLICK OR SPACE — FIRE') :
       jc.step === 3 ? (!introOpen('coachCharge') ? null : IS_TOUCH ? 'HOLD FIRE TO CHARGE A BIG SHOT' : 'HOLD SHIFT OR RIGHT-CLICK — CHARGE A BIG SHOT') :
-      jc.step === 4 ? ((orbFalling || hit) ? 'GRAB THE FALLING ORB — IT CHANGES YOUR ATTACK TYPE' : null) :
+      jc.step === 4 ? ((orbFalling || hit) ? lex('GRAB THE FALLING ORB — IT CHANGES YOUR ATTACK TYPE') : null) :
       jc.step === 5 ? ((megaReady || hit) ? lex(IS_TOUCH ? 'MEGA IS FULL — TAP THE GLOWING RING' : 'MEGA IS FULL — PRESS E') : null) : null;
     // AFT-021 P2: the coach is the LOWEST-priority surface — it yields to a
     // live goal pill, an urgent tell, or any announcement, and on touch it

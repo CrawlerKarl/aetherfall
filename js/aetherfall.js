@@ -507,7 +507,7 @@
     quickHint: 'AETHERKIN FLIGHT SHOOTER · 27-STAGE CAMPAIGN',
     healName: 'MENDING DRAUGHT',
     megaBang: 'AETHER SURGE!', // the Mega bang in this world's voice
-    typeWord: 'ASPECT', // "EMBER ASPECT", never "FIRE TYPE"
+    typeWord: 'ELEMENT', // five ELEMENTS (elementFamilies) — never "FIRE TYPE"
     orbWord: 'ATTUNEMENT', // element pickups: "EMBER ATTUNEMENT"
     riftDesc: "ONE OF THREE PIECES THAT REWRITES THE MARCHES' FINAL ROUND",
     partnerWord: 'VESSEL',
@@ -547,6 +547,15 @@
     // owner, 2026-12-11: in this world the flagship flight mode carries the
     // world's own name. Presentation only — the engine key stays `junkie`.
     [/\bSTARFIGHTER\b/g, 'AETHERFALL'],
+    // THE FIVE ELEMENTS: shared copy says TYPE; this world says ELEMENT.
+    // Authored phrases first, then the bare word (\b keeps PROTOTYPE whole).
+    [/\bWATER-TYPE DEFENSE\b/g, 'TIDE DEFENSE'],
+    [/\bSUPER-EFFECTIVE HITS\b/g, 'HITS ON AN ELEMENT YOU BEAT'],
+    [/\bRESISTANCES IGNORED — NOTHING SHRUGS OFF YOUR ELEMENT\b/g, 'NO ELEMENT RESISTS YOU — EVERY HIT LANDS IN FULL'],
+    [/\bBEND TYPE MATCHUPS IN YOUR FAVOR\b/g, 'GET MORE FROM THE ELEMENT RING'],
+    [/\bTYPED\b/g, 'ELEMENTAL'],
+    [/\bTYPES\b/g, 'ELEMENTS'],
+    [/\bTYPE\b/g, 'ELEMENT'],
   ];
 
   // the rift-secret encounter (engine flow; species + copy are skin data)
@@ -591,6 +600,35 @@
     flying: 'GALE', psychic: 'PSI', bug: 'SWARM', rock: 'STONE',
     ghost: 'GRAVE', dragon: 'WYRM', dark: 'SHADOW', steel: 'FORGE',
     fairy: 'FEY', normal: 'OMNI',
+  };
+
+  // ---------- THE FIVE ELEMENTS (docs/ELEMENTS_PLAN.md) ----------
+  // Owner, 2026-12-12: "way too many combinations to learn". The 18 aspects
+  // above collapse into FIVE element families on ONE ring — each beats the
+  // next and is weak to the one behind it:
+  //     EMBER ▸ GROVE ▸ STONE ▸ STORM ▸ TIDE ▸ EMBER
+  // Engine type keys are untouched (a creature is still `ghost` inside); the
+  // helpers in data.js (typeBeats/typeResists/typeLabel/typeGlyph) read this
+  // table. `rep` is the type key that stands for the family wherever the
+  // engine needs ONE key (a pickup, a counter-tune). `verb` is the picture
+  // that makes the step memorable. Violet, not yellow, for STORM: gold stays
+  // the colour of "good for you" (rewards and the BEATS cue).
+  const elementFamilies = {
+    order: ['ember', 'grove', 'stone', 'storm', 'tide'],
+    fams: {
+      ember: { name: 'EMBER', color: '#ff7043', glyph: 'ember',     rep: 'fire',     verb: 'BURNS' },
+      grove: { name: 'GROVE', color: '#66bb6a', glyph: 'grove',    rep: 'grass',    verb: 'SPLITS' },
+      stone: { name: 'STONE', color: '#c8ad8d', glyph: 'stone',     rep: 'rock',     verb: 'GROUNDS' },
+      storm: { name: 'STORM', color: '#b98cff', glyph: 'storm', rep: 'electric', verb: 'STRIKES' },
+      tide:  { name: 'TIDE',  color: '#42a5f5', glyph: 'tide',    rep: 'water',    verb: 'QUENCHES' },
+    },
+    of: {
+      fire: 'ember', fighting: 'ember', steel: 'ember',            // flame, fury and the FORGE
+      grass: 'grove', bug: 'grove', poison: 'grove', fairy: 'grove', // everything that grows
+      rock: 'stone', ground: 'stone', normal: 'stone',            // the plain earth
+      electric: 'storm', flying: 'storm', psychic: 'storm', ghost: 'storm', // sky, mind and spirit
+      water: 'tide', ice: 'tide', dark: 'tide', dragon: 'tide',   // the cold deep and its wyrms
+    },
   };
 
   // ---------- RELICFORGE WEAPON ART ----------
@@ -900,7 +938,7 @@
     finaleProfiles,
     stageTitles,
     conditionAuthored, conditionNames,
-    typeNames,
+    typeNames, elementFamilies,
     edition: 'AETHERFALL EDITION',
     affinities: true, // unlocks the LIGHT/DARK setup pick (Round S6)
     // drops are forged RELICS here, not capsules/balls — brass plate, weathered
@@ -946,6 +984,9 @@
     // copy, CATALYST/KINDLE are class abilities, IGNITION a boss entrance.
     // Internal key stays `surge` — engine identifier, never renamed.
     PATHS.surge.name = 'CRESCENDO';
+    // THE FIVE ELEMENTS: every type key wears its family's colour, so shots,
+    // hulls, pickups and badges all speak the same five (active skin only —
+    for (const t of Object.keys(elementFamilies.of)) TYPE_COLORS[t] = elementFamilies.fams[elementFamilies.of[t]].color;
     // rewrite the shared copy tables ONCE, after every name patch above
     applyLexicon([PATHS, STARTER_KIT, STACK_ITEMS, AFFINITIES, SECRET_UPGRADES,
       WEB_BRIDGES, WEB_FUSIONS, WEB_APEXES, WEB_SATELLITES, CHEAT_ITEMS, MODES]);
