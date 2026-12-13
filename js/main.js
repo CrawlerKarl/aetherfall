@@ -34,6 +34,36 @@ function paceSkip(now) {
   // have passed (120 Hz → 60 FPS, 144 Hz → 72 FPS; 90 Hz and below untouched)
   return PACE.high && now - lastT < PACE.iv * 1.5;
 }
+// A FRAME THAT THROWS MUST NEVER STOP THE GAME (owner, 2026-12-12: "the
+// game completely froze up" — the screenshot showed the world drawn up to
+// the ship and no HUD: one exception mid-render, and because nothing caught
+// it the next requestAnimationFrame was never scheduled, so the game stopped
+// on that half-drawn frame for good). update() and render() are now caught
+// separately; a throwing render resets the canvas state (its save stack may
+// be left unbalanced), the error is recorded ON THE DEVICE
+// ('pkbrk-lasterror', shown by the ?fps readout) and re-thrown asynchronously
+// so the gate, the suite and the console still see it — the loop goes on.
+const FRAME_ERR = { n: 0, last: null };
+function recoverCanvas() {
+  try {
+    if (typeof ctx.reset === 'function') ctx.reset();
+    else for (let i = 0; i < 64; i++) ctx.restore();
+    ctx.setTransform(DPR * RENDER_SCALE, 0, 0, DPR * RENDER_SCALE, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0;
+    if ('filter' in ctx) ctx.filter = 'none';
+  } catch (e) { /* recovery is best-effort */ }
+}
+function noteFrameError(where, e) {
+  FRAME_ERR.n++;
+  const stack = String((e && e.stack) || '').split('\n').slice(1, 3).map(s => s.trim()).join(' | ');
+  const msg = where + ': ' + ((e && e.message) || String(e)) + (stack ? ' @ ' + stack : '')
+    + ' · state ' + (G && G.state) + ' · L' + (G && G.level);
+  FRAME_ERR.last = msg;
+  if (FRAME_ERR.n <= 3) {
+    try { saveStore('pkbrk-lasterror', { at: Date.now(), msg, n: FRAME_ERR.n }); } catch (e2) { /* storage optional */ }
+    setTimeout(() => { throw e; }, 0); // still an uncaught error for the gate / console
+  }
+}
 function frame(now) {
   if (paceSkip(now)) { requestAnimationFrame(frame); return; }
   const cadenceMs = now - lastT;
@@ -52,7 +82,7 @@ function frame(now) {
   if (G.freeze > 0) { // hit-stop: render but don't simulate
     G.freeze -= rdt;
     const tR = performance.now();
-    render();
+    try { render(); } catch (e) { noteFrameError('render', e); recoverCanvas(); }
     AETHER_ART_STREAM.markFirstPaint();
     // Phase transitions are some of the densest boss frames. Profiling only
     // normal simulation frames hid their GPU pressure from AUTO effects.
@@ -61,9 +91,9 @@ function frame(now) {
     return;
   }
   const tU = performance.now();
-  update(rdt);
+  try { update(rdt); } catch (e) { noteFrameError('update', e); }
   const tR = performance.now();
-  render();
+  try { render(); } catch (e) { noteFrameError('render', e); recoverCanvas(); }
   AETHER_ART_STREAM.markFirstPaint();
   PERF.push(tR - tU, performance.now() - tR, cadenceMs); // work + real FPS
   requestAnimationFrame(frame);

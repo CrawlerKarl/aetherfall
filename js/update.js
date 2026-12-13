@@ -8362,9 +8362,22 @@ function resumeStageRound(n) {
 // field: a live shot, a telegraph, a bonus crosser on its way out, or a
 // pickup still falling (bounded at 3s — a pickup simply resumes its fall).
 // No gameRand, no wall clock: the hand opens at a fixed point of the sim.
-function quickPickFieldClear() {
+// (2026-12-12 freeze fix) The clear block that calls this already treats
+// crossers, friendlies and grid terminals as NOT holding a wave — so waiting
+// here for them to be DEAD could wait forever: a parked crosser left the
+// stage returning early every frame, weapons disarmed, no hand, no way on.
+// Now only a HOSTILE actor blocks; a passer-by gets a short grace to fly
+// out of shot (it is frozen behind the cards otherwise) and then the hand
+// opens regardless.
+const QUICK_PICK_PASSER_GRACE = 2.5;
+function quickPickFieldClear(armT) {
   if (G.enemyShots.length || G.telegraphs.length || G.columnStrikes.length) return false;
-  for (const b of G.bricks) if (!b.dead) return false; // crossers included: nothing hostile on screen
+  for (const b of G.bricks) {
+    if (b.dead) continue;
+    const passer = b.crosser || b.friendly || b.gridTerminal;
+    if (!passer) return false;
+    if (armT == null || armT < QUICK_PICK_PASSER_GRACE) return false;
+  }
   return true;
 }
 function advanceQuickPick(dt) {
@@ -8378,13 +8391,17 @@ function advanceQuickPick(dt) {
     return;
   }
   G.qpArm.t += dt;
-  if (G.qpArm.t < QUICK_PICK_BEAT || !quickPickFieldClear()) return;
+  // WATCHDOG: whatever holds the field, the stage never waits on the hand
+  // for more than 6s — the quick pick is forfeited and the round goes on
+  if (G.qpArm.t > 6) { G.qpArm = null; G.qpTaken[G.level] = true; return; }
+  if (G.qpArm.t < QUICK_PICK_BEAT || !quickPickFieldClear(G.qpArm.t)) return;
   if (G.powerups.length && G.qpArm.t < 3) return;
+  const armT = G.qpArm.t;
   G.qpArm = null;
-  openQuickPick();
+  if (!openQuickPick(armT)) G.qpTaken[G.level] = true; // never re-arm a hand that would not open
 }
-function openQuickPick() {
-  if (!combatIsLive() || !quickPickFieldClear()) return false; // belt and braces: never over a fight
+function openQuickPick(armT) {
+  if (!combatIsLive() || !quickPickFieldClear(armT)) return false; // belt and braces: never over a fight
   const lvl = G.level;
   if (!dealQuickPick()) { G.qpTaken[lvl] = true; return false; } // nothing to offer: the stage just goes on
   const L = statsCur();

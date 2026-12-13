@@ -14058,6 +14058,17 @@ function drawFpsReadout() {
   ctx.fillStyle = fps >= 55 ? '#7ee0a0' : fps >= 40 ? '#ffd54f' : '#ff8a80';
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText(txt, SAFE_L + 11, SAFE_T + 11.5);
+  // the last frame error (this session, or saved from an earlier one) — so a
+  // freeze on the owner's phone can be read off the screen and reported
+  let err = typeof FRAME_ERR !== 'undefined' && FRAME_ERR.last;
+  if (!err) { const v = loadStore('pkbrk-lasterror', 'null'); if (v && v.msg) err = 'EARLIER · ' + v.msg; }
+  if (err) {
+    ctx.font = '600 9px ' + "Verdana, 'Segoe UI', system-ui, sans-serif";
+    const lines = wrapText(String(err).slice(0, 260), W - SAFE_L - SAFE_R - 24).slice(0, 4);
+    ctx.fillStyle = 'rgba(60,0,0,0.82)'; ctx.fillRect(SAFE_L + 4, SAFE_T + 22, W - SAFE_L - SAFE_R - 8, lines.length * 12 + 8);
+    ctx.fillStyle = '#ffb4a8';
+    lines.forEach((l, i) => ctx.fillText(l, SAFE_L + 10, SAFE_T + 32 + i * 12));
+  }
   ctx.restore();
 }
 function drawCursor() {
