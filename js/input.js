@@ -719,9 +719,9 @@ function handleSavePress(x, y, A) {
 }
 // THE DRAFT SHEET (AFT-029) — the one layout behind every hand (stage
 // dividend, recovery, rush armory, Forge steps) AND the Forge action menu.
-// Header at the top; on phones the cards stack BOTTOM-anchored (thumb
-// reach) under THE SHOWCASE (hero · where it leads · build rail) with one
-// compact context line above it; landscape/desktop deal the cards in a row
+// Header at the top; on phones the offers are a grid of KEYS at the thumb
+// under THE SHOWCASE (hero · body · where it leads · build rail), which
+// does all the reading, with one compact context line above it; landscape/desktop deal the cards in a row
 // under the build rail. ONE action bar anchors
 // at the bottom above SAFE_B: REROLL/BACK · the primary INSTALL · VIEW BUILD.
 // Render and every hit-test read this function only.
@@ -753,6 +753,44 @@ function upgradeLayout() {
   const tree = { x: bar.x + barW - sw, y: bar.y, w: sw, h: bh };
   const cardsBottom = forgeMenu ? F.bottom : bar.y - (short ? 10 : 14);
   const regionTop = head.y + headH + gap;
+  if (stacked && !forgeMenu) {
+    // THE HAND IS A SERIES OF KEYS (owner, 2026-12-13: "just a series of
+    // buttons, and when you tap each one all of the information appears big
+    // and bold where it currently is"). The offers are compact keys — badge,
+    // tag, name, nothing else — in a two-column grid at the thumb (an odd
+    // last key spans the row). THE SHOWCASE above them owns ALL the reading:
+    // hero · body (effect pills, what you will see, the change) · where it
+    // leads · build rail. Nothing is printed twice.
+    const kgap = 8, cols = 2, rowsK = Math.ceil(n / cols);
+    const avail = cardsBottom - regionTop;
+    const HERO = 74, BODY = 108, RAIL = 46, SHOW_MIN = HERO + BODY + RAIL; // the body must hold three lines of effect + a see-line
+    const kh = Math.max(46, Math.min(n >= 5 ? 58 : 64, (avail - 10 - SHOW_MIN - (rowsK - 1) * kgap) / rowsK));
+    const keysH = rowsK * kh + (rowsK - 1) * kgap, y0 = cardsBottom - keysH;
+    const kw = (F.w - kgap) / cols;
+    const card = i => {
+      const r = Math.floor(i / cols), c = i % cols, lone = i === n - 1 && c === 0;
+      return { x: F.x + c * (kw + kgap), y: y0 + r * (kh + kgap), w: lone ? F.w : kw, h: kh };
+    };
+    const room = y0 - 10 - regionTop;
+    const ctxH = room >= SHOW_MIN + 110 ? 40 : room >= SHOW_MIN + 30 ? 20 : 0;
+    const sAvail = room - (ctxH ? ctxH + 6 : 0);
+    const RH = 36, rows = firstPick ? 0 : Math.max(0, Math.min(3, Math.floor((sAvail - HERO - 124 - RAIL - 26) / RH)));
+    const routeH = rows ? 26 + rows * RH : 0;
+    let spare = Math.max(0, sAvail - SHOW_MIN - routeH);
+    const railH = RAIL + Math.min(8, spare); spare -= railH - RAIL;
+    const heroH = HERO + Math.min(firstPick ? 44 : 22, spare); spare -= heroH - HERO;
+    const bodyH = BODY + Math.min(rows ? 66 : firstPick ? 36 : 120, spare);
+    const sh = heroH + bodyH + routeH + railH, sBot = y0 - 10, sTop = sBot - sh;
+    const show = { x: F.x, y: sTop, w: F.w, h: sh };
+    const hero = { x: F.x, y: sTop, w: F.w, h: heroH };
+    const body = { x: F.x, y: sTop + heroH, w: F.w, h: bodyH };
+    const route = rows ? { x: F.x, y: body.y + bodyH, w: F.w, h: routeH, rows, rowH: RH, cols: false, inset: true } : null;
+    const meta = { x: F.x, y: sBot - railH, w: F.w, h: railH, inset: true };
+    const cr = sTop - 6 - regionTop;
+    return { stacked, short, n, forgeMenu, head, bar, reroll, confirm, tree, card, map: null, mode: 'keys', keys: true,
+      show, hero, body, route, meta,
+      ctx: ctxH ? { x: F.x, y: regionTop + Math.max(0, (cr - ctxH) * 0.5), w: F.w, h: ctxH } : null };
+  }
   if (stacked) {
     // THE SHOWCASE (2026-12-13): the upper band is ONE designed panel — the
     // focused relic's HERO (large badge, name, what you will see), WHERE IT
