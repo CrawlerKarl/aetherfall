@@ -606,7 +606,11 @@ function drawBackground() {
   // the SCENE DIRECTOR keys the sky by region AND stage — arrival daylight,
   // legendary night so the brand look survives.
   buildBackground(genIdx, onMenu ? 2 : stageIdx(G.level));
-  if (RealmView.draw(genIdx, onMenu)) {
+  // THE REALM PLATES: a realm with an authored FLIGHTSCAPE keeps its
+  // scrolling flyover in the flight game (owner-approved 2026-12-12); the
+  // painted plate is the backdrop everywhere else.
+  const flyover = !onMenu && G.mode === 'junkie' && typeof FLIGHTSCAPES[genIdx] === 'function';
+  if (!flyover && RealmView.draw(genIdx, onMenu)) {
     if (!onMenu) bgDimWash();
     return;
   }
@@ -6787,7 +6791,6 @@ function drawAnnounce() {
   // card remains for serve/menu/draft states and boss drama.
   // 2026-12-12: serve joins play — the docked toast is the one in-game card;
   // the centre card is for hero drama and the screens between fights
-  if (fieldCue()) { markFieldSubjects(a); return; }
   const compact = (G.state === 'play' || G.state === 'serve') && !a.hero;
   if (compact) { drawAnnounceStrip(a); return; }
   const fadeOut = a.max - a.t < 0.3 ? (a.max - a.t) / 0.3 : 1;
@@ -8248,8 +8251,6 @@ function drawHudTitle(BL, scoreR) {
     // title yields to its short form before the cue gives up a pixel
     const cueW = drawRoundCue(x1, BL.crumbY, 'right');
     if (cueW) x1 -= cueW + 10;
-    const cue = fieldCue();
-    if (cue) return fieldTitle(cue,x0,BL.crumbY,x1-x0);
     ctx.font = `800 ${UI.small}px Orbitron, sans-serif`;
     // beside a round cue the crumb has less room: it steps down through
     // shorter AUTHORED forms (realm + stage, then the realm alone — the cue
@@ -8262,8 +8263,6 @@ function drawHudTitle(BL, scoreR) {
     claimSurface('waveTitle', tb.x0, SAFE_T + BL.crumbY - 7, tb.w, 14);
   } else {
     const x0 = scoreR + 18, x1 = BL.hp.x - 18;
-    const cue = fieldCue();
-    if (cue) { fieldTitle(cue,x0,BL.cy,x1-x0); drawRoundCue((x0+x1)/2,BL.crumbY,'center'); return; }
     ctx.font = `900 ${UI.title}px Orbitron, sans-serif`;
     const t = ctx.measureText(waveText).width > (x1 - x0) ? shortText : waveText;
     const tb = fitLabel(t, (x0 + x1) / 2, BL.cy + 1, { size: UI.title, min: 9.5, weight: 900, color: UI.ink,
@@ -8639,7 +8638,7 @@ function drawHUD() {
 }
 function drawCombatNotice() {
   const n = G.combatNotice;
-  if (!n || !hudLive() || fieldCue()) return;
+  if (!n || !hudLive()) return;
   // AFT-021 P2: ONE transient at a time — while an announcement is on
   // screen the combat notice waits its turn (its clock pauses in update),
   // so two banners can never stack in the same band.
@@ -13584,7 +13583,7 @@ function drawJourneyMini(cx, y, maxW, o = {}) {
   const step = 11, pw = (N - 1) * step;
   ctx.save();
   ctx.font = '800 9px Orbitron, sans-serif';
-  const tw = Math.min(ctx.measureText(txt).width * (SKIN.id==='aetherfall' ? SETTINGS.textScale || 1 : 1) + 4, maxW - pw - 14);
+  const tw = Math.min(ctx.measureText(txt).width + 4, maxW - pw - 14);
   const align = o.align || 'center';
   let x = align === 'right' ? cx - (pw + 14 + tw) : align === 'left' ? cx : cx - (pw + 14 + tw) / 2;
   ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(x, y - 0.5, pw, 1);
@@ -14296,7 +14295,7 @@ function drawVoyage() {
     const label=(IS_TOUCH?'TAP':'H')+' · HUNT THE CROWN  /  '+huntLimit(V.offer)+'s';
     fitLabel(label,b.x+b.w/2,b.y+15,{size:13,min:10,weight:900,color:UI.gold,maxW:b.w-18});
     fitLabel('Stronger target   ·   +500 pts'+(G.focus<3?'   ·   +1 Focus':''),b.x+b.w/2,b.y+33,
-      {size:12,min:10,family:'system-ui',weight:650,color:UI.ink,maxW:b.w-18});
+      {size:12,min:10,weight:700,color:UI.ink,maxW:b.w-18});
     ctx.restore();
   }
   // a hairline names the auto-advance (wordless; static frames carry none)

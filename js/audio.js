@@ -1482,11 +1482,6 @@ function musicStep(M, cfg, pat, s, t, stepDur, heat) {
   if (crash) noiseHit(M, M.crashF, t, 1.1, X.crash * crash * kit.dv * (kit.cv || 1) * SETTINGS.music * (pat.crash[s] ? 1 : lDr), 0.004);
   // ---- bass
   const b = pat.bass[s];
-  // A distant answer at the start of a phrase follows the bass harmony.
-  if(b && !(s%64) && !boss && SKIN.id==='aetherfall' && G.state==='play'){
-    const voice=['flute','bell','harp','bell','pulse','sparkle','flute','harp','bell'][regionIdx(G.level)];
-    musicLead(M,VOICE_PATCHES[voice]||VOICE_PATCHES.bell,midiFreq(b.n+24),t,stepDur*5,X.glock*.48*lBass,1,'arp',false);
-  }
   if (b) musicBass(M, midiFreq(b.n), t, stepDur * (b.st ? 1.15 : b.len * 0.92), X.bass * b.v * lBass * (boss ? 0.9 : 1), boss);
   // ---- strings pad (three voice-led voices, held across common tones)
   const pd = pat.pad[s];
@@ -1545,8 +1540,9 @@ function musicTick() {
   }
   if (MUSIC.nextT < now - 0.4) MUSIC.nextT = now + 0.05;
   const pat = musicPat, cfg = pat.cfg, stepDur = 60 / cfg.bpm / 4;
-  // The existing heat mix also follows combat momentum and finale beats.
-  const heat = fieldMusicHeat(scene);
+  // Graded boss heat (0/1/2) — read ONLY through the pure bossMusicHeat()
+  // bridge; the layers it adds are in musicStep / musicApplyHeat.
+  const heat = bossMusicHeat();
   if (heat !== MUSIC.heat) { musicApplyHeat(M, cfg, heat, now); MUSIC.heat = heat; }
   try {
     while (MUSIC.nextT < now + 0.3) {
@@ -1574,10 +1570,4 @@ function fieldSound(kind,element) {
   }
   const tones=kind==='victory'?[392,493.88,587.33,784]:kind==='phase'?[196,146.83]:[587.33,880];
   tones.forEach((f,i)=>tone(f,kind==='phase'?.34:.23,kind==='install'?'sine':'triangle',.037,0,i*.09,.014));
-}
-function fieldMusicHeat(scene) {
-  const base=bossMusicHeat();
-  if(SKIN.id!=='aetherfall' || G.state!=='play' || scene.menu)return base;
-  if(scene.boss)return Math.max(base,Math.min(2,G.finale?.beat||0));
-  return G.megaT>0 || G.combo>=12 ? 1 : 0;
 }

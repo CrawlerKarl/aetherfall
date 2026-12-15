@@ -1589,7 +1589,7 @@ FLIGHTSCAPES[0] = function greenspellMarches(k) {
     const lobes = [[0, 0, 1]];
     const n = 3 + Math.floor(r() * 4);
     for (let i = 0; i < n; i++) { const an = r() * 6.28, d = R * (0.35 + r() * 0.35); lobes.push([Math.cos(an) * d, Math.sin(an) * d, 0.45 + r() * 0.35]); }
-    c.fillStyle = '#0e3f27';                     // lit rim (≤16%)
+    c.fillStyle = '#0d3a24';                     // lit rim (≤16% — p99 measured, with headroom)
     for (const [lx, ly, lr] of lobes) disc(c, x + lx - R * 0.12, y + ly - R * 0.12, R * lr);
     c.fillStyle = MID;
     for (const [lx, ly, lr] of lobes) disc(c, x + lx + R * 0.05, y + ly + R * 0.05, R * lr * 0.93);

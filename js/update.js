@@ -8739,7 +8739,7 @@ function advancePickups(dt, ts, fallMul = 1) {
 // The skill windows run on simulation time. Their rewards never consult the
 // renderer, wall clock or random stream. A retry starts a fresh set of windows.
 function resetTechnique() {
-  G.tech = { grazeAt:-2, counterUntil:-1, lastTap:-2, count:0, alone:0, cover:null };
+  G.tech = { grazeAt:-2, counterUntil:-1, lastTap:-2, count:0, cover:null };
 }
 function skillCue(label,col) {
   G.tech.count++;
@@ -8773,18 +8773,7 @@ function returnAngle(b,rel,py) {
     if (stageIdx(G.level)===2) { G.score+=15; b.precise=false; skillCue('PERFECT +15','#ffe8a7'); }
     else skillCue('PERFECT RETURN','#ffe8a7');
   }
-  if (G.finale) return aim;
-  let last=null;
-  for(const br of G.bricks) {
-    if(br.dead||br.dormant||br.friendly)continue;
-    if(last||br.isBoss||br.subBoss){ G.tech.alone=0; return aim; }
-    last=br;
-  }
-  if (!last || ++G.tech.alone<3) return aim;
-  const direct=Math.atan2(Math.min(-1,last.by+G.fy-py),last.bx+G.fx-b.x);
-  // Gradually help a stalled wall. Preserve speed and the player's spin.
-  const limit=Math.min(1.3,.23*(G.tech.alone-2));
-  return aim+Math.max(-limit,Math.min(limit,direct-aim));
+  return aim;
 }
 function techniqueHit(br,L,bx,dmg) {
   if (SKIN.id!=="aetherfall" || G.mode==="classic") return dmg;
@@ -8797,12 +8786,6 @@ function techniqueHit(br,L,bx,dmg) {
     G.tech.counterUntil=-1;
     CinemaFX.emit(bx,L.y,'electric','break');
     dmg*=pathLvl('impact') && pathLvl('prism') ? 1.5 : 1.32;
-  }
-  // A long, underpowered late encounter gradually exposes its targets.
-  if (G.level>=19 && !G.daily && !G.rush && !G.trial) {
-    const elapsed=statsCur()?.t || 0;
-    const over=elapsed-(stageIdx(G.level)===2 ? 95 : 76);
-    if (over>0) dmg*=1+Math.min(.36,over*.012);
   }
   return dmg;
 }

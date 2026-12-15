@@ -1,48 +1,4 @@
 'use strict';
-// Single-line field cues borrow the breadcrumb. The event queue, timers,
-// vibration, Field Guide and screen reader still receive the full message.
-const FIELD_CUES = Object.freeze({
-  'RECOVERY': 'PRESS THE ATTACK',
-  'THE FLOCK STIRS!': 'RAID INCOMING · DODGE',
-  'THEY BOLT!': 'SURGE · AIM AHEAD',
-  'BOMB BRICKS': 'BOMBS BREAK NEARBY BRICKS',
-  'SHELL ARMOR!': 'ARMOR · USE CHARGE',
-  'SPECTRAL VEIL': 'VEIL · USE BASIC FIRE',
-  'SENTINELS GUARD': 'BREAK THE GUARDS FIRST',
-  'A RIFT COURIER!': 'INTERCEPT THE COURIER',
-  'REINFORCEMENTS!': 'REINFORCEMENTS',
-  'FINAL PUSH!': 'FINISH THE WAVE'
-});
-function fieldCue() {
-  if (SKIN.id !== 'aetherfall' || !['play','serve'].includes(G.state)
-      || paused || G.tip || G.reveal || G.prove || G.rush) return null;
-  const a = G.announce;
-  if (a) {
-    if (a.hero && (G.state !== 'play' || !G.bricks.some(b=>!b.dead && !b.dormant))) return null;
-    return { text: FIELD_CUES[a.name] || a.name, color: a.color, t:a.t, max:a.max };
-  }
-  return G.combatNotice;
-}
-function fieldTitle(cue,x,y,w) {
-  const col = cue.color || UI.player;
-  const t = fitLabel('◆ ' + String(cue.text).split(' — ')[0], x,y, {size: W<560?11:13,min:9,weight:850,
-    family:'system-ui',color:col,align:'left',maxW:w,zone:'topHud'});
-  ctx.fillStyle=col;ctx.globalAlpha=.55;
-  ctx.fillRect(x,y+8, Math.min(w,t.w)*Math.min(1,Math.max(0,cue.t/(cue.max||1))),1);
-  ctx.globalAlpha=1;
-  claimSurface(G.announce?'announceStrip':'combatNotice',t.x0,SAFE_T+y-7,t.w,15);
-}
-function markFieldSubjects(a) {
-  const pred=TOAST_MARKS[a.name];
-  if (!pred) return;
-  ctx.save();
-  ctx.strokeStyle=a.color; ctx.globalAlpha=.65; ctx.lineWidth=1.5;
-  for(const b of G.bricks) if(!b.dead && !b.dormant && pred(b)){
-    ctx.beginPath();ctx.arc(b.bx+G.fx,b.by+G.fy,Math.max(b.w,b.h)*.61,0,Math.PI*2);ctx.stroke();
-  }
-  ctx.restore();
-}
-
 // Visual history is bounded and tied to the stage. Nothing here is sampled
 // by hit testing, damage, or the simulation's random stream.
 const CinemaFX = (() => {
@@ -253,6 +209,6 @@ function drawHuntCrown(br,x,y) {
   ctx.beginPath();ctx.moveTo(-11,4);ctx.lineTo(-14,-10);ctx.lineTo(-6,-5);ctx.lineTo(0,-14);
   ctx.lineTo(6,-5);ctx.lineTo(14,-10);ctx.lineTo(11,4);ctx.closePath();
   ctx.fillStyle='#331c2b';ctx.fill();ctx.stroke();
-  ctx.fillStyle='#fff2be';ctx.font='900 10px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillStyle='#fff2be';ctx.font='900 10px Orbitron, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.fillText(Math.ceil(left),0,-1);ctx.restore();
 }
