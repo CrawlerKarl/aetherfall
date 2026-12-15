@@ -623,6 +623,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
   const generator = !meta.ignoreShield && shieldGeneratorFor(br);
   if (generator) {
     br.flash = 0.65; generator.flash = 0.8;
+    CinemaFX.emit(sx,sy,element,'shield');
     if (!br.shieldHintT || G.time > br.shieldHintT) {
       br.shieldHintT = G.time + 1.2;
       glanceFx(sx, sy, cbSafeColor('shieldGood')); // the shot glances off the generator's ward
@@ -1005,6 +1006,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     }
   }
   br.flash = 1;
+  CinemaFX.emit(br.bx+G.fx,br.by+G.fy,element || attackElement(),br.hp<=0?'break':'hit',br.effFxK==='super'?1.32:1);
   { // HIT KICK (presentation only — render reads kx/ky, the sim never does):
     // the direction the blow came from, so the sprite recoils AWAY from it
     const kdx = br.bx + G.fx - sx, kdy = br.by + G.fy - sy, kd = Math.hypot(kdx, kdy);
@@ -1027,7 +1029,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     const mate = G.bricks.find(b => !b.dead && b !== br && b.behavior === 'link' && b.linkGroup === br.linkGroup);
     if (mate) {
       ringFx(mate.bx + G.fx, mate.by + G.fy, '#ce93d8', 4, 30, 2, 0.3);
-      damageBrick(mate, Math.max(0.5, dmg * 0.35), mate.bx + G.fx, mate.by + G.fy, null,
+      damageBrick(mate, Math.max(0.5, dmg * (meta.precise ? .85 : .35)), mate.bx + G.fx, mate.by + G.fy, null,
         { linked: true, ignoreShield: true });
     }
   }
@@ -1057,6 +1059,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       // This short gate protects boss choreography without creating a long
       // invulnerable stall.
       br.phaseT = Math.max(br.phaseT || 0, 0.78);
+      CinemaFX.emit(br.bx+G.fx,br.by+G.fy,br.poke.t,'phase');
       br.enrageAnimT = 0.9; // render garnish: scale-pulse + speed-lines (decays in update)
       const lastStand = newPhase === phaseCount;
       SFX.enrage();
@@ -1119,6 +1122,8 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
   }
   if (br.hp <= 0) {
     br.dead = true;
+    if (br.marked) payHunt(br);
+    fieldSound('break',element || br.poke.t);
     statsKill();
     resKill(br); // AFT-009R P2: a non-renewable kill is resonance
     if (br.reinf) statsKillRenew(); // renewable-population kill (AFT-008 farm audit)
@@ -1368,7 +1373,10 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       }
     }
     // last brick → dramatic slow-mo (harmless bonus crossers / protect allies don't hold it)
-    if (!G.bricks.some(b => !b.dead && !b.barrier && !b.crosser && !b.friendly)) G.dramaticT = 0.9;
+    if (!G.bricks.some(b => !b.dead && !b.barrier && !b.crosser && !b.friendly)) {
+      G.dramaticT = 0.9;
+      CinemaFX.emit(br.bx+G.fx,br.by+G.fy,element || attackElement(),'finish');
+    }
   } else {
     burst(sx, sy, col, 8, 180, 0.4);
     SFX.hit(G.combo);
@@ -3186,6 +3194,12 @@ function loseLife(cause = 'MISSED BALL', shot = null) {
         if (G.finaleCkpt && G.finaleCkpt.lvl === G.level) G.finaleCkpt.kos = (G.finaleCkpt.kos || 0) + 1;
         else G.finaleCkpt = { lvl: G.level, beat: 0, kos: 1 };
       }
+      // Once the raid is assembled, keep earned damage on repeated KOs.
+      const raidSave=G.finaleCkpt?.raid;
+      if (raidSave && G.finale?.raid?.window && G.finaleCkpt.kos>=2 && journeyRewards()) {
+        const target=G.bricks.find(b=>b.raidSeraph && !b.dead);
+        if(target) raidSave.frac=Math.min(raidSave.frac,Math.max(.05,target.hp/target.maxHp));
+      }
       const roundKO = G.roundCkpt; // (buildLevel keeps it for the same stage; read first for clarity)
       buildLevel(G.level);
       serve();
@@ -4004,6 +4018,10 @@ function startFinaleBeat(i) {
   if (i > F.beat && typeof roundCue === 'function') roundCue(i + 1, 3, true, false); // pacing step 5: BOSS ROUND pips
   if (i > F.beat && !G.finaleResume) resEvent('beat'); // AFT-009R P2: an earned beat is resonance (never re-paid on a knockout resume)
   F.beatClocks[F.beatKey] = +(((F.beatClocks[F.beatKey] || 0) + F.beatT)).toFixed(1);
+  if (i>F.beat && !G.finaleResume) {
+    CinemaFX.emit(W/2,H*.32,genFor(G.level).type,'phase',1.25);
+    fieldSound('phase');
+  }
   F.beat = i; F.beatT = 0;
   const fmt = FINALE_FORMATS[F.format] || FINALE_FORMATS.ladder;
   F.beatKey = fmt.beats[i] || ('beat' + i);
@@ -4014,7 +4032,8 @@ function startFinaleBeat(i) {
   if (i > 0 && stageIdx(G.level) === 2) {
     const same = G.finaleCkpt && G.finaleCkpt.lvl === G.level;
     const prev = same ? G.finaleCkpt.beat : 0;
-    G.finaleCkpt = { lvl: G.level, beat: Math.min(2, Math.max(prev, i)), kos: same ? G.finaleCkpt.kos || 0 : 0 };
+    // A beat change used to discard the very segment that opened it.
+    G.finaleCkpt = { ...(same ? G.finaleCkpt : {}), lvl: G.level, beat: Math.min(2, Math.max(prev, i)), kos: same ? G.finaleCkpt.kos || 0 : 0 };
   }
 }
 function completeFinale() {
@@ -4767,7 +4786,10 @@ function updateRite(dt) {
   if (F.beat === 0) {
     if ((R.activeRite || 0) < 3 && F.beatT >= R.armAt) {
       const active = G.bricks.find(b => !b.dead && b.totem && b.riteOrder === R.activeRite);
-      if (active && !active.riteArmed) {
+      // A burst can remove a sleeping totem before its turn. Advance past
+      // an empty slot without awarding a mark or postponing the next rite.
+      if (!active) R.activeRite=(R.activeRite||0)+1;
+      else if (!active.riteArmed) {
         active.riteArmed = true;
         R.activeRite++;
         R.armAt += R.interlude;
@@ -7049,7 +7071,7 @@ function update(dt) {
         SFX.paddle();
       } else {
         const rel = (b.x - G.paddle.x) / (pw / 2);
-        const ang = -Math.PI / 2 + rel * 1.05;
+        const ang = returnAngle(b,rel,py);
         // classic breakout pacing: bounces nudge speed up on Normal+ (Easy stays steady)
         const sp = SETTINGS.preset === 'easy'
           ? Math.min(Math.hypot(b.vx, b.vy), ballSp())
@@ -7155,7 +7177,8 @@ function update(dt) {
             if (upgN('prismstorm') && ++G.prismN >= 12) { G.prismN = 0; G.prismReady = true; }
             if (upgN('warmachine')) G.railPressure = Math.min(1, G.railPressure + 0.03);
           }
-          damageBrick(br, dmg, b.x, b.y, G.ballElement, { source: 'ball' });
+          damageBrick(br, dmg * (b.precise ? 1.18 : 1), b.x, b.y, G.ballElement, { source: 'ball', precise: b.precise });
+          b.precise=false;
           if (G.fx_fire) fireballExplosion(b.x, b.y, G.fx_fire.tier);
           awardRally(b, b.x, b.y);
         }
@@ -7271,7 +7294,9 @@ function update(dt) {
       if (br.vesselSealed || (br.raidBound && !br.raidFreed) || br.stoodDown) continue;
       const bx = br.bx + G.fx, by = br.by + G.fy;
       // charged shots are fat, so they connect over a wider span
-      const xtol = br.w / 2 + (L.charged ? L.r * 0.5 : 0) + (L.heavy ? 6 : 0);
+      const rim = G.mode==='blaster' && SKIN.id==='aetherfall' && !br.isBoss &&
+        (bx<paddleW()/2 || bx>W-paddleW()/2) ? 4 : 0;
+      const xtol = br.w / 2 + rim + (L.charged ? L.r * 0.5 : 0) + (L.heavy ? 6 : 0);
       // LIGHT CUES: a CHARGED bolt lights every creature it passes or hits —
       // a presentation stamp only render reads (the sim never does)
       if (L.charged && Math.abs(L.y - by) < br.h / 2 + 20 && Math.abs(L.x - bx) < xtol + 34) br.litT = G.time;
@@ -7319,6 +7344,7 @@ function update(dt) {
           continue;
         }
         if (br.shellArmor && L.charged) {
+          L.cracked=br;
           br.shellArmor = false; // the shell CRACKS off — the mon is exposed
           statsShellCrack();
           burst(bx, by, '#e0e0e0', 18, 240, 0.5);
@@ -7376,6 +7402,7 @@ function update(dt) {
           dmg += G.starterLvl >= 3 ? 2 : 1;
           burst(L.x, L.y, '#ffab66', 6, 130, 0.3);
         }
+        dmg=techniqueHit(br,L,bx,dmg);
         // JUNKIE-mode bolts carry the pilot's element; the base blaster stays neutral
         damageBrick(br, dmg, L.x, L.y, L.element || (L.basic ? null : 'electric'),
           { source: L.charged ? 'charge' : L.basic ? 'bolt' : 'other' });
@@ -7799,7 +7826,16 @@ function update(dt) {
         // four elites at once (30+ landed heavies in one siege finale).
         // Junkie keeps 5 (its threat budget governs separately).
         if (alive.length && activeTel < (G.mode === 'blaster' ? 3 : blaster ? 5 : 3) && !classicWall) {
-          const shooter = alive[Math.floor(gameRand() * alive.length)];
+          let shooter = alive[Math.floor(gameRand() * alive.length)];
+          // An elite calls on one wingmate for the next scheduled warning.
+          // Share the existing threat budget, warning time and shot clock.
+          if (G.mode==='junkie' && SKIN.id==='aetherfall' && !G.finale && G.level>=10) {
+            const lead=G.tech.cover;
+            G.tech.cover=null;
+            if (lead && alive.includes(lead)) {
+              shooter=alive.find(b=>b!==lead && b.flight?.sq===lead.flight.sq) || shooter;
+            } else if (shooter.elite>=2 && shooter.flight?.sq!=null) G.tech.cover=shooter;
+          }
           if (G.mode === 'junkie') {
             const pattern = starEnemyPattern(shooter);
             const threat = patternThreat(pattern);
@@ -8182,6 +8218,7 @@ function update(dt) {
         continue;
       }
     }
+    nearMiss(s,py,hitW,hitH);
     if (!s.dead && G.invuln <= 0 && s.y > py - hitH && s.y < py + hitH &&
         Math.abs(s.x - G.paddle.x) < hitW) {
       // SALVAGE DRONES (classic): a stored drone intercepts the shot short of you
@@ -8469,6 +8506,7 @@ function beginStageResolution() {
     }
   }
   G.resolve = R;
+  if (stageIdx(G.level)===2) fieldSound('victory');
   G.state = 'resolve'; G.stateT = 0;
   // AFT-021 P8: each completion verb SOUNDS different — a dispersal
   // whooshes away, a rescue chimes upward, a stand-down powers off
@@ -8549,6 +8587,7 @@ function settleStageResolution() {
     // BEFORE the draft. Built while statsCur() still points at the
     // cleared level and G.level is pre-increment.
     G.results = buildStageResults();
+    recordJourneySplit(G.results);
     {
       const oc = R.outcomes || {};
       a11yAnnounce('Stage clear. ' + (G.results.kills || 0) + ' defeated'
@@ -8695,4 +8734,75 @@ function advancePickups(dt, ts, fallMul = 1) {
     } else if (!pu.dead && pu.y > H + 30) pu.dead = true;
   }
   compactInPlace(G.powerups, p => !p.dead);
+}
+
+// The skill windows run on simulation time. Their rewards never consult the
+// renderer, wall clock or random stream. A retry starts a fresh set of windows.
+function resetTechnique() {
+  G.tech = { grazeAt:-2, counterUntil:-1, lastTap:-2, count:0, alone:0, cover:null };
+}
+function skillCue(label,col) {
+  G.tech.count++;
+  procName('technique',G.paddle.x,shipY()-42,label,col,12);
+}
+function nearMiss(s,py,hitW,hitH) {
+  if (G.mode!=='junkie' || SKIN.id!=='aetherfall' || G.invuln>0 || s.dead || s.grazed ||
+      s.y<py+hitH || s.y>py+hitH+9 || !(s.vy>0)) return;
+  s.grazed=true;
+  const d=Math.abs(s.x-G.paddle.x)-hitW;
+  if (d<0 || d>9 || G.time-G.tech.grazeAt<1.5) return;
+  G.tech.grazeAt=G.time;
+  G.tech.counterUntil=G.time+1.6;
+  skillCue('GRAZE · COUNTER READY','#98ffdf');
+  ringFx(s.x,py+hitH,'#98ffdf',2,15,1,.23);
+}
+function ventTap(auto) {
+  if (G.mode!=='blaster' || SKIN.id!=='aetherfall') return;
+  const rest=G.time-G.tech.lastTap;
+  G.tech.lastTap=auto ? -2 : G.time;
+  if (!auto && rest>=.52 && rest<=.84 && G.heat>=.36) {
+    G.heat=Math.max(0,G.heat-.12);
+    skillCue('VENT · HEAT −12%','#8aeaff');
+  }
+}
+function returnAngle(b,rel,py) {
+  const aim=-Math.PI/2+rel*1.05;
+  if (G.mode!=='classic'||SKIN.id!=='aetherfall') return aim;
+  b.precise=Math.abs(rel)<=.145;
+  if (b.precise) {
+    if (stageIdx(G.level)===2) { G.score+=15; b.precise=false; skillCue('PERFECT +15','#ffe8a7'); }
+    else skillCue('PERFECT RETURN','#ffe8a7');
+  }
+  if (G.finale) return aim;
+  let last=null;
+  for(const br of G.bricks) {
+    if(br.dead||br.dormant||br.friendly)continue;
+    if(last||br.isBoss||br.subBoss){ G.tech.alone=0; return aim; }
+    last=br;
+  }
+  if (!last || ++G.tech.alone<3) return aim;
+  const direct=Math.atan2(Math.min(-1,last.by+G.fy-py),last.bx+G.fx-b.x);
+  // Gradually help a stalled wall. Preserve speed and the player's spin.
+  const limit=Math.min(1.3,.23*(G.tech.alone-2));
+  return aim+Math.max(-limit,Math.min(limit,direct-aim));
+}
+function techniqueHit(br,L,bx,dmg) {
+  if (SKIN.id!=="aetherfall" || G.mode==="classic") return dmg;
+  if (G.mode==='blaster' && L.charged && L.cracked===br && Math.abs(L.x-bx)<=br.w*.2) {
+    skillCue('CORE BREAK','#ffe196');
+    return dmg*1.35;
+  }
+  if (G.mode!=='junkie') return dmg;
+  if ((L.basic || L.charged) && G.tech.counterUntil>=G.time && !shieldGeneratorFor(br)) {
+    G.tech.counterUntil=-1;
+    CinemaFX.emit(bx,L.y,'electric','break');
+    dmg*=pathLvl('impact') && pathLvl('prism') ? 1.5 : 1.32;
+  }
+  // A long, underpowered late encounter gradually exposes its targets.
+  if (G.level>=19 && !G.daily && !G.rush && !G.trial) {
+    const elapsed=statsCur()?.t || 0;
+    const over=elapsed-(stageIdx(G.level)===2 ? 95 : 76);
+    if (over>0) dmg*=1+Math.min(.36,over*.012);
+  }
+  return dmg;
 }

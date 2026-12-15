@@ -476,6 +476,7 @@ window.addEventListener('keydown', e => {
   // THE VOYAGE owns the keyboard while it plays: Space / Enter / Esc skip it
   // (after a short dwell), M still toggles music, nothing else reaches play
   if (G.state === 'voyage') {
+    if (!e.repeat && e.code==='KeyH') acceptHunt();
     if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape')) skipVoyage();
     if (e.code === 'Space') e.preventDefault();
     if (e.code === 'KeyM') toggleMusic();
@@ -787,9 +788,11 @@ function upgradeLayout() {
     const route = rows ? { x: F.x, y: body.y + bodyH, w: F.w, h: routeH, rows, rowH: RH, cols: false, inset: true } : null;
     const meta = { x: F.x, y: sBot - railH, w: F.w, h: railH, inset: true };
     const cr = sTop - 6 - regionTop;
+    const compare = SKIN.id==='aetherfall' && G.mode==='junkie' && pilotInfo().id>0 && cr-ctxH>=99
+      ? {x:F.x,y:regionTop+ctxH,w:F.w,h:cr-ctxH} : null;
     return { stacked, short, n, forgeMenu, head, bar, reroll, confirm, tree, card, map: null, mode: 'keys', keys: true,
       show, hero, body, route, meta,
-      ctx: ctxH ? { x: F.x, y: regionTop + Math.max(0, (cr - ctxH) * 0.5), w: F.w, h: ctxH } : null };
+      compare, ctx: ctxH ? { x: F.x, y: regionTop + (compare ? 0 : Math.max(0, (cr - ctxH) * 0.5)), w: F.w, h: ctxH } : null };
   }
   if (stacked) {
     // THE SHOWCASE (2026-12-13): the upper band is ONE designed panel — the
@@ -1238,6 +1241,7 @@ function beginUpgradeInstallFx(icon, color, name, pathKey = null, tierIdx = 0, b
   // and drawn larger (drawUpgradeInstallFx reads the flag)
   const dur = big ? 3.4 : 2.4;
   G.upgradeFx = { icon, color, name, pathKey, tierIdx, t: dur, max: dur, big };
+  fieldSound('install');
 }
 // hand stays open minus the picked card — a single choose-2 event, never two
 // chained drafts. Returns true when it kept the player in the draft.
@@ -1570,7 +1574,11 @@ function onPress(x, y) {
   uiPressAt(x, y); // UI motion: records which control went down (presentation only)
   if (G.reveal) { revealSkip(); return; } // AFT-002: the reveal owns the tap
   if (G.tip) { tipPress(x, y); return; } // THE FIELD GUIDE owns the tap
-  if (G.state === 'voyage') { skipVoyage(); return; } // one tap skips the journey map
+  if (G.state === 'voyage') {
+    const button=voyageLayout().hunt;
+    if (button && inRect(x,y,button)) acceptHunt(); else skipVoyage();
+    return;
+  }
   if (G.prove) { skipProve(); return; } // …and one tap skips the proving shot
   if (G.state === 'ending') {
     const E = G.ending;
@@ -2044,6 +2052,7 @@ function fireAction(auto = false) {
     }
   }
   G.blasterCD = cd;
+  ventTap(auto);
   // AFT-023c: a tap that fires DIRECTLY while another tap is still queued
   // consumed the window the queued tap was waiting for — refresh the queued
   // tap's lifetime so the owed shot survives the new cooldown and releases
@@ -2266,6 +2275,7 @@ function primaryAction() {
 function tryMega() {
   if (G.state !== 'play' || G.megaT > 0 || G.mega < 1) return;
   G.megaT = megaDur(); G.mega = 0;
+  CinemaFX.emit(G.paddle.x,shipY(),attackElement(),'surge');
   statsMega();
   // the chosen path answers the transformation (light/dark skins): a radiant
   // gold or umbral violet shock rides the Mega activation

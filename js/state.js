@@ -526,7 +526,9 @@ function migrateCheckpoint(c) {
         pending: Math.max(0, Math.floor(+(at && at.pending) || 0)),
         presented: Math.max(0, Math.floor(+(at && at.presented) || 0)) || ranks,
       },
-      focus: Math.max(0, Math.min(3, Math.floor(+c.focus) || 0)) || 2,
+      focus: c.focus==null ? 2 : Math.max(0, Math.min(3, Math.floor(+c.focus) || 0)),
+      hunt: c.hunt && Number.isInteger(c.hunt.seed) && c.lvl>=4 && c.lvl<=25 && stageIdx(c.lvl)===0
+        ? {level:c.lvl,seed:c.hunt.seed>>>0,done:c.hunt.done===true} : null,
       reforgeUsed: !!c.reforgeUsed,
       skin: typeof c.skin === 'string' ? c.skin : 'pokemon',
       lives, livesMax: Math.max(lives, Math.floor(+c.livesMax) || 0),
@@ -561,7 +563,7 @@ function saveCheckpoint() {
     // v5 (AFT-009R): + attune / focus / reforgeUsed
     v: 5, skin: SKIN.id,
     attune: G.attune ? { level: G.attune.level, res: +G.attune.res.toFixed(2), pending: G.attune.pending, presented: G.attune.presented } : null,
-    focus: G.focus, reforgeUsed: !!G.reforgeUsed,
+    hunt:G.hunt ? {...G.hunt} : null, focus: G.focus, reforgeUsed: !!G.reforgeUsed,
     lvl: G.level, score: G.score, lives: G.lives, livesMax: G.livesMax, mode: G.mode,
     starter: G.starter, starterLvl: G.starterLvl,
     path: { ...G.path }, upg: { ...G.upg }, stacks: { ...G.stacks },
@@ -582,7 +584,7 @@ function clearCheckpoint() { RUN_CKPT = null; saveStore(storeKey('run'), null); 
 // the current skin's checkpoint/codex/medals/victories/best/daily/coach
 // state. Import NEVER writes an unknown key, NEVER writes a checkpoint that
 // fails migrateCheckpoint, and always snapshots a pre-import backup first.
-const EXPORT_SKIN_KEYS = ['run', 'best', 'victory', 'medals', 'dex', 'dexs', 'daily', 'jcoach', 'relicNotice', 'crests', 'rush', 'bosslog'];
+const EXPORT_SKIN_KEYS = ['run', 'best', 'victory', 'medals', 'dex', 'dexs', 'daily', 'jcoach', 'relicNotice', 'crests', 'rush', 'bosslog', 'splits'];
 const EXPORT_GLOBAL_KEYS = ['pkbrk-settings', 'pkbrk-music'];
 function exportBundle() {
   const keys = {};
@@ -674,7 +676,7 @@ function resumeRun() {
   SETTINGS.starter = SKIN.starterMon[c.starter] ? c.starter : 'none';
   if (PRESETS[c.preset]) SETTINGS.preset = c.preset;
   saveSettings();
-  resetRun(c.lvl, false);
+  resetRun(c.lvl, false, {resuming:true});
   // resetRun granted a random tree for the deep start — overwrite with the
   // REAL run state from the checkpoint
   G.score = c.score; G.lives = Math.max(1, c.lives);
@@ -701,6 +703,8 @@ function resumeRun() {
     G.secret.offered = Array.from({ length: 3 }, (_, i) => !!c.secret.offered?.[i] || !!c.secret.shards?.[i]);
     G.secret.completed = !!c.secret.completed;
   }
+  G.hunt=c.hunt ? {...c.hunt} : null;
+  applyHunt();
   G.secretUpg = Object.assign({ heart: false, lens: false, echo: false }, c.secretUpg);
   setAnnounce('swift', '#80d8ff', 'JOURNEY RESUMED',
     genFor(c.lvl).name + ' · WAVE ' + c.lvl + ' — WELCOME BACK', 3,
@@ -1028,7 +1032,7 @@ const MEDALS = (v => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {})
 const CRESTS = (v => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {})(loadStore(storeKey('crests'), '{}'));
 function crestRank(v) { return v === 'mastered' ? 3 : v === 'countered' ? 2 : v === 'clear' ? 1 : 0; }
 function awardCrest(realm, result) {
-  if (G.trial || G.daily || G.cheated) return false;
+  if (G.trial || G.daily || G.rush || G.cheated) return false;
   const key = realm + ':' + G.mode + ':' + SETTINGS.preset;
   if (crestRank(result) <= crestRank(CRESTS[key])) return false;
   CRESTS[key] = result;
@@ -1790,6 +1794,9 @@ function streamAetherfallRealm(rIdx2) {
   realmArtPrefetchTimer = setTimeout(flushAetherfallRealmPrefetch, 1200);
 }
 function buildLevel(lvl) {
+  CinemaFX.reset();
+  resetTechnique();
+  if(G.hunt?.level!==lvl) G.hunt=null;
   G.resultsStrip = null; G.quickPick = null; G.qpArm = null; // (pacing: nothing of the last stage's hand outlives it)
   G.bricks = []; G.powerups = []; G.lasers = []; G.missiles = []; G.enemyShots = [];
   G.relics = []; G.relicCount = 0; // a wave never inherits mid-flight relics
@@ -2977,7 +2984,8 @@ function buildLevel(lvl) {
   // buildLevel runs after every pick, and after knockout tree burns too).
   // Level 1 is stage 0 too, but migrateCheckpoint rejects lvl<4 BY DESIGN —
   // saving there wrote a checkpoint the game itself refused to read
-  if (!G.trial && stage === 0 && lvl >= 4) saveCheckpoint();
+  applyHunt();
+  if (!G.trial && !G.restoring && stage === 0 && lvl >= 4) saveCheckpoint();
 }
 
 // a fresh attack flight arrives after the main formation falls — pure
@@ -3268,7 +3276,9 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
       granted++;
     }
   }
-  buildLevel(startLevel);
+  G.hunt=null;
+  G.restoring=!!opts.resuming;
+  try { buildLevel(startLevel); } finally { G.restoring=false; }
   serve();
   if (trial || G.daily) {
     const encounterCards = [G.announce, ...G.announceQueue].filter(Boolean);
@@ -4244,8 +4254,9 @@ function enterNextStage() {
 function beginVoyage() {
   if (!voyageEligible()) return false;
   const to = regionIdx(G.level);
-  G.voyage = { from: Math.max(0, to - 1), to, t: 0, back: G.state, backT: G.stateT };
+  G.voyage = { offer:huntOffer(), from: Math.max(0, to - 1), to, t: 0, back: G.state, backT: G.stateT };
   G.state = 'voyage'; G.stateT = 0;
+  if(G.voyage.offer) a11yAnnounce('Press H to hunt a stronger marked enemy for a bonus. Space skips.',true);
   return true;
 }
 function updateVoyage(dt) {
@@ -4291,4 +4302,70 @@ function endingButtons() {
     spiral: { x: W / 2 - w - gap / 2, y, w, h },
     title: { x: W / 2 + gap / 2, y, w, h },
   };
+}
+
+// Optional map contracts use their own hash, leaving the campaign stream
+// and the default three-second voyage exactly where they were.
+function journeyRewards() {
+  return SKIN.id==='aetherfall' && !G.trial && !G.rush && !G.daily && !G.cheated;
+}
+function huntTarget(seed) {
+  const pool=G.bricks.filter(b=>!b.dead && !b.dormant && !b.friendly && !b.barrier &&
+    !b.isBoss && !b.subBoss && !b.crosser && !b.reinf && b.hp>0 && b.hp<90);
+  return pool[seed%pool.length];
+}
+function huntOffer() {
+  if (!journeyRewards() || stageIdx(G.level)!==0 || G.level<4 || G.level>25) return null;
+  const seed=hashSeed([G.runSeed || dailyDateKey(),G.level,G.mode].join('/'));
+  return huntTarget(seed) ? {seed,level:G.level,done:false} : null;
+}
+function huntLimit(h) { return (G.mode==='classic'?24:14)+(h.seed%3)*3; }
+function applyHunt() {
+  const h=G.hunt;
+  if(!h || h.done || !journeyRewards() || h.level!==G.level)return;
+  const target=huntTarget(h.seed);
+  if(!target || target.marked)return;
+  target.marked=true;
+  target.hp=target.maxHp=Math.ceil(target.hp*1.35)+1;
+}
+function acceptHunt() {
+  const V=G.voyage;
+  if (!journeyRewards() || G.state!=='voyage' || !V?.offer || V.t<VOYAGE_SKIP_DWELL) return false;
+  G.hunt=V.offer;
+  applyHunt();
+  saveCheckpoint();
+  endVoyage();
+  a11yAnnounce('Hunt accepted. Defeat the crowned enemy within '+huntLimit(G.hunt)+' seconds.',true);
+  return true;
+}
+function payHunt(br) {
+  const h=G.hunt;
+  if(!br.marked || !h || h.level!==G.level || h.done || !journeyRewards())return;
+  h.done=true;
+  if((statsCur()?.t||0)>huntLimit(h))return;
+  h.won=true;
+  const flawless=Object.keys(statsCur()?.dmgInBy||{}).length===0;
+  const bonus=flawless?900:500;
+  G.score+=bonus;
+  const focus=G.focus<3;
+  if(focus)G.focus++;
+  const label=(flawless?'FLAWLESS HUNT':'HUNT WON')+' +'+bonus+(focus?' · +1 FOCUS':'');
+  addFloater(W/2,shipY()-60,label,'#ffda73',14);
+  a11yAnnounce(label,true);
+}
+function recordJourneySplit(R) {
+  if(!journeyRewards() || !R || !(R.t>0))return;
+  R.techCount=G.tech?.count || 0;
+  R.huntWon=!!G.hunt?.won;
+  // Never call a resumed last round a record for an entire stage.
+  if(G.runStats?.levels?.some(l=>l.lv===R.lvl && l.knockout))return;
+  const key=R.lvl+'/'+G.mode+'/'+SETTINGS.preset+(G.hunt?'/hunt':'');
+  const raw=loadStore(storeKey('splits'),'{}');
+  const times=raw && typeof raw==='object' && !Array.isArray(raw)?raw:{};
+  const prev=Number(times[key]);
+  if(!(prev>0) || R.t<prev) {
+    times[key]=R.t;
+    saveStore(storeKey('splits'),times);
+    R.record=prev>0;
+  }
 }
