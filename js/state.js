@@ -3,9 +3,14 @@
 //  GAME STATE
 // ============================================================
 const MEGA_DUR = 5;      // Mega Evolution duration in seconds
+// Owner playtest 2026-12-16 (the Surge "doesn't last long enough to be worth
+// waiting for"): the FLIGHT game's Surge runs 2s longer at every tier (7/9/11s).
+// BREAKER and BLASTER keep 5/7/9 — the longer window there put the L27
+// BLASTER finale under its 40s floor and the L9 mode ratio over its 2.5 cap.
+const MEGA_FLIGHT_BONUS = 2;
 // skill-tree-aware caps (capstones raise them)
 function shieldCap() { return 3 + 2 * upgN('bulwark'); }
-function megaDur() { return (upgN('megaX') ? 9 : upgN('blaze') ? 7 : MEGA_DUR) + starterMod('megaDur', 0); }
+function megaDur() { return (upgN('megaX') ? 9 : upgN('blaze') ? 7 : MEGA_DUR) + (G.mode === 'junkie' ? MEGA_FLIGHT_BONUS : 0) + starterMod('megaDur', 0); }
 // ---- MEGA stays a button worth pressing (balance round 2026-07-21) ----
 // A flat ×1.25 was drowned out by late-region enemy HP (~×2.6 by the finale),
 // so the overdrive now scales on TWO axes: the JOURNEY (+12% bolt / +9% ball
@@ -70,7 +75,9 @@ const FINALE_WORK_MODE = {
   // (r5 1.2→1.25: the single-seed F-drift difficulty probe sits on a knife
   // edge at L15 — 1.2 and 1.3 read hard ≤ easy by one hit, 1.1 and 1.25
   // do not; the cell median is 60-61s at all four.)
-  junkie: [0.75, 0.75, 1, 1.3, 1.25, 1.25, 1.1, 1.15, 1.2],
+  // (r6 1.25→1.35, 2026-12-16: the longer Surge — 5→7s, owner playtest —
+  // put the L18 cell under its 50s floor at 48.9s; 1.35 reads 51.0s.)
+  junkie: [0.75, 0.75, 1, 1.3, 1.25, 1.35, 1.1, 1.15, 1.2],
 };
 // THE RING'S OWN WORK (balance fix, 2026-12-12; docs/ELEMENTS_PLAN.md "After
 // the merge"). On a five-element skin BLASTER's rescue orb is exact: the
@@ -3357,8 +3364,10 @@ function loadRushRecords() {
 // (balance fix, 2026-12-12: on a five-element skin BLASTER's realm-4 and
 // realm-9 Sovereigns carry more work — FINALE_WORK_MODE_RING — so its
 // records there are rev 2 as well; a skin without families keeps rev 1.)
-const RUSH_REV = { junkie: 2 };
-// (junkie 3: the merges' work above — records from before it are EARLIER BEST)
+const RUSH_REV = { junkie: 3 }; // rev 3 (2026-12-16): realm-6 flight work 1.25 → 1.35
+// (junkie 3: the merges' work above — records from before it are EARLIER BEST;
+// the ring already carried realm 6 at 1.35, so the shared row's move to 1.35
+// on 2026-12-16 changes nothing on a family skin)
 const RUSH_REV_RING = { blaster: 2, junkie: 3 };
 function rushRev(mode) {
   const m = mode || SETTINGS.mode;

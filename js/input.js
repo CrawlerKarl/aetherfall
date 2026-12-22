@@ -2107,7 +2107,9 @@ function fireAction(auto = false) {
   // HYPERNOVA's upper stages run dangerously hot — the +30% sustain is real,
   // but stage three cooks the barrel (the plan's declared limiter)
   const novaHeat = G.novaStage ? [1, 1.1, 1.25, 1.5][G.novaStage] : 1;
-  const heatRate = G.mode === 'junkie' ? (preset().heatBuild || 0.42) : 0.4;
+  // Owner playtest 2026-12-16 ("the cooldown comes up a little too fast"): flight heatBuild −0.02 per preset
+  // (normal 0.42 → 0.40) — sustained spam now overheats in ~9s instead of ~7.6s.
+  const heatRate = G.mode === 'junkie' ? (preset().heatBuild || 0.40) : 0.4;
   // OVERDRIVE runs the barrel half as hot — Mega is the one window where
   // holding the trigger is the intended play
   const megaCool = G.megaT > 0 ? 0.5 : 1;

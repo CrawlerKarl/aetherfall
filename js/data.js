@@ -910,7 +910,7 @@ const PATHS = {
     summary: 'FEWER, HEAVIER SHOTS · CHARGED HITS DETONATE', csummary: 'HEAVIER BALL · BIGGER HITS', tell: 'AMBER HEAVY-BOLT CORE', tiers: [
     { key: 'heavy',   icon: 'shell', name: 'HEAVY BOLT', cname: 'HEAVY CORE',
       desc: 'BALL 18% LARGER · BRICK DAMAGE +15%',
-      sdesc: 'BOLTS 30% WIDER · DAMAGE +15% · CHARGE BUILDS 35% FASTER',
+      sdesc: 'BOLTS 30% WIDER · DAMAGE +15% · CHARGE FILLS IN 0.8s',
       visual: 'AMBER HEAVY-BORE RING AROUND THE MUZZLE' },
     { key: 'demo',    icon: 'blast',   name: 'SPLASH CHARGE', cname: 'IMPACT CHARGE',
       desc: 'BALL BRICK DAMAGE +25%', sdesc: 'CHARGED SHOTS DETONATE — SPLASH DAMAGE AROUND THE HIT',
@@ -953,9 +953,9 @@ const PATHS = {
       see: 'EVERY HIT SENDS A GOLD MOTE TO THE MEGA METER' },
     { key: 'rally',     icon: 'star', name: 'RALLY MASTER',   desc: 'KILLS CHARGE MEGA · BARRIER +1 · RALLY SCORE +50%',
       sdesc: 'KILLS CHARGE MEGA ×2.5 · COMBO SCORE +50%', visual: 'GOLD KILL SPARKS ORBIT THE POWER RING' },
-    { key: 'blaze',     icon: 'fire', name: 'OVERDRIVE CORE', desc: 'MEGA LASTS 7s · FIRE BLASTS 35% LARGER',
+    { key: 'blaze',     icon: 'fire', name: 'OVERDRIVE CORE', desc: 'MEGA LASTS 2s LONGER · FIRE BLASTS 35% LARGER',
       visual: 'GOLD POWER VEINS RUN INTO THE PILOT SILHOUETTE' },
-    { key: 'megaX',     icon: 'mega', name: 'APEX MEGA',      desc: 'MEGA LASTS 9s · ATTACK DAMAGE +40%',
+    { key: 'megaX',     icon: 'mega', name: 'APEX MEGA',      desc: 'MEGA LASTS 4s LONGER · ATTACK DAMAGE +40%',
       visual: 'THE OVERDRIVE CORE GAINS A WHITE APEX CROWN' },
   ]},
   // AFT-007: the old pickup/score path is now a WEAPON — a returning relic
