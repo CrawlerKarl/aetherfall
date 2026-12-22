@@ -1286,7 +1286,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     // kill repeating what the HUD label already says
     if (!br.isBoss && comboMilestone(G.combo)) {
       const cc = comboColor(G.combo);
-      addFloater(br.bx + G.fx, br.by + G.fy - 30, 'COMBO x' + G.combo, cc, 20 + comboTierIdx(G.combo));
+      if (!SKIN.quietStages) addFloater(br.bx + G.fx, br.by + G.fy - 30, 'COMBO x' + G.combo, cc, 20 + comboTierIdx(G.combo));
       ringFx(br.bx + G.fx, br.by + G.fy, cc, 10, 78, 3, 0.42);
       SFX.comboUp(comboTierIdx(G.combo));
       G.comboTierT = 1; // HUD label flare (decays in update)
@@ -1299,7 +1299,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     sparkle(sx, sy, br.isBoss ? 16 : br.maxHp >= 3 ? 6 : 3, br.isBoss || br.maxHp >= 3);
     // Shooter bosses faint as bare legendaries; Brick Breaker boss bricks
     // fracture like the oversized blocks they are.
-    shatterBrick(br, br.bx + G.fx, br.by + G.fy,
+    if (!(br.flight && br.flight.free)) shatterBrick(br, br.bx + G.fx, br.by + G.fy,
       br.secretBoss || bareMon(br) || (br.isBoss && G.mode !== 'classic'));
     // shockwave pop on every kill — bigger for elites, arena-wide for a boss
     ringFx(br.bx + G.fx, br.by + G.fy, col, 6,
@@ -1455,6 +1455,7 @@ function flightPos(F, tAbs) {
   const th = (F.phase + t) * Math.PI * 2;
   const c = Math.cos(th), s = Math.sin(th);
   switch (F.kind) {
+    case 'skin': return SKIN.flightPath(F);
     case 'inf': // horizontal figure-eight
       return { x: F.cx + s * F.rx, y: F.cy + s * c * F.ry * 1.9 };
     case 'falls': // vertical figure-eight
@@ -5713,7 +5714,7 @@ function update(dt) {
   // within a band above the old paddle line. On touch the ship rides ~85px
   if (G.mode === 'junkie') {
     const bot = PADDLE_Y() + 8, top = PADDLE_Y() - SHIP_BAND;
-    const ty = Math.max(top, Math.min(bot, lastMouseY - (IS_TOUCH ? 85 : 0)));
+    const ty = SKIN.fixedShip && !G.finale && !G.gauntlet ? bot - (IS_TOUCH ? 30 : 0) : Math.max(top, Math.min(bot, lastMouseY - (IS_TOUCH ? 85 : 0)));
     G.shipYv += (ty - G.shipYv) * Math.min(1, dt * 14 * follow);
   } else G.shipYv = PADDLE_Y();
   G.invuln = Math.max(0, G.invuln - dt);
@@ -6524,6 +6525,7 @@ function update(dt) {
         // family the suite happened to fly was clean. Every settled flyer is
         // solved now. The warm-started, eased solve keeps rigid bodies rigid:
         // a static clash settles into a static offset, not a jostle.)
+        if (!br.dead && br.flight && br.flight.free) continue; // skin-authored spacing
         if (!br.dead && br.flight && br.flight.state >= 2 && !br.dive && !br.entry && !br.flight.entering) fl.push(br);
         // A rider that just LEFT the solver (its squad's maneuver ended)
         // still carries the offset the solver built. It used to be dropped

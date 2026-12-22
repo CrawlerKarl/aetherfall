@@ -81,9 +81,11 @@ function drawSkinChooser() {
       ctx.fillStyle = 'rgba(8,11,28,0.86)'; ctx.fillRect(art.x, art.y + art.h - barH, art.w, barH);
       ctx.fillStyle = accent; ctx.fillRect(art.x, art.y + art.h - barH, art.w, 2);
       ctx.restore();
-      const go = { w: c.w < 300 ? 0 : 74, h: 36 }, by = art.y + art.h - barH / 2, tx = art.x + 14, tw = art.w - 28 - (go.w ? go.w + 8 : 0);
-      fitLabel(S.brand, tx, by - (S.tag ? 10 : 0), { size: 22, min: 13, weight: 900, color: UI.ink, maxW: tw, align: 'left' });
-      if (S.tag) fitLabel(S.tag, tx, by + 15, { size: 11.5, min: 9, weight: 700, color: UI.sub, maxW: tw, align: 'left' });
+      const go = { w: c.w < 300 ? 0 : 74, h: 36 }, by = art.y + art.h - barH / 2, narrow = !go.w, side = narrow ? 8 : 14, tx = art.x + side, tw = art.w - side * 2 - (go.w ? go.w + 8 : 0);
+      fitLabel(S.brand, tx, by - (S.tag ? (narrow ? 16 : 10) : 0), { size: narrow ? 18 : 22, min: narrow ? 10 : 13, weight: 900, color: UI.ink, maxW: tw, align: 'left' });
+      // four editions side by side on a landscape phone: the tag takes two lines
+      if (S.tag && narrow) fitLabelWrap(S.tag, tx, by + 6, { size: 10, min: 9, weight: 700, color: UI.sub, maxW: tw, align: 'left', maxLines: 2 });
+      else if (S.tag) fitLabel(S.tag, tx, by + 15, { size: 11.5, min: 9, weight: 700, color: UI.sub, maxW: tw, align: 'left' });
       if (go.w) uiButton({ x: art.x + art.w - go.w - 12, y: by - go.h / 2, w: go.w, h: go.h }, 'PLAY', { primary: true, accent, size: 12 });
       uiPressGlow(c, 18, p);
       ctx.restore();

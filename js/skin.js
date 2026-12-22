@@ -33,6 +33,8 @@ const SKINS = {
   // adoptAetherfall(id, …) after aetherfall.js to fill it.
   kistorm: { id: 'kistorm', base: 'aetherfall', brand: 'KI STORM', edition: 'KI STORM EDITION',
     tag: 'MARTIAL ARTS SKY BATTLES', accent: '#ffa62b' },
+  junkyard: { id: 'junkyard', base: 'aetherfall', brand: 'ORBIT JUNKIE', edition: 'ORBIT JUNKIE EDITION',
+    tag: 'ALIENS, SPARKS, OPEN SPACE', accent: '#7dff5a' },
 };
 
 // The registry is SHIP-SHAPE at any membership: a build that registers only
@@ -72,9 +74,21 @@ function adoptAetherfall(id, own) {
 //   bolt(L) · enemyShot(s, kind, col, r, heading)   one projectile
 //   vista(realmIdx, rect, dim)             a world seen through a window (menus)
 //   flyer(id, x, y, size, t)               the hero in flight on a menu
+//   glaive(color) · drop(p)                baked canvas / one falling pickup
 //   (SKINS[id].cover(rect, t, barH), beside `art`, paints the edition's card in
 //   the skin chooser; it runs under ANY skin, so it may not read SKIN.)
-//   glaive(color) · drop(p)                baked canvas / one falling pickup
+//   alien(br, x, y)                        one free-flying enemy, whole body
+//   hud(BL)                                score, title and health in the top bar
+//   overlay()                              over the world and HUD, under menus
+//
+// SKIN.buildWave / spawnFlight / flightPath — a skin may AUTHOR the flight
+// game's ordinary waves (sim: deterministic). Its riders carry
+// flight.kind 'skin' + free: true and own their spacing (no solver).
+// SKIN.introMute (Set) — introduction-schedule keys that never open.
+// SKIN.fixedShip — the ship stays on the bottom line in ordinary waves.
+//   blade(color) → sprite for BLADE RING
+// SKIN.bareShip — no upgrade chips racked under the ship (the build strip has them).
+// SKIN.quietStages — no stage-name card, no big combo call-outs.
 function skinArt(hook) { return (SKIN.art && SKIN.art[hook]) || null; }
 
 // THE LAST WORD ON SCREEN. Lots of shared UI copy is a literal at its draw

@@ -288,8 +288,8 @@ function swooshSprite(col) { // one blade's trail: a tapering crescent of light 
 }
 // `R` = { x, y, r, n, at(i) → { a, ready 0..1 } } — play and the proving shot
 function drawRing(R, col, glow) {
-  const b = bladeSprite(col);
-  if (glow) {
+  const own = skinArt('blade'), b = own ? own(col) : bladeSprite(col);
+  if (glow && !own) {
     const s = swooshSprite(col), d = R.r * 160 / 66;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < R.n; i++) {

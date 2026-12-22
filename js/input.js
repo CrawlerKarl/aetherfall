@@ -2007,7 +2007,7 @@ function addWeaponHeat(amount) {
     G.overheat = OVERHEAT_DUR;
     G.fireBufT = 0; // AFT-023c: an overheat swallows the queued tap — no ghost shot after the lockout
     statsOverheat();
-    addFloater(G.paddle.x, shipY() - 44, 'OVERHEATED!', '#ff7043', 15);
+    if (!skinArt('hud')) addFloater(G.paddle.x, shipY() - 44, 'OVERHEATED!', '#ff7043', 15);
     noiseBurst(0.3, 0.09);
   }
 }

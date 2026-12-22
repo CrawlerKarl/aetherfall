@@ -3023,7 +3023,7 @@ function drawBricks() {
   lifeBuildWindup();
   const living = livingArtOn(), lifeShadowOn = living && effectsLevel() < 2;
   if (living) lifePrepass(); else lifePreMap.clear();
-  const ownActor = skinArt('actor');
+  const ownActor = skinArt('actor'), ownAlien = skinArt('alien');
   for (const br of G.bricks) {
     if (br.dead || br.dormant) continue;
     let x = br.bx + G.fx;
@@ -3065,6 +3065,7 @@ function drawBricks() {
     // Divers and once-dived (bare) blocks shattered their box too: NOTHING
     // attacks or flies as a full framed brick.
     if (bareMon(br)) {
+      if (ownAlien && ownAlien(br, x, y)) continue;
       let img2 = getSprite(br.poke.id, br.shiny);
       if (ownActor) img2 = ownActor(br, img2) || img2;
       ctx.save();
@@ -4089,7 +4090,7 @@ function drawPilotRig(x, py, preview = false) {
   // alternating left/right, angled slightly with the ship's tilt. One chip
   // per PATH/stack category keeps 24 icons from burying the pilot, and the
   // count preserves exact progression information.
-  if (!preview) {
+  if (!preview && !SKIN.bareShip) {
     const badges = [];
     for (const pk of PATH_KEYS) {
       const lvl = pathLvl(pk);
@@ -4163,7 +4164,7 @@ function drawPilotRig(x, py, preview = false) {
     ctx.beginPath(); ctx.arc(x, my, 16 * m, 0, Math.PI * 2); ctx.fill();
   }
   // blaster heat gauge rides below the exhaust — full bar = overheat lockout
-  if (!preview && (G.heat > 0.02 || G.overheat > 0)) {
+  if (!preview && !skinArt('hud') && (G.heat > 0.02 || G.overheat > 0)) { // (a skin's own HUD carries the gauge)
     const hw2 = 46, hy = py + s * 0.62 + 12;
     const hot = G.overheat > 0;
     ctx.globalAlpha = hot ? 0.55 + 0.4 * Math.abs(Math.sin(G.time * 8)) : 0.85;
@@ -7042,7 +7043,7 @@ function drawAnnounceStrip(a) {
         if (d < nd) { nd = d; near = { cx, cy, r }; }
       }
       // the leader leaves the card's lower edge under the medallion
-      const sx = mx, sy = near.cy > top + h ? top + h + 3 : top - 3;
+      const sx = mx, sy = near && near.cy > top + h ? top + h + 3 : top - 3;
       const L = near ? Math.hypot(near.cx - sx, near.cy - sy) : 0;
       if (near && L > near.r + 14) {
         const ux = (near.cx - sx) / L, uy = (near.cy - sy) / L;
@@ -8652,9 +8653,12 @@ function drawHUD() {
   ctx.save();
   ctx.translate(0, SAFE_T);
   ctx.textBaseline = 'middle';
-  const scoreR = drawHudScore(BL);
-  drawHudTitle(BL, scoreR);
-  drawPlayerHealthBar(BL);
+  const ownHud = skinArt('hud');
+  if (!(ownHud && ownHud(BL))) {
+    const scoreR = drawHudScore(BL);
+    drawHudTitle(BL, scoreR);
+    drawPlayerHealthBar(BL);
+  }
   // THE STATUS ROW
   const S = HUD_ROW = hudStatusLayout();
   if (S.combo) drawComboChip(S.combo, S);
@@ -14670,6 +14674,7 @@ function render() {
   drawZoneOverlay(); // AFT-001 (?zones) — zone bands + fitted-label bounds
   if (vignette) ctx.drawImage(vignette, 0, 0, W, H); // may be unset pre-boot
   if (G.state !== 'menu' && G.state !== 'dex' && G.state !== 'upgrade' && G.state !== 'results') drawHUD();
+  const ownOverlay = skinArt('overlay'); if (ownOverlay) ownOverlay();
   if (G.prove && !G.tip) drawProve(); // THE PROVING SHOT: over the held stage, under the pause sheet
   drawOverlays();
   if (G.state === 'menu' || G.state === 'dex') drawAnnounce(); // konami toast etc.

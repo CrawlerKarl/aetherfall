@@ -2483,7 +2483,8 @@ function buildLevel(lvl) {
     }
   }
   G.reinfBonus = 0;
-  if (junkie && !hasBoss) {
+  if (junkie && !hasBoss && SKIN.buildWave) SKIN.buildWave(lvl, p); // the skin authors its own waves
+  else if (junkie && !hasBoss) {
     const usable = W - margin * 2;
     // Space Junkie airspace: the flocks live HIGH. The floor starts around
     // 42% of the screen and only creeps down as the journey hardens — the
@@ -2826,6 +2827,8 @@ function buildLevel(lvl) {
     // card plays when it actually descends (round 2)
     G.bossIntro = G.gauntlet ? (junkie ? 2.8 : 0) : 1.6;
     SFX.roar();
+  } else if (junkie && SKIN.quietStages) {
+    SFX.regionIntro();
   } else if (stage === 0) {
     // REGION INTRO (Milestone 1): arriving in a region is a milestone beat —
     // an authored hero card (title + tagline + flavour) with its own sting,
@@ -2915,7 +2918,7 @@ function buildLevel(lvl) {
   if (G.mode === 'junkie' && lvl === 1 && !G.trial && !G.daily && !loadStore(storeKey('jcoach'), 0)) {
     G.jCoach = { step: 1, doneT: 0, moved: 0, lastX: null, lastY: null };
   }
-  if (G.mode === 'junkie' && lvl === 2) {
+  if (G.mode === 'junkie' && lvl === 2 && introOpen('armor', lvl)) {
     setAnnounce('shield', '#4dd0e1', 'SHELL ARMOR!',
       'NORMAL BOLTS BOUNCE OFF THE ARMORED ONES', 3.6,
       IS_TOUCH ? 'HOLD THE FIRE PAD TO CHARGE A SHOT'
@@ -3010,6 +3013,7 @@ function buildLevel(lvl) {
 // a fresh attack flight arrives after the main formation falls — pure
 // flyers, swooping in and going straight into a pattern (late-game only)
 function spawnReinforcement(roundRider) {
+  if (G.mode === 'junkie' && SKIN.spawnFlight) return SKIN.spawnFlight(roundRider);
   const lvl = G.level, rIdx = regionIdx(lvl), regionsIn = Math.floor((lvl - 1) / STAGES);
   const gen = genFor(lvl);
   const p = preset();
@@ -3984,7 +3988,7 @@ function cueActor(br, color, dur = 0.42) {
 // (drawEffMarks); a per-creature 0.14s gate stops auto-fire strobing it.
 // Presentation only: Math.random sparks, nothing the sim reads.
 function effMark(br, kind, color, x, y) {
-  if (!br || br.dead) return;
+  if (!br || br.dead || mutesMatchups()) return;
   const cx = br.bx + G.fx, cy = br.by + G.fy;
   if (x == null || y == null || !isFinite(x) || !isFinite(y)) { x = cx; y = cy; }
   const fresh = br.effFxT == null || br.effFxK !== kind || G.time - br.effFxT > 0.14;
@@ -4010,9 +4014,12 @@ function effMark(br, kind, color, x, y) {
   }
 }
 // the matchup WORDS teach once a run; after that the mark speaks alone
+// a reskin whose waves carry no element puzzle keeps the marks off them
+const mutesMatchups = () => !!(SKIN.introMute && SKIN.introMute.has('matchups'));
 function effTeach(key) {
   // once per RUN (was once a realm): the chevrons carry it after that, and
   // early play must not be a stream of notices (owner, 2026-12-12)
+  if (mutesMatchups()) return false;
   const k = key;
   if (!G.effTaught) G.effTaught = {};
   if (G.effTaught[k]) return false;
