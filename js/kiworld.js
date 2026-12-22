@@ -29,13 +29,25 @@
     const n = 5; for (let i = 0; i < n; i++) { const x0 = W * i / n, x1 = W * (i + 1) / n; q.quadraticCurveTo((x0 + x1) / 2, y - amp * (0.4 + r() * 1.2), x1, y + amp * (r() - 0.5) * 0.5); }
     q.lineTo(W, H); q.closePath(); q.fillStyle = c; q.fill();
   }
-  function ballTree(q, x, y, h, r, leaf, trunk) {
-    q.strokeStyle = INK; q.lineWidth = r * 0.36; trace(q, [[x, y], [x + r * 0.1, y - h]]); q.stroke(); q.strokeStyle = trunk; q.lineWidth = r * 0.2; q.stroke();
-    oval(q, x + r * 0.1, y - h, r, r * 0.92, leaf, r * 0.09); q.save(); q.beginPath(); q.ellipse(x + r * 0.1, y - h, r, r * 0.92, 0, 0, TAU); q.clip(); oval(q, x + r * 0.5, y - h + r * 0.4, r, r * 0.8, shade(leaf, -0.24), 0); oval(q, x - r * 0.3, y - h - r * 0.35, r * 0.4, r * 0.26, shade(leaf, 0.35), 0); q.restore();
+  function lampcap(q, x, y, h, r, cap) { // a giant marsh mushroom, lit from under its cap
+    halo(q, x, y - h, r * 3.4, '#ffd08a', 0.6);
+    poly(q, [[x - r * 0.16, y], [x - r * 0.3, y - h * 0.5, x - r * 0.12, y - h], [x + r * 0.16, y - h], [x + r * 0.02, y - h * 0.5, x + r * 0.22, y]], '#e8d8c0', r * 0.07);
+    poly(q, [[x - r, y - h], [x, y - h + r * 0.42, x + r, y - h], [x, y - h - r * 0.12, x - r, y - h]], '#ffe2a0', r * 0.06);
+    poly(q, [[x - r * 1.05, y - h], [x - r * 0.8, y - h - r * 1.15, x + r * 0.1, y - h - r * 1.1], [x + r * 0.9, y - h - r, x + r * 1.05, y - h], [x, y - h - r * 0.26, x - r * 1.05, y - h]], cap, r * 0.08);
+    for (const [i, j, k] of [[-0.5, 0.55, 0.14], [0.1, 0.8, 0.18], [0.55, 0.45, 0.12]]) oval(q, x + r * i, y - h - r * j, r * k, r * k * 0.8, '#ffe9c0', 0);
   }
-  function dome(q, x, y, r, wall, door) {
-    q.save(); q.beginPath(); q.rect(x - r * 2, y - r * 2, r * 4, r * 2); q.clip(); oval(q, x, y, r, r * 1.02, wall, r * 0.08); q.save(); q.beginPath(); q.ellipse(x, y, r, r * 1.02, 0, 0, TAU); q.clip(); oval(q, x + r * 0.75, y, r * 0.75, r * 1.2, shade(wall, -0.2), 0); q.restore();
-    oval(q, x - r * 0.1, y, r * 0.26, r * 0.42, door, r * 0.06); for (const m of [-0.6, 0.45]) oval(q, x + r * m, y - r * 0.5, r * 0.13, r * 0.13, '#8fe0ff', r * 0.05); q.restore();
+  function tent(q, x, y, r, c) { // a striped traveller's tent with a pennant
+    poly(q, [[x - r, y], [x - r * 0.3, y - r * 0.6, x, y - r * 1.2], [x + r * 0.3, y - r * 0.6, x + r, y]], c, r * 0.07); poly(q, [[x + r * 0.2, y], [x, y - r * 1.2], [x + r * 0.3, y - r * 0.6, x + r, y]], shade(c, -0.28), 0);
+    for (const k of [-0.62, 0.62]) poly(q, [[x + r * (k - 0.13), y], [x, y - r * 1.2], [x + r * (k + 0.13), y]], '#f2e2c0', 0); poly(q, [[x - r * 0.24, y], [x, y - r * 0.7], [x + r * 0.24, y]], '#3a2430', r * 0.05);
+    trace(q, [[x, y - r * 1.2], [x, y - r * 1.7]]); q.strokeStyle = INK; q.lineWidth = r * 0.08; q.stroke(); poly(q, [[x, y - r * 1.7], [x + r * 0.5, y - r * 1.55], [x, y - r * 1.4]], '#3a8a86', r * 0.05);
+  }
+  function wreck(q, x, y, u) { // a raider sky-barge, nose down in the sand
+    q.fillStyle = 'rgba(60,24,14,.4)'; q.beginPath(); q.ellipse(x + u * 2, y + u * 0.6, u * 11, u * 1.8, 0, 0, TAU); q.fill();
+    q.save(); q.translate(x, y); q.rotate(-0.16);
+    poly(q, [[-u * 7, -u * 0.4], [u * 7, -u * 2.6], [u * 9.5, -u * 5.4], [u * 2, -u * 4.6], [-u * 6, -u * 3.4]], '#5a3a4a', u * 0.3); poly(q, [[-u * 7, -u * 0.4], [u * 7, -u * 2.6], [u * 8.2, -u * 3.9], [-u * 6.6, -u * 1.8]], '#3e2836', 0);
+    for (const i of [-3.6, -0.6, 2.4]) oval(q, u * i, -u * (2.7 + i * 0.13), u * 0.55, u * 0.55, '#ffb35c', u * 0.16);
+    trace(q, [[0, -u * 4.4], [-u * 1.6, -u * 12]]); q.strokeStyle = INK; q.lineWidth = u * 0.6; q.stroke(); poly(q, [[-u * 1.5, -u * 11.6], [u * 5.6, -u * 9.6], [u * 3.4, -u * 8.4], [u * 5, -u * 6.6], [-u * 0.7, -u * 6]], '#a8323a', u * 0.26);
+    q.restore();
   }
   function tower(q, x, y, w, h, c, o = {}) {
     const r = rng((x * 13 + h * 7) | 0), d = shade(c, -0.3);
@@ -66,18 +78,18 @@
       for (const [x, w, h] of [[0.12, 0.28, 23], [0.58, 0.22, 17], [0.9, 0.3, 26], [-0.2, 0.3, 28]]) mesa(q, W * x, hz + u * 3, W * w, u * h, '#c9703c');
       q.fillStyle = vgrad(q, hz, H, [[0, '#e0a060'], [0.4, '#c47a42'], [1, '#6f3a22']]); q.fillRect(0, hz + u * 2, W, H);
       q.strokeStyle = 'rgba(80,34,18,.45)'; q.lineWidth = u * 0.24; const r = rng(4); for (let i = 0; i < 16; i++) { const x = r() * W, y = hz + u * 5 + r() * (H - hz); trace(q, [[x, y], [x + u * 4, y + u * 0.8], [x + u * 6, y - u * 0.4], [x + u * 9, y + u]]); q.stroke(); }
-      q.fillStyle = 'rgba(60,24,14,.4)'; q.beginPath(); q.ellipse(W * 0.2, hz + u * 9, u * 9, u * 1.9, 0, 0, TAU); q.fill(); oval(q, W * 0.2, hz + u * 7, u * 3.1, u * 3.1, '#ece6da', u * 0.3); oval(q, W * 0.2 - u * 0.5, hz + u * 6.6, u * 1.3, u * 1.3, '#d8342a', u * 0.24); // the landed pod
-      dome(q, W * 0.84, hz + u * 8, u * 4.6, '#f3ead2', '#6a4a30');
+      wreck(q, W * 0.2, hz + u * 9, u);
+      tent(q, W * 0.84, hz + u * 9, u * 3.6, '#c8505a'); tent(q, W * 0.95, hz + u * 11, u * 2.8, '#d8983a');
       for (const [x, y, s] of [[0.03, 20, 5], [0.95, 23, 7], [0.5, 30, 4]]) rock(q, W * x, hz + u * y, u * s, '#8d4a2a', (x * 99) | 0);
     },
-    (q, W, H, u, hz) => { // 2 EMERALD WORLD
-      for (const [x, y, r] of [[0.8, 0.17, 4.6], [0.16, 0.27, 2.2], [0.62, 0.09, 1.4]]) { halo(q, W * x, H * y, u * r * 3, '#eaffc4', 0.5); oval(q, W * x, H * y, u * r, u * r, '#e2ffc0', 0); }
-      for (const [x, w, h] of [[0.02, 0.2, 14], [0.78, 0.25, 19], [0.52, 0.13, 10]]) mesa(q, W * x, hz + u, W * w, u * h, '#5a9a80');
-      q.fillStyle = vgrad(q, hz, H, [[0, '#38bda8'], [1, '#0c5f6e']]); q.fillRect(0, hz, W, H); speckle(q, W, hz + u, H, 'rgba(225,255,235,.35)', 40, 7);
-      const isle = (x, y, w, c) => { q.fillStyle = shade(c, -0.35); q.beginPath(); q.ellipse(W * x, y + u * 1.8, W * w, u * 5.4, 0, 0, TAU); q.fill(); q.fillStyle = c; q.beginPath(); q.ellipse(W * x, y, W * w, u * 5, 0, 0, TAU); q.fill(); };
-      isle(0.04, hz + u * 8, 0.34, '#2f6ac4'); isle(0.98, hz + u * 10, 0.36, '#2d62b4'); isle(0.42, hz + u * 23, 0.24, '#2a5aa8');
-      for (const [x, y, h, r] of [[0.06, 7, 9.5, 2.7], [0.17, 8.6, 6, 1.9], [0.95, 9, 11, 3], [0.86, 12, 6.5, 2], [0.37, 22, 8, 2.3]]) ballTree(q, W * x, hz + u * y, u * h, u * r, '#3b7ad6', '#8a6a44');
-      dome(q, W * 0.74, hz + u * 11, u * 3.6, '#f1ead6', '#53402c');
+    (q, W, H, u, hz) => { // 2 LANTERN MARSH — dusk water under giant lit mushrooms
+      halo(q, W * 0.26, H * 0.2, u * 20, '#ffd8b0', 0.45); oval(q, W * 0.26, H * 0.2, u * 3.6, u * 3.6, '#ffe9d0', 0); oval(q, W * 0.26 + u * 1.5, H * 0.2 - u * 0.6, u * 3.2, u * 3.2, '#22305a', 0);
+      hill(q, W, hz - u * 6, u * 7, '#3a4a78', 21, H); hill(q, W, hz - u * 1.5, u * 5, '#2a3a5c', 22, H);
+      q.fillStyle = vgrad(q, hz, H, [[0, '#c88a86'], [0.2, '#3f5a78'], [1, '#101c30']]); q.fillRect(0, hz + u * 2, W, H); speckle(q, W, hz + u * 3, H, 'rgba(255,214,150,.4)', 46, 7);
+      const bank = (x, y, w, c) => poly(q, [[W * (x - w), y + u * 5], [W * (x - w * 0.6), y - u * 1.4, W * x, y], [W * (x + w * 0.6), y - u * 1.2, W * (x + w), y + u * 5], [W * x, y + u * 9, W * (x - w), y + u * 5]], c, 0);
+      bank(0.02, hz + u * 8, 0.34, '#2f4a44'); bank(1, hz + u * 10, 0.38, '#2a443f'); bank(0.4, hz + u * 27, 0.26, '#1f3632');
+      for (const [x, y, h, r, c] of [[0.05, 11, 15, 5, '#c8485a'], [0.19, 11.5, 7, 2.8, '#d8683a'], [0.94, 13, 19, 6, '#8a4ab0'], [0.8, 15, 9, 3.4, '#c8485a'], [0.35, 30, 7, 3, '#d8683a'], [0.45, 31, 4, 1.8, '#8a4ab0']]) lampcap(q, W * x, hz + u * y, u * h, u * r, c);
+      const r = rng(9); for (let i = 0; i < 26; i++) { const x = r() < 0.5 ? r() * W * 0.24 : W - r() * W * 0.26, y = hz + u * (13 + r() * 6); trace(q, [[x, y], [x + u * 0.4, y - u * 3, x + u * (r() - 0.3) * 2, y - u * (4 + r() * 3)]]); q.strokeStyle = '#4a6a52'; q.lineWidth = u * 0.3; q.stroke(); }
     },
     (q, W, H, u, hz) => { // 3 TOURNAMENT ISLE — sunset over the sea
       halo(q, W * 0.5, hz - u * 4, u * 34, '#ffe9a0', 0.8); oval(q, W * 0.5, hz - u * 3, u * 6, u * 6, '#fff3c0', 0);
@@ -121,12 +133,16 @@
       q.strokeStyle = 'rgba(140,255,200,.22)'; q.lineWidth = u * 0.2; for (let i = -6; i <= 6; i++) { trace(q, [[W * 0.5 + i * W * 0.07, hz + u * 4], [W * 0.5 + i * W * 0.34, H]]); q.stroke(); } for (let i = 0; i < 7; i++) { const y = hz + u * 4 + i * i * u * 0.8; trace(q, [[0, y], [W, y]]); q.stroke(); }
       const g = u * 7; halo(q, W * 0.5, hz + u * 14, g * 2.4, '#7affc0', 0.55); q.strokeStyle = '#b8ffe0'; q.lineWidth = u * 0.4; for (const k of [1, 0.66]) { q.beginPath(); q.ellipse(W * 0.5, hz + u * 14, g * k * 1.7, g * k * 0.5, 0, 0, TAU); q.stroke(); }
     },
-    (q, W, H, u, hz) => { // 7 THE OTHERWORLD — the long road through golden cloud
-      halo(q, W * 0.3, H * 0.24, u * 24, '#fff6c0', 0.7); planet(q, W * 0.8, H * 0.2, u * 5.4, '#7ac86a'); ballTree(q, W * 0.8, H * 0.2 - u * 5, u * 3, u * 1.8, '#ff9ac0', '#8a5a3a');
-      const r = rng(77); for (let j = 0; j < 7; j++) { const y = hz + u * (j * 5.6 - 1), c = ['#ffe7b0', '#ffdc94', '#ffd07a', '#f7bd66', '#eeab58', '#dc9450', '#c07c4a'][j]; for (let i = 0; i < 8; i++) cloud(q, W * i / 7 + (r() - 0.5) * u * 8, y + r() * u * 2, u * (0.13 + j * 0.018), c, 1); q.fillStyle = c; q.fillRect(0, y + u * 1.6, W, H); }
-      const road = [[W * 0.36, hz], [W * 0.95, hz + u * 4, W * 0.62, hz + u * 8], [W * 0.02, hz + u * 13, W * 0.3, hz + u * 21], [W * 0.86, hz + u * 28, W * 0.7, H + u * 4]]; // it narrows with distance
-      for (const [i, w] of [[0, 1.6], [1, 3.4], [2, 6.6]]) { const seg = [[...road[i].slice(-2)], road[i + 1]]; q.lineCap = 'round'; for (const [c, k, dy] of [['#8a4a4a', 1.3, 0.9], ['#ffe9c8', 1, 0], ['#e07a5a', 0.16, 0]]) { q.save(); q.translate(0, u * dy * w * 0.22); trace(q, seg); q.strokeStyle = c; q.lineWidth = u * w * k; q.stroke(); q.restore(); } }
-      for (let i = 0; i < 9; i++) cloud(q, r() * W, hz + u * (9 + r() * 26), u * 0.14, '#fff0cc', 0.75);
+    (q, W, H, u, hz) => { // 7 THE OTHERWORLD — a lantern stair climbing to a gate in the clouds
+      halo(q, W * 0.5, hz - u * 12, u * 34, '#fff6c0', 0.8);
+      const r = rng(77), bank = (j0, j1) => { for (let j = j0; j < j1; j++) { const y = hz + u * (j * 5.6 - 1), c = ['#f0c8e0', '#e0a8d0', '#c88ac0', '#a870b0', '#8a5a9c', '#6a4684', '#4e346a'][j]; for (let i = 0; i < 8; i++) cloud(q, W * i / 7 + (r() - 0.5) * u * 8, y + r() * u * 2, u * (0.13 + j * 0.018), c, 1); q.fillStyle = c; q.fillRect(0, y + u * 1.6, W, H); } };
+      bank(0, 2);
+      const g = u * 9, gy = hz + u * 2; for (const m of [-1, 1]) poly(q, [[W / 2 + m * g * 0.62, gy], [W / 2 + m * g * 0.54, gy - g * 1.7], [W / 2 + m * g * 0.76, gy - g * 1.7], [W / 2 + m * g * 0.86, gy]], '#7a3a6a', u * 0.24);
+      poly(q, [[W / 2 - g * 1.2, gy - g * 1.95], [W / 2, gy - g * 1.62, W / 2 + g * 1.2, gy - g * 1.95], [W / 2 + g, gy - g * 1.6], [W / 2, gy - g * 1.4, W / 2 - g, gy - g * 1.6]], '#a84a78', u * 0.24);
+      bank(2, 7);
+      for (let i = 0; i < 22; i++) { const t = (i / 21) ** 1.8, y = gy + (H - gy) * t, w = u * (4 + 24 * t), h = u * (0.7 + 3.6 * t); q.fillStyle = shade('#e8d4e8', -0.1 - (i % 2) * 0.05); q.fillRect(W / 2 - w, y, w * 2, h); q.fillStyle = '#8a6a9a'; q.fillRect(W / 2 - w, y + h * 0.62, w * 2, h * 0.5);
+        if (i % 3 === 1) for (const m of [-1, 1]) { const x = W / 2 + m * (w + u * (0.6 + t)), k = u * (0.5 + 1.5 * t); halo(q, x, y - k, k * 4, '#ffd08a', 0.7); poly(q, [[x - k * 0.7, y], [x - k * 0.9, y - k * 1.6], [x, y - k * 2.3], [x + k * 0.9, y - k * 1.6], [x + k * 0.7, y]], '#ffc05a', k * 0.16); } }
+      for (let i = 0; i < 6; i++) cloud(q, (i % 2 ? 0.88 : 0.08) * W + r() * u * 6, hz + u * (12 + r() * 22), u * 0.15, '#f4d8ee', 0.6);
     },
     (q, W, H, u, hz) => { // 8 THE GRAND ARENA
       const r = rng(88), cols = ['#ff7a8e', '#ffd166', '#8ad0ff', '#f4efe0', '#b48aff', '#7ae0a0'];
@@ -317,8 +333,10 @@
     else if (k === 'pokeball') cv = baked('dr_b' + (pu.shiny ? 1 : 0), 60, 60, q => stoneArt(q, 30, 14, pu.shiny ? '#ffd23c' : '#2fd6b4', 1));
     else if (k === 'element') cv = baked('dr_e' + pu.p.t, 60, 60, q => { halo(q, 30, 30, 29, c, 0.8); oval(q, 30, 30, 15, 15, c, 2.4); oval(q, 27, 27, 10, 10, shade(c, 0.35), 0); drawGlyph(q, typeGlyph(pu.p.t), 30, 30, 8, INK); });
     else if (k === 'heal') cv = baked('dr_h', 60, 60, q => { halo(q, 30, 30, 28, '#8aff7a', 0.7); q.translate(30, 30); q.rotate(-0.5); poly(q, [[-16, 0], [-15, -12, 0, -8], [15, -12, 16, 0], [13, 12, 0, 9], [-13, 12, -16, 0]], '#6fd04a', 2.6); oval(q, -5, -4, 6, 2.6, '#d2ffb0', 0, -0.2); });
-    else cv = baked('dr_' + k + c, 60, 60, q => { // a capsule: white cap, coloured body, icon window
-      halo(q, 30, 30, 29, c, 0.6); q.beginPath(); q.roundRect(17, 9, 26, 42, 13); q.fillStyle = '#f6f2e6'; q.fill(); q.save(); q.clip(); q.fillStyle = c; q.fillRect(10, 30, 40, 30); q.fillStyle = 'rgba(20,10,40,.22)'; q.fillRect(35, 0, 20, 60); q.restore(); q.strokeStyle = INK; q.lineWidth = 2.6; q.stroke(); trace(q, [[17, 30], [43, 30]]); q.stroke(); oval(q, 30, 30, 9.6, 9.6, '#1d1836', 2); drawGlyph(q, pu.p.icon, 30, 30, 6.4, '#ffffff'); });
+    else cv = baked('dr_' + k + c, 60, 60, q => { // a woven charm: knotted cord, faceted token, icon window
+      halo(q, 30, 30, 29, c, 0.6); trace(q, [[30, 8], [24, 2, 30, 2], [36, 2, 30, 8]]); q.strokeStyle = INK; q.lineWidth = 5; q.stroke(); q.strokeStyle = '#f2e2c0'; q.lineWidth = 2.4; q.stroke();
+      poly(q, [[30, 8], [47, 18], [47, 40], [30, 51], [13, 40], [13, 18]], c, 2.6); poly(q, [[30, 8], [47, 18], [47, 40], [30, 51], [30, 30]], shade(c, -0.3), 0); poly(q, [[30, 8], [13, 18], [30, 26], [47, 18]], shade(c, 0.4), 0);
+      oval(q, 30, 30, 10.4, 10.4, '#1d1836', 2); drawGlyph(q, pu.p.icon, 30, 30, 6.8, '#ffffff'); });
     blit(cv, 0, 0); return true;
   }
   function vista(r, R, dim) { // cover-fit, keeping the horizon in view

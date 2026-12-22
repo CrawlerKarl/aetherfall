@@ -26,7 +26,14 @@ function skinChooserDue() {
   return !skinChooserSeen();
 }
 function openSkinChooser() { G.state = 'menu'; menuPage = 'skins'; vaultOpen = advOpen = trialOpen = false; }
-function closeSkinChooser() { skinChooserSeen(true); menuPage = 'modes'; }
+function closeSkinChooser() { skinChooserSeen(true); landOnEdition(); }
+// where an edition opens (owner, 2026-12-22: "take me straight to the screen
+// when I do the Dragon Ball Z one"): a short cast goes straight to its heroes,
+// where one tap starts the fight; the others open on their title
+function landOnEdition() {
+  menuPage = 'modes';
+  if (SKIN.quickPicks) openSetupFor('junkie');
+}
 function pickSkin(id) {
   if (!SKINS[id]) return;
   skinChooserSeen(true);
@@ -116,3 +123,4 @@ SKINS.aetherfall.cover = (() => {
 })();
 
 if (skinChooserDue()) openSkinChooser();
+else if (SKIN.quickPicks && !window.__SUITE && !new URLSearchParams(location.search).has('dev')) landOnEdition();

@@ -9909,7 +9909,7 @@ function drawDioStarfighter(mode, r, t, hero) {
   const ps = hero ? Math.max(56, Math.min(184, r.w * 0.44, r.h * 0.34)) : Math.max(34, Math.min(112, r.w * 0.3, r.h * 0.3));
   const sy0 = r.y + r.h * 0.8;
   const shipX = tt => cx + Math.sin(tt * 0.9) * r.w * 0.24 + Math.sin(tt * 2.1) * r.w * 0.03;
-  const starter = SKIN.starterMon[SETTINGS.starter] ? SETTINGS.starter : null;
+  const starter = SKIN.starterMon[quickStarter()] ? quickStarter() : null;
   const boltCol = starter ? TYPE_COLORS[starter] : '#9fe8ff';
   // the player's volley: spawned every P seconds from where the ship WAS
   const P = 0.34, FL = 0.5, muzzle = sy0 - ps * 0.42;
@@ -10185,6 +10185,17 @@ function drawVault() {
 // HERO card: the flight game's live diorama as large as the screen allows,
 // its recipe line, the journey strip, and the action row. The utilities sit
 // in one quiet row; the unlabelled square at its end opens the vault.
+// who flies when PLAY is tapped, and the door to changing it
+function drawHomePick(r) {
+  const V = vesselCopy(quickStarter()), cp = uiHit(r, 12);
+  uiPanel(r.x, r.y, r.w, r.h, { accent: V.col, sel: true, r: 12 });
+  const id = menuStarfighterPilot(UIM.now).id;
+  homeSprite(id, r.x + 24, r.y + r.h / 2, 38, 1);
+  const tx = r.x + 48, tw = r.w - 58, pre = PRESETS[SETTINGS.preset];
+  fitLabel(V.name, tx, r.y + r.h * 0.34, { size: 13, min: 9, weight: 800, color: UI.ink, maxW: tw, align: 'left' });
+  fitLabel('CHANGE' + (pre && pre.label ? '  ·  ' + lex(pre.label) : ''), tx, r.y + r.h * 0.7, { size: 9.5, min: 8, weight: 700, color: UI.sub, maxW: tw, align: 'left' });
+  uiPressGlow(r, 12, cp);
+}
 function drawHomeHero(L, mode, st) {
   const r = L.hero, T = L.text, en = uiEnter(st - 0.06, 0.34);
   const a0 = ctx.globalAlpha;
@@ -10196,6 +10207,7 @@ function drawHomeHero(L, mode, st) {
   uiInset(L.dio, 12);
   uiSheen(r, cr);
   uiPressGlow(r, cr, cp);
+  drawHomePick(L.pick);
   const copy = HOME_COPY[mode.key] || { recipe: mode.mechanic, line: '' };
   const left = L.stacked, ax = T.x, lvl = RUN_CKPT ? RUN_CKPT.lvl : 1, ri = regionIdx(lvl);
   const rw = (SKIN.strings && SKIN.strings.regionWord) || 'REGION';
@@ -10326,7 +10338,7 @@ function drawMenu() {
 const MODE_MASCOTS = { classic: 74, blaster: 9 };
 const MENU_PILOT_ROTATION = [25, 4, 7, 1, 137];
 function menuStarfighterPilot(t) {
-  const chosen = SKIN.starterMon[SETTINGS.starter];
+  const chosen = SKIN.starterMon[quickStarter()];
   if (chosen) return { id: chosen.ids[0], name: chosen.names[0].toUpperCase(), chosen: true };
   const i = SETTINGS.reduceFlash ? 0 : Math.floor(t / 3.6) % MENU_PILOT_ROTATION.length;
   const id = MENU_PILOT_ROTATION[i];
@@ -10403,12 +10415,12 @@ function drawSetupHeader(L, mode) {
     maxW: L.twoCol ? Math.max(80, L.stepBar.x - W / 2) * 2 - 24 : W - 2 * (L.back.x + L.back.w + 8) });
   // the two-segment step bar + its caption
   const sb = L.stepBar, sg = 6, segW = (sb.w - sg) / 2;
-  for (let i = 0; i < 2; i++) {
+  if (!SKIN.quickPicks) for (let i = 0; i < 2; i++) {
     roundRect(sb.x + i * (segW + sg), sb.y, segW, sb.h, sb.h / 2);
     ctx.fillStyle = i < step ? mode.accent : 'rgba(255,255,255,0.1)'; ctx.fill();
   }
   // (the two-segment bar above already says which step this is)
-  const cap = step === 1 ? 'CHOOSE YOUR ' + SKIN.strings.partnerWord : 'CHOOSE YOUR CHALLENGE';
+  const cap = SKIN.quickPicks && L.picks ? 'TAP A ' + SKIN.strings.partnerWord + ' TO START' : step === 1 ? 'CHOOSE YOUR ' + SKIN.strings.partnerWord : 'CHOOSE YOUR CHALLENGE';
   if (L.twoCol) fitLabel(cap, sb.x + sb.w, sb.y - 11, { size: 9.5, min: 8, weight: 800, color: UI.sub, maxW: sb.w + 60, align: 'right' });
   else fitLabel(cap, W / 2, L.sectionY, { size: L.short ? 10 : 11.5, min: 8.5, weight: 800, color: UI.ink, maxW: L.contentW });
 }
@@ -10556,7 +10568,9 @@ function drawSetupTile(r, key, label, sel, hov, compact) {
     color: sel ? UI.ink : hov ? UI.ink : UI.sub });
 }
 function drawPilotSetup(L, mode) {
-  drawVesselHero(L.hero, SETTINGS.starter, { neutral: true, effect: true, evo: W >= 560 }); // phones: fewer words
+  let shown = SETTINGS.starter; // a mouse previews the hero it is over
+  if (L.picks && !IS_TOUCH) heroPicks().forEach((A, i) => { if (inRect(mouseX, lastMouseY, L.starter(i))) shown = A.key; });
+  drawVesselHero(L.hero, shown, { neutral: true, effect: true, evo: W >= 560 }); // phones: fewer words
   const roster = skinStarters();
   if (L.picks) {
     if (L.tab) SKIN.pickTabs.names.forEach((n, i) => {
@@ -10568,7 +10582,7 @@ function drawPilotSetup(L, mode) {
     });
     // a short cast: one row of tall portraits, each with its part in the story
     heroPicks().forEach((A, i) => {
-      const r = L.starter(i), col = TYPE_COLORS[A.key], sel = SETTINGS.starter === A.key, hov = !IS_TOUCH && inRect(mouseX, lastMouseY, r);
+      const r = L.starter(i), col = TYPE_COLORS[A.key], sel = shown === A.key, hov = !IS_TOUCH && inRect(mouseX, lastMouseY, r);
       const roomy = r.h >= 96, nameY = r.y + r.h - (roomy ? L.tab ? 30 : 27 : 11), sp = Math.min(r.w * 1.3, nameY - r.y - (L.tab ? 18 : 8));
       uiPanel(r.x, r.y, r.w, r.h, { r: 12, accent: sel ? col : null, sel, lift: sel || hov, soft: !sel && !hov,
         fill: sel ? mixHex(col, '#070b1e', 0.78) : undefined, bar: sel ? 'top' : null });
@@ -10627,6 +10641,11 @@ function drawPilotSetup(L, mode) {
     const junk = SETTINGS.mode === 'junkie';
     uiButton(r, junk ? 'FLY SOLO' : 'NO ' + SKIN.strings.partnerWord, { accent: sel ? UI.ink : UI.sub, size: 12 });
     if (sel) { roundRect(r.x, r.y, r.w, r.h, 12); ctx.lineWidth = 1.8; ctx.strokeStyle = UI.ink; ctx.stroke(); }
+  }
+  if (SKIN.quickPicks) {
+    if (L.resume) uiButton(L.resume, '▶  CONTINUE', { primary: true, accent: mode.accent, size: 15, sub: L.resume.h >= 50 ? genFor(RUN_CKPT.lvl).name : null });
+    uiButton(L.next, L.resume ? 'DIFFICULTY' : 'DIFFICULTY  ·  ' + DIFFICULTY_UI[SETTINGS.preset].name, { accent: UI.sub, size: 12.5 });
+    return;
   }
   uiButton(L.next, 'CONTINUE   ›', { primary: true, accent: mode.accent, size: 16 });
 }

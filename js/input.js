@@ -1567,8 +1567,17 @@ async function shareDailyResult() {
     G.shareToast = 2.2;
   } catch (e) { /* cancelled share sheet: keep the summary open */ }
 }
-// Choose a game and walk straight into its vessel selection (the home hero
-// for the flight game, a vault card for the other two).
+// PLAY goes straight into the fight (owner, 2026-12-22): the last vessel, oath
+// and difficulty, or the recommended vessel for a first visit. Nothing is asked.
+function quickPlay(modeKey) {
+  vaultOpen = false;
+  SETTINGS.mode = modeKey;
+  SETTINGS.starter = quickStarter();
+  if (SKIN.affinities && !SETTINGS.affinity) SETTINGS.affinity = 'none'; // fly unsworn
+  saveSettings();
+  resetRun(); SFX.uiLaunch();
+}
+// The hero chip: choose a vessel, a difficulty or a practice trial first.
 function openSetupFor(modeKey) {
   vaultOpen = false;
   SETTINGS.mode = modeKey; saveSettings();
@@ -1878,6 +1887,7 @@ function onPress(x, y) {
       }
       if (setupStep === 'pilot') {
         const roster = heroPicks() || skinStarters();
+        if (L.resume && inRect(x, y, L.resume)) { resumeRun(); SFX.uiLaunch(); return; }
         if (L.tab) for (let i = 0; i < SKIN.pickTabs.names.length; i++) {
           if (inRect(x, y, L.tab(i))) { if (i !== SKIN.pickTabs.at) SKIN.pickTabs.choose(i); SFX.uiToggle(); return; }
         }
@@ -1889,7 +1899,12 @@ function onPress(x, y) {
           if (inRect(x, y, L.browse)) { pilotBrowseAll = true; SFX.uiOpen(); return; }
         } else {
           for (let i = 0; i < roster.length; i++) {
-            if (inRect(x, y, L.starter(i))) { SETTINGS.starter = roster[i].key; saveSettings(); SFX.uiSelect(); return; }
+            if (inRect(x, y, L.starter(i))) {
+              SETTINGS.starter = roster[i].key; saveSettings();
+              if (SKIN.quickPicks) quickPlay(SETTINGS.mode); // a short cast: the pick IS the launch
+              else SFX.uiSelect();
+              return;
+            }
           }
         }
         if (L.none && inRect(x, y, L.none)) { SETTINGS.starter = 'none'; saveSettings(); SFX.uiSelect(); return; }
@@ -1932,7 +1947,8 @@ function onPress(x, y) {
       return;
     }
     // PAGE 1 — THE HOME SCREEN IS ONE GAME (2026-12-11). The hero card (and
-    // its PLAY) opens the flight game's setup; CONTINUE resumes a saved
+    // its PLAY) starts the flight game at once; the chip in its corner opens
+    // vessel and difficulty; CONTINUE resumes a saved
     // journey; the quiet square opens THE VAULT, where BREAKER, BLASTER and
     // the daily run live.
     const L = menuLayout();
@@ -1941,7 +1957,7 @@ function onPress(x, y) {
       if (inRect(x, y, V.close) || !inRect(x, y, V.panel)) { vaultOpen = false; SFX.uiClose(); return; }
       if (inRect(x, y, V.daily)) { vaultOpen = false; startDailyRun(); SFX.uiLaunch(); return; }
       for (let i = 0; i < V.modes.length; i++) {
-        if (inRect(x, y, V.card(i))) { openSetupFor(V.modes[i]); return; }
+        if (inRect(x, y, V.card(i))) { quickPlay(V.modes[i]); return; }
       }
       return;
     }
@@ -1952,8 +1968,13 @@ function onPress(x, y) {
     if (inRect(x, y, L.vault)) { vaultOpen = true; SFX.uiOpen(); return; }
     if (inRect(x, y, dexBtnGeom())) { G.state = 'dex'; dexScroll = 0; dexTab = 'grid'; dossierDetail = null; SFX.uiOpen(); return; }
     if (inRect(x, y, L.adv)) { advOpen = true; SFX.uiOpen(); return; }
-    // the whole hero card is one door: one tap, one decision, Back to change it
-    if (inRect(x, y, L.hero)) { openSetupFor('junkie'); return; }
+    if (inRect(x, y, L.pick)) { openSetupFor('junkie'); return; }
+    if (inRect(x, y, L.play)) { quickPlay('junkie'); return; }
+    // the rest of the card is the primary action: resume a saved journey, else play
+    if (inRect(x, y, L.hero)) {
+      if (L.resume) { resumeRun(); SFX.uiLaunch(); } else quickPlay('junkie');
+      return;
+    }
     return;
   }
   if (paused) { // pause screen is modal: cheats, quit, else click resumes
@@ -2292,11 +2313,11 @@ function primaryAction() {
     if (!advOpen && !trialOpen && !vaultOpen) {
       if (menuPage === 'skins') { SFX.uiSelect(); closeSkinChooser(); return; }
       if (menuPage === 'setup') {
-        if (setupStep === 'pilot') setupStep = 'difficulty';
+        if (setupStep === 'pilot' && SKIN.quickPicks) quickPlay(SETTINGS.mode);
+        else if (setupStep === 'pilot') setupStep = 'difficulty';
         else resetRun();
       } else {
-        SETTINGS.mode = 'junkie'; saveSettings();
-        setupStep = 'pilot'; menuPage = 'setup';
+        if (RUN_CKPT) { resumeRun(); SFX.uiLaunch(); } else quickPlay('junkie');
       }
     }
     return;
