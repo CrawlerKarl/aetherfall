@@ -1572,7 +1572,7 @@ function musicTick() {
 // A volley or chain that lands on a single tick plays only one elemental note.
 const FIELD_NOTES = {ember:329.63,grove:392,stone:196,storm:493.88,tide:293.66};
 function fieldSound(kind,element) {
-  if(SKIN.id!=='aetherfall'||!(SETTINGS.sfx>0))return;
+  if(!aetherRules()||!(SETTINGS.sfx>0))return;
   if(kind==='break'){
     if(!G.tech || (G.tech.soundAt??-1)>G.time)return;
     const fam=typeFamily(element);

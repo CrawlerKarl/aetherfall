@@ -401,7 +401,7 @@ function uiSurfaceKey() {
   return st;
 }
 function uiSurfaceRank(k) {
-  return k === 'live' ? 4 : k.startsWith('menu:modes') ? 0 : k.startsWith('dex') ? 1
+  return k === 'live' ? 4 : k.startsWith('menu:modes') ? 0 : k === 'menu:skins' ? 0.5 : k.startsWith('dex') ? 1
     : k.startsWith('menu:setup:pilot:all') ? 1.5 : k.startsWith('menu:setup:pilot') ? 1 : k.startsWith('menu') ? 2
     : k === 'results' ? 5 : k === 'ceremony' ? 5.5 : k.startsWith('upgrade:tree') ? 7 : k.startsWith('upgrade') ? 6
     : k === 'voyage' ? 6.5
@@ -602,9 +602,14 @@ function drawBackground() {
     return;
   }
   const onMenu = G.state === 'menu' || G.state === 'dex';
-  const genIdx = onMenu ? (SKIN.id==='aetherfall' && RUN_CKPT ? regionIdx(RUN_CKPT.lvl) : 0) : regionIdx(G.level);
+  const genIdx = onMenu ? (aetherRules() && RUN_CKPT ? regionIdx(RUN_CKPT.lvl) : 0) : regionIdx(G.level);
   // the SCENE DIRECTOR keys the sky by region AND stage — arrival daylight,
   // legendary night so the brand look survives.
+  const ownSky = skinArt('backdrop');
+  if (ownSky && ownSky(genIdx, onMenu ? 2 : stageIdx(G.level), onMenu)) {
+    if (!onMenu) bgDimWash();
+    return;
+  }
   buildBackground(genIdx, onMenu ? 2 : stageIdx(G.level));
   // THE REALM PLATES: a realm with an authored FLIGHTSCAPE keeps its
   // scrolling flyover in the flight game (owner-approved 2026-12-12); the
@@ -891,6 +896,8 @@ function drawBloom() {
 // AFT-007: the returning relic — baked once per (skin, color) like every
 // other skin flies the curved relic glaive with an energy rim.
 function relicGlaiveSprite(color) {
+  const own = skinArt('glaive');
+  if (own) return own(color);
   const key = 'relic_' + SKIN.id + '_' + color;
   if (fxCache[key]) return fxCache[key];
   const size = 56;
@@ -1956,7 +1963,7 @@ function auraSprite(col) {
 // plain drawImage — no gradients, no shadowBlur on the main context.
 const LIFE_SHEEN_FRAMES = 12;
 const lifeCache = new WeakMap(); // canvas → { [res]: layers }
-function livingArtOn() { return SKIN.id === 'aetherfall'; }
+function livingArtOn() { return aetherRules(); }
 // LIGHT CUES (state.js cueActor / the charged-bolt litT stamp): a creature's
 // OWN silhouette flashes in an effect colour — the white hit-flash path,
 // recoloured. Reads br.cueT/cueC/cueD + br.litT against G.time (so a pause
@@ -2611,11 +2618,11 @@ function drawBossMon(br, x, y) {
     ctx.globalAlpha = phased * introAlpha;
   }
   // shadow → rim light → the legendary itself
-  const img = getSprite(br.poke.id);
+  const poseOf = skinArt('actor'), img = (poseOf && poseOf(br)) || getSprite(br.poke.id);
   const ok = img.complete && img.naturalWidth;
-  const shadow = ok ? getSilhouette(br.poke.id, '#060a18') : null;
-  const rim = ok ? getSilhouette(br.poke.id, ph >= 2 ? '#ff5252' : col) : null;
-  const flashS = ok ? getSilhouette(br.poke.id, '#ffffff') : null;
+  const shadow = ok ? actorSil(img, br.poke.id, '#060a18') : null;
+  const rim = ok ? actorSil(img, br.poke.id, ph >= 2 ? '#ff5252' : col) : null;
+  const flashS = ok ? actorSil(img, br.poke.id, '#ffffff') : null;
   ctx.save();
   ctx.translate(x, yb);
   ctx.rotate(gaitRot);
@@ -2656,7 +2663,7 @@ function drawBossMon(br, x, y) {
     ctx.globalAlpha = phased * introAlpha * 0.35;
     ctx.drawImage(shadow, -s / 2 + 7, -s / 2 + 10, s, s * 0.97);
   }
-  const rimOld = morph && rim ? getSilhouette(br.poke.id, L0.rim) : null;
+  const rimOld = morph && rim ? actorSil(img, br.poke.id, L0.rim) : null;
   if (rimOld) { // PHASE MORPH: old rim above the seam, new below
     drawBossMorphRim(s, mk, L0, L1, (dx, dy, ds) => ctx.drawImage(rimOld, dx, dy, ds, ds),
       (dx, dy, ds) => ctx.drawImage(rim, dx, dy, ds, ds), phased * introAlpha);
@@ -2686,7 +2693,7 @@ function drawBossMon(br, x, y) {
     flashS ? (q, dx, dy, ds) => q.drawImage(flashS, dx, dy, ds, ds) : null, phased * introAlpha);
   const cueB = ok ? actorCueA(br) * 0.8 : 0; // LIGHT CUES: the Sovereign's own shape, recoloured
   if (cueB) {
-    const sil = getSilhouette(br.poke.id, cueCol);
+    const sil = actorSil(img, br.poke.id, cueCol);
     if (sil) { ctx.globalAlpha = phased * introAlpha * cueB; ctx.drawImage(sil, -s / 2, -s / 2, s, s); }
   }
   ctx.restore();
@@ -2989,6 +2996,25 @@ function drawBossBrick(br, x, y) {
   ctx.restore();
 }
 
+// A pose's own silhouette: with a skin that draws live poses, the hit flash,
+// rim and shadow must be the shape on screen, not the resting sprite's.
+// Baked once per (frame, colour); skins without the hook use getSilhouette.
+const poseSils = new WeakMap();
+function actorSil(img, id, color) {
+  if (!skinArt('actor')) return getSilhouette(id, color);
+  let m = poseSils.get(img);
+  if (!m) poseSils.set(img, m = new Map());
+  let c = m.get(color);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = c.height = 96;
+    const q = c.getContext('2d');
+    q.drawImage(img, 0, 0, 96, 96);
+    q.globalCompositeOperation = 'source-in'; q.fillStyle = color; q.fillRect(0, 0, 96, 96);
+    m.set(color, c);
+  }
+  return c;
+}
+
 let frameActiveActor = null; // AFT-021 P3: computed once per frame in drawBricks
 function drawBricks() {
   const boss = G.bricks.find(b => b.isBoss && !b.dead && !b.dormant) || G.bricks.find(b => b.isBoss);
@@ -2997,6 +3023,7 @@ function drawBricks() {
   lifeBuildWindup();
   const living = livingArtOn(), lifeShadowOn = living && effectsLevel() < 2;
   if (living) lifePrepass(); else lifePreMap.clear();
+  const ownActor = skinArt('actor');
   for (const br of G.bricks) {
     if (br.dead || br.dormant) continue;
     let x = br.bx + G.fx;
@@ -3038,10 +3065,11 @@ function drawBricks() {
     // Divers and once-dived (bare) blocks shattered their box too: NOTHING
     // attacks or flies as a full framed brick.
     if (bareMon(br)) {
-      const img2 = getSprite(br.poke.id, br.shiny);
+      let img2 = getSprite(br.poke.id, br.shiny);
+      if (ownActor) img2 = ownActor(br, img2) || img2;
       ctx.save();
       ctx.globalAlpha = br.introAlpha == null ? 1 : br.introAlpha;
-      const s2 = Math.min(br.w, br.h * 1.15) * 1.25 * (br.introScale ?? 1);
+      const s2 = Math.min(br.w, br.h * 1.15) * 1.25 * (br.introScale ?? 1) * (SKIN.actorScale || 1);
       // HIT REACTION (presentation only): the sprite is KICKED a few px along
       // the shot's direction and springs back, squashing on impact, while its
       // own silhouette flashes white. (The old reaction was a grey disc
@@ -3131,7 +3159,7 @@ function drawBricks() {
           life: rigged2 ? { id: br.poke.id, t: lifeClock(br), flash: hitF, slot: lifePreMap.get(br) } : null });
         else ctx.drawImage(img2, -s2 / 2, -s2 / 2, s2, s2);
         if (!animated && br.flash > 0.3) { // hit flash: the sprite's OWN shape goes white
-          const sil = getSilhouette(br.poke.id, '#ffffff');
+          const sil = actorSil(img2, br.poke.id, '#ffffff');
           if (sil) {
             const a0 = ctx.globalAlpha;
             ctx.globalAlpha = a0 * Math.min(0.92, (br.flash - 0.3) * 1.5);
@@ -3141,7 +3169,7 @@ function drawBricks() {
         }
         if (!animated) { // LIGHT CUES: the same silhouette path in the effect's colour
           const cueA = actorCueA(br);
-          const sil = cueA ? getSilhouette(br.poke.id, cueCol) : null;
+          const sil = cueA ? actorSil(img2, br.poke.id, cueCol) : null;
           if (sil) {
             const a0 = ctx.globalAlpha;
             ctx.globalAlpha = a0 * cueA;
@@ -3934,6 +3962,8 @@ function drawPilotRig(x, py, preview = false) {
     }
   }
   const bloomYield = threatNear ? 0.4 : 1;
+  const ownPilot = skinArt('pilot');
+  if (!(ownPilot && ownPilot(x, y, s, { preview, atk: Math.min(1, G.attackAnim), tilt, col, mega, dim: bloomYield }))) {
   if (!preview) CinemaFX.engines(x,y,s,col,tilt,bloomYield);
   // element aura — the "this is you" glow (AFT-018b: baked once per colour,
   // drawn in local space so one sprite serves every position/size)
@@ -4045,12 +4075,13 @@ function drawPilotRig(x, py, preview = false) {
   ctx.shadowBlur = 0;
   if (flash && atk > 0.05) { // the attack flash — the mon lights up from within
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = (SKIN.id==="aetherfall" ? SETTINGS.reduceFlash ? 0 : .18 : .5) * atk;
+    ctx.globalAlpha = (aetherRules() ? SETTINGS.reduceFlash ? 0 : .18 : .5) * atk;
     ctx.drawImage(flash, -s / 2, -s / 2, s, s);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
   }
   ctx.restore();
+  } // (the skin drew its own pilot)
   // ---- the WING LOADOUT DOCK. Held items used to orbit the pilot on a ring
   // that crossed the sprite every second — now they rack up as fixed
   // HARDPOINTS under the wings, ordnance-style: paths fill outward from the
@@ -4157,7 +4188,7 @@ function drawPilotRig(x, py, preview = false) {
       ctx.font = '700 9px Orbitron, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ff8a80';
-      if (SKIN.id === 'aetherfall') {
+      if (aetherRules()) {
         ctx.save(); ctx.globalAlpha=1; ctx.fillStyle='#070923eb';
         roundRect(x-38,hy+4,76,16,5);ctx.fill();ctx.restore();
       }
@@ -4459,7 +4490,7 @@ function drawPaddle() {
       ctx.font = '700 9px Orbitron, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ff8a80';
-      if (SKIN.id === 'aetherfall') {
+      if (aetherRules()) {
         ctx.save(); ctx.globalAlpha=1; ctx.fillStyle='#070923eb';
         roundRect(x-38,hy+4,76,16,5);ctx.fill();ctx.restore();
       }
@@ -5874,7 +5905,9 @@ function drawProjectiles() {
   // COOLANT rider: every basic bolt leaves a short cool-blue trail (two plain
   // strokes per bolt — no gradient, no blur), so the rank changes the SHOT
   const coolTrail = G.mode !== 'classic' && upgN('coolant') > 0;
+  const ownBolt = skinArt('bolt'), ownShot = skinArt('enemyShot');
   for (const L of G.lasers) {
+    if (ownBolt && ownBolt(L)) continue;
     if (L.pel) { drawPellet(L); continue; } // SCATTER CANNON: one baked blit per pellet
     if (coolTrail && L.basic && !L.charged) {
       ctx.save();
@@ -6093,6 +6126,7 @@ function drawProjectiles() {
     const heading = Math.atan2(s.vy || 1, s.vx || 0) + Math.PI / 2;
     const rot = SPINNING_ENEMY_SHOT[kind] ? spin : heading + Math.sin(spin) * 0.05;
     if (s.ghost) ctx.globalAlpha = s.ghost; // AFTERIMAGE (Koraidon): low-alpha ghost render (no gradient)
+    if (ownShot && ownShot(s, kind, col, r, heading)) { ctx.restore(); continue; }
     if (litFire) {
       drawLitEnemyShot(s, kind, col, r, heading, rot);
       ctx.restore();
@@ -6338,12 +6372,13 @@ function drawBindingSigil(shiny, pulse, pu) {
   if (T) ctx.restore();
 }
 function drawPowerups() {
+  const ownDrop = skinArt('drop');
   for (const pu of G.powerups) {
     ctx.save();
     // gentle bob + slight tilt — calmer than the old spin
     ctx.translate(pu.x, pu.y + Math.sin(pu.rot * 1.6) * 2);
     // 2026-12-12: a falling relic has a shadow and a trail of its own light
-    if (SKIN.relicDrops && pu.p.key !== 'riftShard') {
+    if (SKIN.relicDrops && !ownDrop && pu.p.key !== 'riftShard') {
       dropDepthUnder(pu.p.key === 'element' ? (TYPE_COLORS[pu.p.t] || '#ffffff')
         : pu.p.key === 'pokeball' ? (pu.shiny ? '#ffd700' : '#8fd6ff') : (pu.p.color || '#ffd54f'), pu);
     }
@@ -6357,7 +6392,8 @@ function drawPowerups() {
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4 * ow;
       ctx.beginPath(); ctx.arc(0, 0, 21, 0, Math.PI * 2); ctx.stroke();
     }
-    if (pu.p.key === 'riftShard') {
+    if (ownDrop && ownDrop(pu)) { /* drawn in the skin's own art */ }
+    else if (pu.p.key === 'riftShard') {
       const pulse = 0.5 + 0.5 * Math.sin(G.time * 5 + pu.shardIndex * 1.8);
       ctx.shadowColor = '#d780ff'; ctx.shadowBlur = fxGlow(20 + pulse * 12); // shard + ring stay; halo yields under load
       ctx.beginPath();
@@ -9539,7 +9575,7 @@ function drawBossReveal() {
     const pop = r.reduced ? 1 : 0.94 + 0.06 * (1 - Math.pow(1 - enter, 3));
     const artCy = y0 + side / 2;
     ctx.globalAlpha = a;
-    if (SKIN.id==='aetherfall') constellationStage(W/2,artCy,side*.47*pop,col,r.t);
+    if (aetherRules()) constellationStage(W/2,artCy,side*.47*pop,col,r.t);
     // a restrained ring stage behind the art — strokes only, no gradients
     ctx.strokeStyle = col; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(W / 2, artCy, side * 0.52 * pop, 0, Math.PI * 2); ctx.stroke();
@@ -9837,6 +9873,8 @@ function homeFoeIds() {
 }
 function drawDioStarfighter(mode, r, t, hero) {
   const cx = r.x + r.w / 2;
+  const ownVista = skinArt('vista');
+  if (hero && ownVista) ownVista(0, r);
   if (hero) {
     // THE HERO SCENE: the realm's Sovereign looms far behind the formation —
     // a presence, not an actor (low alpha, slow breath, under everything)
@@ -9926,12 +9964,13 @@ function drawDioStarfighter(mode, r, t, hero) {
   // the vessel: engine flame, then the hull (the player's chosen one, or a
   // rotating example) — upright, gliding, never wobbling
   const sx = shipX(t);
+  const pilot = menuStarfighterPilot(t), ownFlyer = skinArt('flyer');
+  if (ownFlyer && ownFlyer(pilot.id, sx, sy0, ps, t)) return;
   const fl = 0.75 + 0.25 * Math.sin(t * 31);
   ctx.fillStyle = 'rgba(159,232,255,0.55)';
   ctx.beginPath(); ctx.moveTo(sx - ps * 0.08, sy0 + ps * 0.3); ctx.lineTo(sx, sy0 + ps * (0.3 + 0.24 * fl)); ctx.lineTo(sx + ps * 0.08, sy0 + ps * 0.3); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#ffffff';
   ctx.beginPath(); ctx.moveTo(sx - ps * 0.035, sy0 + ps * 0.3); ctx.lineTo(sx, sy0 + ps * (0.3 + 0.12 * fl)); ctx.lineTo(sx + ps * 0.035, sy0 + ps * 0.3); ctx.closePath(); ctx.fill();
-  const pilot = menuStarfighterPilot(t);
   if (!drawAffinityVessel(pilot.id, sx, sy0, ps)) drawGlyph(ctx, 'star', sx, sy0, ps * 0.2, '#ffffff');
 }
 // the wall both brick modes play against: boxed bricks with their flyer
@@ -10224,7 +10263,7 @@ function drawMenuRedesign() {
   const L = menuLayout();
   const mode = MODES.find(m => m.key === 'junkie') || MODES[0];
   const st = uiSurfaceT('title');
-  if (SKIN.id !== 'aetherfall') uiStage(mode.accent);
+  if (!aetherRules()) uiStage(mode.accent);
   else dim(.38);
   drawMenuStars(1);
   ctx.textBaseline = 'middle';
@@ -10272,6 +10311,7 @@ function drawMenuRedesign() {
 }
 function drawMenu() {
   warmSetupArt(); // roster art decodes while the player reads the title
+  if (menuPage === 'skins') { drawSkinChooser(); return; }
   if (menuPage === 'setup') { drawSetup(); return; }
   drawMenuRedesign();
 }
@@ -11022,7 +11062,7 @@ function drawAdvanced() {
     ctx.textAlign = 'left';
     ctx.font = '700 12px Orbitron, sans-serif';
     ctx.fillStyle = on ? '#e3f2fd' : '#b7c5d1';
-    const label=t.key==='reduceShake' && SKIN.id==='aetherfall' ? 'LESS SHAKE + STILL SKY' : t.label;
+    const label=t.key==='reduceShake' && aetherRules() ? 'LESS SHAKE + STILL SKY' : t.label;
     fitLabel(label,r.x+44,r.y+r.h/2,{align:'left',size:12,min:9,weight:700,color:on?UI.ink:UI.sub,maxW:r.w-48});
     // pill switch
     const sw = { x: r.x, y: r.y + r.h / 2 - 10, w: 34, h: 20 };
@@ -11427,14 +11467,14 @@ function drawDexDetail() {
   // the portrait — as big as the card allows (the whole point of the gallery)
   const sp = Math.min(cw - 70, chh - 220, 384);
   const px = W / 2, py = cy0 + 34 + sp / 2;
-  if (SKIN.id==='aetherfall') constellationStage(px, py, sp*.51, shiny?'#ffcf60':col, G.time);
+  if (aetherRules()) constellationStage(px, py, sp*.51, shiny?'#ffcf60':col, G.time);
   const pg = ctx.createRadialGradient(px, py, 8, px, py, sp * 0.62);
   pg.addColorStop(0, (shiny ? '#ffd700' : col) + '30');
   pg.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = pg;
   ctx.beginPath(); ctx.arc(px, py, sp * 0.62, 0, Math.PI * 2); ctx.fill();
   const img = getSprite(id, shiny);
-  const rise = SKIN.id==='aetherfall' && !UI_SYS_STILL && !SETTINGS.reduceFlash ? 3*Math.sin(G.time*2) : 0;
+  const rise = aetherRules() && !UI_SYS_STILL && !SETTINGS.reduceFlash ? 3*Math.sin(G.time*2) : 0;
   if (img.complete && img.naturalWidth) ctx.drawImage(img, px - sp / 2, py - sp / 2 + rise, sp, sp);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   let ty = py + sp / 2 + 26;
@@ -13622,7 +13662,7 @@ function drawDraftBody(L, c) {
   ctx.restore();
 }
 // the compact journey: nine pips + one short label, centred on cx
-function compactDraftText() { return SKIN.id==='aetherfall' && (SETTINGS.textScale>1.1 || W<380); }
+function compactDraftText() { return aetherRules() && (SETTINGS.textScale>1.1 || W<380); }
 function drawJourneyMini(cx, y, maxW, o = {}) {
   const N = SKIN.gens.length;
   const completed = Math.min(N, Math.floor((Math.max(1, G.level) - 1) / STAGES));
@@ -14215,7 +14255,8 @@ function drawVoyage() {
   const arrived = u >= 1;
   ctx.save();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (!RealmView.inset(to,{x:0,y:0,w:W,h:H},.56)) uiStage(acc);
+  const ownVista = skinArt('vista');
+  if (!(ownVista && ownVista(to, { x: 0, y: 0, w: W, h: H }, 0.5)) && !RealmView.inset(to,{x:0,y:0,w:W,h:H},.56)) uiStage(acc);
   const enter = uiEnter(t, 0.3);
   ctx.globalAlpha = enter.a;
   ctx.translate(0, enter.dy);
@@ -14312,10 +14353,11 @@ function drawVoyage() {
     ctx.globalAlpha = enter.a * 0.55;
     ctx.drawImage(uiGlowDisc(acc), vx - vs * 0.8, vy - vs * 0.8, vs * 1.6, vs * 1.6);
     ctx.globalAlpha = enter.a;
-    const V2 = voyageVesselImage();
+    const V2 = voyageVesselImage(), ownFlyer = skinArt('flyer');
     ctx.save();
     ctx.translate(vx, vy); ctx.rotate(lean);
-    if (V2) {
+    if (ownFlyer && ownFlyer(V2 ? V2.id : 0, 0, 0, vs, t)) { /* the skin's own hero in flight */ }
+    else if (V2) {
       if (V2.id > 0) { // a baked silhouette as the drop shadow (depth, not a blur)
         const sh = getSilhouette(V2.id, '#060a18');
         if (sh) { ctx.globalAlpha = enter.a * 0.35; ctx.drawImage(sh, -vs / 2 + 3, -vs / 2 + 5, vs, vs); ctx.globalAlpha = enter.a; }

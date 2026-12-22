@@ -23,11 +23,16 @@ const SKINS = {
   aetherfall: {
     id: 'aetherfall',
     brand: 'AETHERFALL', // the world IS the brand (release identity, 2026-07-21)
-    edition: 'AETHERFALL EDITION',
+    edition: 'AETHERFALL EDITION', tag: 'MAGIC MEETS MACHINE', accent: '#7fe3ff',
     starterOrder: ['fire', 'water', 'grass', 'electric', 'normal', 'flying',
       'ice', 'fighting', 'poison', 'ground', 'psychic', 'bug',
       'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'],
   },
+  // RESKINS OF AETHERFALL: `base` means "AETHERFALL's rules and menus under
+  // another name and look". The stub registers the edition; its own file calls
+  // adoptAetherfall(id, …) after aetherfall.js to fill it.
+  kistorm: { id: 'kistorm', base: 'aetherfall', brand: 'KI STORM', edition: 'KI STORM EDITION',
+    tag: 'MARTIAL ARTS SKY BATTLES', accent: '#ffa62b' },
 };
 
 // The registry is SHIP-SHAPE at any membership: a build that registers only
@@ -40,6 +45,62 @@ let SKIN = SKINS[activeSkinId()];
 // settings validation lives HERE, not config.js — config parses before
 // SKINS exists. (The ?skin= override is transient and never saved.)
 if (!SKINS[SETTINGS.skin]) SETTINGS.skin = defaultSkinId();
+
+// THE RULES GATE: AETHERFALL and every edition built on it (merges, the five
+// elements, skill windows, hunts, the voyage, its menus). A gate that means
+// "this PAINTED ART" (skeleton rigs, realm plates, flyovers, weapon PNGs)
+// still tests SKIN.id === 'aetherfall'.
+function aetherRules() { return SKIN.id === 'aetherfall' || SKIN.base === 'aetherfall'; }
+
+// Fill a reskin from AETHERFALL's finished tables, then lay its own over them.
+// Tables are shared by reference: a reskin REPLACES a table, never edits one.
+function adoptAetherfall(id, own) {
+  const S = SKINS[id], keep = { id: S.id, base: S.base, brand: S.brand, edition: S.edition, tag: S.tag, accent: S.accent, cover: own.cover || null };
+  // spriteMaker & co. arrive later (aetherart.js) and belong to that art
+  Object.assign(S, SKINS.aetherfall, { weaponArt: null }, own, keep);
+  S.bossOnlyIds = new Set(S.gens.flatMap(g => [g.boss.id,
+    ...(g.gauntlet ? [...g.gauntlet.subs.map(([i]) => i), g.gauntlet.myth[0]] : [])]));
+  return S;
+}
+
+// SKIN.art — optional draw hooks. Each returns true when it drew, so a skin
+// may own any subset and the engine's art covers the rest. Render-only: a
+// hook reads the sim, writes nothing back and never calls gameRand().
+//   backdrop(realmIdx, stageIdx, onMenu)   the whole sky, menus included
+//   actor(br, img)                         → the canvas to draw for an enemy
+//   pilot(x, y, size, {preview, atk, tilt, col, mega, dim})
+//   bolt(L) · enemyShot(s, kind, col, r, heading)   one projectile
+//   vista(realmIdx, rect, dim)             a world seen through a window (menus)
+//   flyer(id, x, y, size, t)               the hero in flight on a menu
+//   (SKINS[id].cover(rect, t, barH), beside `art`, paints the edition's card in
+//   the skin chooser; it runs under ANY skin, so it may not read SKIN.)
+//   glaive(color) · drop(p)                baked canvas / one falling pickup
+function skinArt(hook) { return (SKIN.art && SKIN.art[hook]) || null; }
+
+// THE LAST WORD ON SCREEN. Lots of shared UI copy is a literal at its draw
+// site, out of SKIN.lexicon's reach. A reskin may carry `screenLexicon`
+// (ordered [regex, replacement], idempotent): every string the main canvas
+// measures or paints passes through it once, memoised. Call after adopting.
+const SCREEN_VOICE = { raw: false }; // raw: say it exactly as written (the skin chooser)
+function installScreenVoice(rules) {
+  if (typeof CanvasRenderingContext2D === 'undefined') return;
+  const memo = new Map();
+  const say = s => {
+    if (typeof s !== 'string' || SCREEN_VOICE.raw) return s;
+    let r = memo.get(s);
+    if (r === undefined) {
+      r = s;
+      for (const [re, to] of rules) r = r.replace(re, to);
+      if (memo.size > 3000) memo.clear();
+      memo.set(s, r);
+    }
+    return r;
+  };
+  for (const fn of ['fillText', 'strokeText', 'measureText']) {
+    const raw = ctx[fn];
+    ctx[fn] = function (s, ...rest) { return raw.call(ctx, say(s), ...rest); };
+  }
+}
 
 // per-skin storage keys — see the header comment for the legacy rule
 function storeKey(base) {
@@ -65,21 +126,12 @@ function skinStarters() {
   return _skinStarterCache;
 }
 
-// the title-screen skin toggle: render (drawMenuRedesign) writes the pill's
-// live rect each frame; input hit-tests it. Flipping saves + reloads clean
-// (the reload drops any ?skin= override so the SAVED choice rules).
+// the title-screen edition pill: render (drawMenuRedesign) writes its live
+// rect each frame; input hit-tests it and opens the chooser (chooser.js).
 let skinPillRect = null;
 // a single-skin build has nothing to toggle — render skips the pill and
 // input never sees a rect
 function skinToggleAvailable() { return Object.keys(SKINS).length > 1; }
-function toggleSkin() {
-  if (!skinToggleAvailable()) return;
-  const ids = Object.keys(SKINS);
-  const next = ids[(ids.indexOf(SKIN.id) + 1) % ids.length];
-  SETTINGS.skin = next;
-  saveSettings();
-  location.href = location.pathname;
-}
 
 // disciplines awaken/upgrade/synthesize (per-class discipline verb).
 function skinEvolveVerb(starterKey) {

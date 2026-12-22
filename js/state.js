@@ -4330,7 +4330,7 @@ function endingButtons() {
 // Optional map contracts use their own hash, leaving the campaign stream
 // and the default three-second voyage exactly where they were.
 function journeyRewards() {
-  return SKIN.id==='aetherfall' && !G.trial && !G.rush && !G.daily && !G.cheated;
+  return aetherRules() && !G.trial && !G.rush && !G.daily && !G.cheated;
 }
 function huntTarget(seed) {
   const pool=G.bricks.filter(b=>!b.dead && !b.dormant && !b.friendly && !b.barrier &&
