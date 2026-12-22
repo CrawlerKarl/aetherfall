@@ -84,10 +84,14 @@ function adoptAetherfall(id, own) {
 // SKIN.buildWave / spawnFlight / flightPath — a skin may AUTHOR the flight
 // game's ordinary waves (sim: deterministic). Its riders carry
 // flight.kind 'skin' + free: true and own their spacing (no solver).
+// SKIN.moreFlights(lvl) — extra reinforcement flights in an ordinary stage.
+// SKIN.waveFire(lvl) — ordinary flight waves shoot this many times as often.
 // SKIN.introMute (Set) — introduction-schedule keys that never open.
 // SKIN.fixedShip — the ship stays on the bottom line in ordinary waves.
 //   blade(color) → sprite for BLADE RING
 // SKIN.bareShip — no upgrade chips racked under the ship (the build strip has them).
+// SKIN.heroPicks + pickTabs {names, colors, at, choose(i)} — a short hero row,
+//   with a tab per set of heroes above it.
 // SKIN.quietStages — no stage-name card, no big combo call-outs.
 function skinArt(hook) { return (SKIN.art && SKIN.art[hook]) || null; }
 
@@ -95,10 +99,11 @@ function skinArt(hook) { return (SKIN.art && SKIN.art[hook]) || null; }
 // site, out of SKIN.lexicon's reach. A reskin may carry `screenLexicon`
 // (ordered [regex, replacement], idempotent): every string the main canvas
 // measures or paints passes through it once, memoised. Call after adopting.
-const SCREEN_VOICE = { raw: false }; // raw: say it exactly as written (the skin chooser)
+const SCREEN_VOICE = { raw: false, flush() {} }; // raw: say it exactly as written (the skin chooser)
 function installScreenVoice(rules) {
   if (typeof CanvasRenderingContext2D === 'undefined') return;
   const memo = new Map();
+  SCREEN_VOICE.flush = () => memo.clear(); // the rules' answers changed
   const say = s => {
     if (typeof s !== 'string' || SCREEN_VOICE.raw) return s;
     let r = memo.get(s);

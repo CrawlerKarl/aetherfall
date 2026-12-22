@@ -1878,6 +1878,9 @@ function onPress(x, y) {
       }
       if (setupStep === 'pilot') {
         const roster = heroPicks() || skinStarters();
+        if (L.tab) for (let i = 0; i < SKIN.pickTabs.names.length; i++) {
+          if (inRect(x, y, L.tab(i))) { if (i !== SKIN.pickTabs.at) SKIN.pickTabs.choose(i); SFX.uiToggle(); return; }
+        }
         // AFT-023 first-session view: archetype cards + the BROWSE ALL door
         if (L.simple) {
           for (let i = 0; i < PILOT_ARCHETYPES.length; i++) {
