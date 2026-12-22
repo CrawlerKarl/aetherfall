@@ -438,12 +438,17 @@ function setupLayout() {
   if (setupStep === 'pilot') {
     const picks = heroPicks();
     if (picks) {
-      const n = picks.length, tg = narrow ? 6 : 10, room = colBot - colTop;
+      const n = picks.length, tg = narrow ? 6 : 10;
+      // SETS of heroes (SKIN.pickTabs): two rows of tabs above the cards
+      const tabs = SKIN.pickTabs, tabCols = tabs ? Math.ceil(tabs.names.length / 2) : 0, tabHeight = tabs ? 2 * tapH + tg : 0;
+      const room = colBot - colTop - (tabs ? tabHeight + gap : 0);
       const cardW = (colW - tg * (n - 1)) / n;
       const cardH = twoCol ? Math.max(tapH, Math.min(room, cardW * 1.9)) : Math.max(tapH, Math.min(cardW * 1.9, room * 0.34));
-      const rowY = twoCol ? colTop + (room - cardH) / 2 : colBot - cardH;
-      const hero = { x: x0, y: bodyTop, w: heroW, h: (twoCol ? bottom : rowY - gap) - bodyTop };
+      const rowY = twoCol ? colBot - cardH - (room - cardH) / 2 : colBot - cardH;
+      const tabY = rowY - gap - tabHeight, tabW = (colW - tg * (tabCols - 1)) / Math.max(1, tabCols);
+      const hero = { x: x0, y: bodyTop, w: heroW, h: (twoCol ? bottom : (tabs ? tabY : rowY) - gap) - bodyTop };
       return { ...base, step: 'pilot', picks: true, hero, info: hero, none: null, next: bar,
+        tab: tabs ? i => ({ x: colX + (i % tabCols) * (tabW + tg), y: tabY + Math.floor(i / tabCols) * (tapH + tg), w: tabW, h: tapH }) : null,
         starter: i => ({ x: colX + i * (cardW + tg), y: rowY, w: cardW, h: cardH }) };
     }
     // AFT-023: the guided FIRST-SESSION view — four archetype cards in a 2×2

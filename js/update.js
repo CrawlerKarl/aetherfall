@@ -7855,10 +7855,11 @@ function update(dt) {
     // wave and roughly twice as often, with a bigger warning-line budget
     const blaster = G.mode !== 'classic';
     if (blaster) { // classic is calm: static bricks never fire — only the ball threatens them
+      const waveFire = SKIN.waveFire && G.mode === 'junkie' && !G.finale && !G.gauntlet ? SKIN.waveFire(G.level) : 1;
       G.enemyShotCD -= dt * ts;
       if (G.enemyShotCD <= 0) {
         G.enemyShotCD = G.mode === 'junkie'
-          ? d.starShotInt * (0.85 + gameRand() * 0.3)
+          ? d.starShotInt * (0.85 + gameRand() * 0.3) / waveFire
           // AFT-021 P7: BLASTER's cadence eases from the old flat ×0.5 — the
           // doubled fire over long wall fights was the measured knockout
           // engine (20 landed heavies in one L6 finale). It opens gentler
@@ -7899,7 +7900,7 @@ function update(dt) {
           if (G.mode === 'junkie') {
             const pattern = starEnemyPattern(shooter);
             const threat = patternThreat(pattern);
-            if (activeEnemyThreat() + threat <= d.starThreatCap * directorThreatMul() + 0.01) {
+            if (activeEnemyThreat() + threat <= d.starThreatCap * directorThreatMul() * waveFire + 0.01) {
               const warn = pattern.warn || (pattern.classKey === 'micro' ? 0.4 : pattern.classKey === 'massive' ? 0.92 : 0.58);
               G.telegraphs.push({ br: shooter, boss: false, pattern, threat, volleyId: nextEnemyVolley(), t: warn, max: warn });
             }
