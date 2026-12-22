@@ -2783,6 +2783,9 @@ function buildLevel(lvl) {
       G.round = { n: 1, plan, left: plan[0] - 1 + owed, breathT: -1, at: [] };
     }
   }
+  if (junkie && !hasBoss && SKIN.moreFlights) { // a skin with sparse waves sends more of them
+    const m = SKIN.moreFlights(lvl); G.reinforce += m; if (G.round) G.round.left += m;
+  }
   // a knockout in round 2+ resumes at the reached round; the marker lives
   // exactly as long as its own stage
   if (!(G.roundCkpt && G.roundCkpt.lvl === lvl && G.round)) G.roundCkpt = null;
