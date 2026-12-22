@@ -3994,6 +3994,7 @@ function drawPilotRig(x, py, preview = false) {
   ctx.restore();
   drawPilotUpgradeHardware(x, y, s, preview);
   if (!threatNear) vesselMounts(x,y,s,tilt);
+  if (!preview) drawMergeMounts(x, y, s, tilt); // the hull wears its merges
   // ---- the pilot itself, with a pseudo-3D treatment: a soft drop shadow
   // below-right, an element-colored rim light behind, and — when firing —
   // a real ATTACK animation: the mon lunges nose-up with squash & stretch
@@ -4068,6 +4069,7 @@ function drawPilotRig(x, py, preview = false) {
       if (n) badges.push({ icon: si.icon, color: si.color, count: n });
     }
     // bridges, fusions and the apex rack their own hardpoint chips
+    for (const m of WEB_MERGES) if (upgN(m.key)) badges.unshift({ icon: m.icon, color: m.color, count: 1, capped: true });
     for (const b of WEB_BRIDGES) if (upgN(b.key)) badges.push({ icon: b.icon, color: b.color, count: 1 });
     for (const f of WEB_FUSIONS) if (upgN(f.key)) badges.push({ icon: f.icon, color: f.color, count: 1, capped: true });
     for (const x of WEB_APEXES) if (upgN(x.key)) badges.push({ icon: x.icon, color: x.color, count: 1, capped: true });
@@ -5873,6 +5875,7 @@ function drawProjectiles() {
   // strokes per bolt — no gradient, no blur), so the rank changes the SHOT
   const coolTrail = G.mode !== 'classic' && upgN('coolant') > 0;
   for (const L of G.lasers) {
+    if (L.pel) { drawPellet(L); continue; } // SCATTER CANNON: one baked blit per pellet
     if (coolTrail && L.basic && !L.charged) {
       ctx.save();
       ctx.lineCap = 'round'; ctx.strokeStyle = '#4dd0e1';
@@ -7411,6 +7414,7 @@ function buildStripCells() {
     const P = PATHS[pk];
     out.push({ pk, lvl: Math.min(4, lvl), icon: P.tiers[Math.min(4, lvl) - 1].icon, color: P.color });
   }
+  for (const m of WEB_MERGES) if (upgN(m.key)) out.push({ key: m.key, icon: m.icon, color: m.color, star: 1 });
   for (const b of WEB_BRIDGES) if (upgN(b.key)) out.push({ key: b.key, icon: b.icon, color: b.color });
   for (const f of WEB_FUSIONS) if (upgN(f.key)) out.push({ key: f.key, icon: f.icon, color: f.color, star: 1 });
   for (const a of WEB_APEXES) if (upgN(a.key)) out.push({ key: a.key, icon: a.icon, color: a.color, star: 2 });
@@ -7628,8 +7632,8 @@ function proveCardRect(P) {
 function drawProve() {
   const P = G.prove;
   if (!P) return;
-  const o = P.o, u = P.t;
-  const fade = Math.min(1, u / 0.18) * Math.min(1, Math.max(0, (PROVE_DUR - u) / 0.22));
+  const o = P.o, u = P.t, DUR = proveDur(P);
+  const fade = Math.min(1, u / 0.18) * Math.min(1, Math.max(0, (DUR - u) / 0.22));
   const col = o.color || '#80d8ff';
   ctx.save();
   ctx.globalAlpha = 0.6 * fade;
@@ -7698,7 +7702,9 @@ function drawProve() {
   const shooter = G.mode !== 'classic';
   let show = o.show;
   if (!shooter && (show === 'arsenal' || show === 'impact' || show === 'prism' || show === 'surge')) show = 'web'; // BREAKER: ball ranks take the plain form
-  if (show === 'arsenal') {
+  if (o.kind === 'merge') {
+    drawMergeProve(o, u, fade, sx, sy, my, D, target);
+  } else if (show === 'arsenal') {
     const n = ti >= 3 ? 9 : ti === 0 ? 5 : 4, twin = ti >= 2;
     for (let i = 0; i < n; i++) {
       const k = d * (n * 0.5 + 1) - i * 0.5;
@@ -7904,7 +7910,7 @@ function drawProve() {
   blitBadge(o.icon || 'star', R.x + 27, R.y + 23, 14, col);
   ctx.textBaseline = 'middle';
   const tx = R.x + 50;
-  const tagW = uiTag(tx, R.y + 14, o.kind === 'apex' ? 'APEX' : o.kind === 'fusion' ? 'FUSION' : o.kind === 'bridge' ? 'BRIDGE' : o.kind === 'stack' ? 'MASTERY' : 'INSTALLED', col);
+  const tagW = uiTag(tx, R.y + 14, o.kind === 'apex' ? 'APEX' : o.kind === 'merge' ? 'MERGED' : o.kind === 'fusion' ? 'FUSION' : o.kind === 'bridge' ? 'BRIDGE' : o.kind === 'stack' ? 'MASTERY' : 'INSTALLED', col);
   if (o.kind === 'tier') fitLabel(skinPathName(o.pathKey) + ' · ' + (ti + 1) + '/4', tx + tagW + 8, R.y + 14,
     { size: 9, min: 8, weight: 800, color: UI.mute, align: 'left', maxW: R.tw - tagW - 8, clamp: false });
   fitLabel(o.name || '', tx, R.y + 32, { size: 15, min: 10, weight: 900, color: UI.ink, align: 'left', maxW: R.tw, clamp: false });
@@ -7914,7 +7920,7 @@ function drawProve() {
       align: 'left', maxW: R.tw - 17, maxLines: 3, clamp: false });
   }
   ctx.globalAlpha = fade * 0.6; ctx.fillStyle = col; // the hold drains: it is two seconds, and a tap ends it
-  ctx.fillRect(R.x + 12, R.y + R.h - 3, (R.w - 24) * Math.max(0, 1 - u / PROVE_DUR), 1.5);
+  ctx.fillRect(R.x + 12, R.y + R.h - 3, (R.w - 24) * Math.max(0, 1 - u / DUR), 1.5);
   ctx.restore();
 }
 
@@ -11567,6 +11573,8 @@ function drawFullUpgradeTree() {
   if (!treeSel.kind) treeSel.kind = 'tier';
   treeSel.pi = Math.max(0, Math.min(PATH_KEYS.length - 1, treeSel.pi | 0));
   treeSel.ti = Math.max(0, Math.min(3, treeSel.ti | 0));
+  if (treeSel.kind === 'merge' && !mergesOn()) treeSel.kind = 'tier'; // another mode's selection
+  if (treeSel.kind === 'merge') treeSel.mi = Math.max(0, Math.min(WEB_MERGES.length - 1, treeSel.mi | 0));
   if (treeSel.kind === 'bridge') treeSel.bi = Math.max(0, Math.min(WEB_BRIDGES.length - 1, treeSel.bi | 0));
   if (treeSel.kind === 'fusion') treeSel.fi = Math.max(0, Math.min(WEB_FUSIONS.length - 1, treeSel.fi | 0));
   if (treeSel.kind === 'apex') treeSel.ai = Math.max(0, Math.min(WEB_APEXES.length - 1, treeSel.ai | 0));
@@ -11659,6 +11667,11 @@ function drawFullUpgradeTree() {
       connectTo(T.node(PATH_KEYS.indexOf(pk), 1), n, PATHS[pk].color, owned, offered);
     }
   }
+  // MERGES: two short threads from the RANK II nodes they ask for
+  activeMerges().forEach((m, mi) => {
+    const n = T.mergeNode(mi), owned = !!upgN(m.key), offered = choiceIndexForSel({ kind: 'merge', mi }) >= 0;
+    for (const pk of m.paths) connectTo(T.node(PATH_KEYS.indexOf(pk), 1), n, PATHS[pk].color, owned, offered || mergeOpen(m) && pathLvl(pk) >= MERGE_RANK);
+  });
   // FUSION connectors are SELECTIVE (the plan's mobile-readability rule):
   // a fusion's two prerequisite-spoke threads draw only while it is owned,
   // offered, or the selected node — never all fifteen at once.
@@ -11770,6 +11783,28 @@ function drawFullUpgradeTree() {
 
   // ---- WEB nodes: bridges (two-tone), superskills (double-hex crowns) and
   // mastery satellites (ranked pips). Same state language: only offers pulse.
+  activeMerges().forEach((m, mi) => {
+    const n = T.mergeNode(mi), owned = !!upgN(m.key), eligible = mergeEligible(m);
+    const sel = treeSel.kind === 'merge' && treeSel.mi === mi;
+    const offer = choiceIndexForSel({ kind: 'merge', mi }), offered = offer >= 0, chosen = offered && draftSel === offer;
+    const live = owned || offered;
+    ctx.save();
+    // two overlapping discs, one in each family's colour: the merge SHAPE
+    for (const side of [-1, 1]) {
+      const col = PATHS[m.paths[side < 0 ? 0 : 1]].color;
+      ctx.beginPath(); ctx.arc(n.cx + side * n.r * 0.42, n.cy, n.r, 0, Math.PI * 2);
+      ctx.fillStyle = mixHex(col, '#071022', chosen ? 0.45 : live ? 0.62 : 0.86); ctx.fill();
+      ctx.lineWidth = chosen ? 2.6 : live ? 2.2 : 1.2;
+      ctx.strokeStyle = chosen ? '#ffffff' : live ? col : mergeOpen(m) ? col + '88' : 'rgba(255,255,255,0.1)'; ctx.stroke();
+    }
+    const badge = iconBadge(m.icon, m.color, Math.max(7, Math.round(n.r * 0.72)), offered ? 'lit' : 'dim');
+    ctx.globalAlpha = TREE_NODE_ALPHA[treeNodeVisualState(owned, offered, eligible)];
+    ctx.drawImage(badge, n.cx - badge.width / 2, n.cy - badge.height / 2);
+    ctx.globalAlpha = 1;
+    inspectionRing(n, sel, offered);
+    if (offered) offerFlag(n, offer);
+    ctx.restore();
+  });
   for (let bi = 0; bi < WEB_BRIDGES.length; bi++) {
     const b = WEB_BRIDGES[bi], n = T.bridgeNode(bi);
     const owned = !!upgN(b.key), eligible = bridgeEligible(b);
@@ -12101,7 +12136,17 @@ function drawTreeDetailWeb(T) {
   const offer = choiceIndexForSel(treeSel);
   const offered = offer >= 0, chosen = offered && draftSel === offer;
   let color, icon, name, heading, desc, visual, proc, status, statusCol, locks = [];
-  if (kind === 'bridge') {
+  if (kind === 'merge') {
+    const m = WEB_MERGES[treeSel.mi];
+    const owned = !!upgN(m.key), eligible = mergeEligible(m);
+    color = m.color; icon = m.icon; name = m.name;
+    heading = 'MERGE · ' + m.paths.map(pk => skinPathName(pk)).join(' + ') + ' · ' + m.role;
+    desc = webNodeDesc(m); visual = m.visual; proc = m.proc;
+    locks = owned || offered || eligible ? [] : webLockReason(m, 'merge');
+    status = owned ? 'OWNED · MERGED' : offered ? 'OFFER ' + (offer + 1) + (chosen ? ' · SELECTED' : ' · AVAILABLE')
+      : eligible ? 'READY IN YOUR NEXT HAND' : 'LOCKED';
+    statusCol = owned ? color : offered ? '#ffffff' : eligible ? color : UI.mute;
+  } else if (kind === 'bridge') {
     const b = WEB_BRIDGES[treeSel.bi];
     const owned = !!upgN(b.key), eligible = bridgeEligible(b);
     color = b.color; icon = b.icon; name = b.name;
@@ -13495,8 +13540,14 @@ function drawDraftKey(c, r, i, a) {
   const br = Math.max(12, Math.min(16, r.h * 0.25));
   const bx = r.x + 12 + br, by = r.y + r.h / 2;
   blitBadge(m.icon, bx, by, br, m.color);
+  // a MERGE key shows what it is made of: its two families, side by side
+  const pair = c.webKind === 'merge' && r.w > 170 ? c.web.paths : null;
+  if (pair) for (let k = 0; k < 2; k++) {
+    const P = PATHS[pair[k]];
+    blitBadge(P.tiers[MERGE_RANK - 1].icon, r.x + r.w - (sel ? 64 : 50) + k * 26, by, 11, P.color);
+  }
   const tx = bx + br + 10, tw = r.x + r.w - (sel ? 26 : 10) - tx;
-  const nameO = { size: 12.5, min: 10, weight: 900, color: UI.ink, align: 'left', maxW: r.x + r.w - 10 - tx, maxLines: 2 };
+  const nameO = { size: 12.5, min: 10, weight: 900, color: UI.ink, align: 'left', maxW: r.x + r.w - 10 - tx - (pair ? (sel ? 72 : 58) : 0), maxLines: 2 };
   const two = wrapLinesNeeded(m.name, nameO) > 1;
   const y1 = r.y + (two ? r.h / 2 - 17 : r.h / 2 - 10);
   uiTag(tx, y1, m.tag, m.color, { size: 8, h: 14 });
@@ -13836,7 +13887,7 @@ function drawRouteStep(s, C) {
   fitLabel(s.name, kb.x1 + 6, y1, { size: 11, min: 8.5, weight: 900, color: UI.ink, align: 'left', maxW: Math.max(30, tx + tw - kb.x1 - 6) });
   if (!s.needs.length) {
     const msg = s.kind === 'tier' ? (s.pk ? 'NEXT ON THE ' + skinPathName(s.pk) + ' PATH' : 'NEXT ON THIS PATH')
-      : s.kind === 'sat' ? 'OPENS · STACKS FOREVER' : 'READY AT THE NEXT FORGE';
+      : s.kind === 'sat' ? 'OPENS · STACKS FOREVER' : (s.kind === 'merge' ? 'READY IN YOUR NEXT HAND' : 'READY AT THE NEXT FORGE');
     fitLabel(msg, tx, y2, { size: 8.5, min: 8, weight: 800, color: s.kind === 'tier' ? UI.sub : UI.good, align: 'left', maxW: tw });
     return;
   }
@@ -14558,9 +14609,11 @@ function render() {
     drawFragments();
     drawShield();
     drawPowerups();
+    drawMergeFx(); // MERGES: muzzle light, forks, slashes — under every shot, so hostile fire stays on top
     drawProjectiles();
     drawBalls();
     drawServeGuide();
+    drawBladeRing();
     if (G.state !== 'gameover' && G.state !== 'upgrade' && G.state !== 'results') drawPaddle();
     drawAttuneBand(); // ATTUNE rider: the element pickup's draining band
     if (G.state !== 'gameover' && G.state !== 'upgrade' && G.state !== 'results') drawUpgradeInstallFx();

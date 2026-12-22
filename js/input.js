@@ -880,8 +880,12 @@ function fusionHalfPos(f) {
   if (d === 4) return (s0 + s1 + 6) % 12;   // same, across the wrap
   return FUSION_OPPOSITE_SLOTS[f.key] ?? 1; // opposite wedges: authored boundary
 }
+// a merge sits between its two families near the core; VOLLEY × PRISM are two
+// wedges apart, so it takes the free boundary beside PRISM
+const MERGE_HALF_SLOTS = { scatter: 1, chainbolt: 3, bladering: 9 };
 function treeSelHalf(sel) {
   const kind = sel.kind || 'tier';
+  if (kind === 'merge') return MERGE_HALF_SLOTS[WEB_MERGES[sel.mi].key];
   if (kind === 'bridge') return bridgeHalfPos(WEB_BRIDGES[sel.bi]);
   if (kind === 'fusion') return fusionHalfPos(WEB_FUSIONS[sel.fi]);
   if (kind === 'apex') return WEB_APEXES[sel.ai].mapSlot * 2;
@@ -898,6 +902,8 @@ function treeStackAt(half) {
     const fi = WEB_FUSIONS.findIndex(f => !f.bridge && fusionHalfPos(f) === half);
     if (fi >= 0) list.push({ kind: 'fusion', fi, pi, ti: 3 });
   } else {
+    const mi = activeMerges().findIndex(m => MERGE_HALF_SLOTS[m.key] === half);
+    if (mi >= 0) list.push({ kind: 'merge', mi, pi: 0, ti: 0 });
     const bi = WEB_BRIDGES.findIndex(b => bridgeHalfPos(b) === half);
     if (bi >= 0) list.push({ kind: 'bridge', bi, pi: 0, ti: 0 });
     const afi = WEB_FUSIONS.findIndex(f => f.bridge && fusionHalfPos(f) === half);
@@ -913,6 +919,7 @@ function sameTreeSel(a, b) {
   if ((a.kind || 'tier') !== (b.kind || 'tier')) return false;
   const k = a.kind || 'tier';
   if (k === 'tier') return a.pi === b.pi && a.ti === b.ti;
+  if (k === 'merge') return a.mi === b.mi;
   if (k === 'bridge') return a.bi === b.bi;
   if (k === 'fusion') return a.fi === b.fi;
   if (k === 'apex') return a.ai === b.ai;
@@ -943,6 +950,7 @@ function setTreeZoomAt(x, y, next) {
 }
 function treeSelNodeRect(T) {
   const kind = treeSel.kind || 'tier';
+  if (kind === 'merge') return T.mergeNode(treeSel.mi);
   if (kind === 'bridge') return T.bridgeNode(treeSel.bi);
   if (kind === 'fusion') return T.fusionNode(treeSel.fi);
   if (kind === 'apex') return T.apexNode(treeSel.ai);
@@ -970,6 +978,7 @@ function choiceIndexForTreeNode(pi, ti) {
 function choiceIndexForSel(sel) {
   const cs = G.upgradeChoices || [];
   if (!sel || sel.kind === 'tier' || sel.kind == null) return choiceIndexForTreeNode(sel.pi, sel.ti);
+  if (sel.kind === 'merge') return cs.findIndex(c => c.web && c.web.key === WEB_MERGES[sel.mi].key);
   if (sel.kind === 'bridge') return cs.findIndex(c => c.web && c.web.key === WEB_BRIDGES[sel.bi].key);
   if (sel.kind === 'fusion') return cs.findIndex(c => c.web && c.web.key === WEB_FUSIONS[sel.fi].key);
   if (sel.kind === 'apex') return cs.findIndex(c => c.web && c.web.key === WEB_APEXES[sel.ai].key);
@@ -980,6 +989,7 @@ function treeSelForChoice(c) {
   if (!c) return null;
   if (c.pathKey) return { kind: 'tier', pi: Math.max(0, PATH_KEYS.indexOf(c.pathKey)), ti: c.tierIdx };
   if (c.web) {
+    if (c.webKind === 'merge') return { kind: 'merge', mi: Math.max(0, WEB_MERGE_KEYS.indexOf(c.web.key)), pi: 0, ti: 0 };
     if (c.webKind === 'fusion') return { kind: 'fusion', fi: Math.max(0, WEB_FUSION_KEYS.indexOf(c.web.key)), pi: 0, ti: 3 };
     if (c.webKind === 'apex') return { kind: 'apex', ai: Math.max(0, WEB_APEX_KEYS.indexOf(c.web.key)), pi: 0, ti: 3 };
     return { kind: 'bridge', bi: Math.max(0, WEB_BRIDGE_KEYS.indexOf(c.web.key)), pi: 0, ti: 0 };
@@ -1034,6 +1044,13 @@ function treeListEntries() {
       hint: lvl < 4 ? (G.mode === 'junkie' ? junkieTierName(k, lvl) : PATHS[k].tiers[lvl].name) + ' NEXT' : 'MASTERY STACKS FLOW HERE',
       owned: lvl > 0, reachable: lvl > 0 && lvl < 4 });
   }
+  activeMerges().forEach((m, mi) => {
+    const owned = !!upgN(m.key), el = mergeEligible(m);
+    out.push({ sel: { kind: 'merge', mi, pi: 0, ti: 0 }, icon: m.icon, color: m.color, name: m.name,
+      status: owned ? 'MERGED' : el ? 'READY IN YOUR NEXT HAND' : mergeOpen(m) ? 'MERGE' : 'CLOSED THIS RUN',
+      hint: owned ? webNodeDesc(m) : el ? 'IT WILL BE DEALT IN THE NEXT DRAFT' : (webLockReason(m, 'merge')[0] || ''),
+      owned, reachable: el });
+  });
   WEB_BRIDGES.forEach((b, bi) => {
     const owned = !!upgN(b.key), el = bridgeEligible(b);
     out.push({ sel: { kind: 'bridge', bi, pi: 0, ti: 0 }, icon: b.icon, color: b.color, name: b.name,
@@ -1063,12 +1080,15 @@ function treeListEntries() {
 }
 function nextReachableTransformation() {
   const all = [
+    ...activeMerges().filter(m => mergeOpen(m)).map(m => ({ d: m, kind: 'merge', el: mergeEligible(m), owned: false })),
     ...WEB_BRIDGES.map(b => ({ d: b, kind: 'bridge', el: bridgeEligible(b), owned: !!upgN(b.key) })),
     ...WEB_FUSIONS.map(f => ({ d: f, kind: 'fusion', el: fusionEligible(f), owned: !!upgN(f.key) })),
     ...WEB_APEXES.map(x => ({ d: x, kind: 'apex', el: apexEligible(x), owned: !!upgN(x.key) })),
   ].filter(e => !e.owned);
   const ready = all.find(e => e.el);
-  if (ready) return ready.d.name + ' — READY AT THE FORGE';
+  if (ready) return ready.d.name + (ready.kind === 'merge' ? ' — READY IN YOUR NEXT HAND' : ' — READY AT THE FORGE');
+  const started = all.find(e => e.kind === 'merge' && e.d.paths.some(pk => pathLvl(pk) > 0));
+  if (started) return started.d.name + ' — ' + webLockReason(started.d, 'merge')[0];
   const near = all.find(e => e.kind === 'bridge') || all[0];
   return near ? near.d.name + ' — ' + ((webLockReason(near.d, near.kind)[0] || 'KEEP GROWING')) : 'EVERY TRANSFORMATION INSTALLED';
 }
@@ -1202,6 +1222,7 @@ function upgradeTreeLayout() {
     },
     node: (pi, ti) => at(spokeA(pi), inner + ti * step, drawR + (ti === 3 ? 1 : 0)),
     // a bridge sits on the BOUNDARY between its two wedges at mid-ring height
+    mergeNode: mi => at(-Math.PI / 2 + MERGE_HALF_SLOTS[WEB_MERGES[mi].key] * Math.PI / 6, inner + 0.72 * step, drawR * 0.95),
     bridgeNode: bi => at(-Math.PI / 2 + bridgeHalfPos(WEB_BRIDGES[bi]) * Math.PI / 6,
       inner + 2.05 * step, drawR * 0.92),
     // fusions: adjacent pairs crown their own boundary just past the capstone
@@ -1253,7 +1274,7 @@ function holdBonusPick(remaining) {
   const still = (remaining || []).filter(c =>
     c.stack ? true
       : c.web ? (c.webKind === 'apex' ? apexEligible(c.web)
-        : c.webKind === 'fusion' ? fusionEligible(c.web) : bridgeEligible(c.web))
+        : c.webKind === 'fusion' ? fusionEligible(c.web) : c.webKind === 'merge' ? mergeEligible(c.web) : bridgeEligible(c.web))
         : (pathLvl(c.pathKey) < 4 && c.tierIdx === pathLvl(c.pathKey)));
   G.upgradeChoices = still.length ? still : null;
   if (!G.upgradeChoices) { rollUpgradeChoices(); } // hand emptied → deal fresh, still one event
@@ -1345,7 +1366,7 @@ function pickUpgrade(i) {
   // Effects all read upgN(key) at use time, so installing is just ownership.
   if (c.web) {
     const kind = c.webKind || 'bridge';
-    const big = kind === 'fusion' || kind === 'apex';
+    const big = kind === 'fusion' || kind === 'apex' || kind === 'merge';
     statsUpgradePick(c.web.key);
     G.upg[c.web.key] = 1;
     beginUpgradeInstallFx(c.web.icon, c.web.color, c.web.name, kind, 3, big);
@@ -1353,7 +1374,7 @@ function pickUpgrade(i) {
       see: upgradeSeeLine(c), show: 'web', big });
     G.upgradeChoices = null;
     upgradeTreeOpen = false;
-    SFX.power();
+    if (kind === 'merge') SFX.merge(); else SFX.power();
     if (holdBonusPick(remaining)) return;
     if (G.recoveryDraft) { resumeRecoveryDraft(); return; }
     if (G.quickPick) { resumeQuickPick(); return; }
@@ -1364,11 +1385,12 @@ function pickUpgrade(i) {
     setAnnounce(c.web.icon, c.web.color,
       kind === 'apex' ? '★★ ' + c.web.name + ' ★★' : big ? '★ ' + c.web.name + ' ★' : c.web.name,
       webNodeDesc(c.web), big ? 3.4 : 2.6,
-      kind === 'apex' ? 'APEX TRANSFORMATION — THE RIG ITSELF HAS CHANGED'
+      kind === 'merge' ? 'MERGED · ' + c.web.paths.map(pk => skinPathName(pk)).join(' + ') + ' · A NEW SLOT IS OPEN'
+        : kind === 'apex' ? 'APEX TRANSFORMATION — THE RIG ITSELF HAS CHANGED'
         : kind === 'fusion' ? 'FUSION POWER ONLINE · ' + c.web.paths.map(pk => skinPathName(pk)).join(' × ')
           : 'BRIDGE SYNERGY ONLINE · ' + PATHS[c.web.paths[0]].name + ' × ' + PATHS[c.web.paths[1]].name);
     queueSecretRewardNotice();
-    if (big) SFX.mega();
+    if (big && kind !== 'merge') SFX.mega();
     return;
   }
   // late-run mastery STACK pick (literal held item in SPACE JUNKIE)
@@ -1460,7 +1482,7 @@ function rerollDraft() {
   const mastered = G.clearedStage === 2 && G.finale && G.finale.mastery && G.finale.mastery.mastered;
   let pinned = null;
   if (mastered && G.upgradeChoices) {
-    const rank = c => c.webKind === 'apex' ? 5 : c.webKind === 'fusion' ? 4 : c.webKind === 'bridge' ? 3
+    const rank = c => c.webKind === 'apex' ? 5 : c.webKind === 'fusion' ? 4 : c.webKind === 'bridge' || c.webKind === 'merge' ? 3
       : c.pathKey ? (c.tierIdx === 3 ? 2 : 1) : 0;
     pinned = G.upgradeChoices.slice().sort((a, b) => rank(b) - rank(a))[0] || null;
   }
@@ -1742,6 +1764,9 @@ function onPress(x, y) {
           }
           for (let ai = 0; ai < WEB_APEXES.length; ai++) {
             candidates.push({ sel: { kind: 'apex', ai, pi: 0, ti: 3 }, n: T.apexNode(ai), inward: true });
+          }
+          for (let mi = 0; mi < activeMerges().length; mi++) {
+            candidates.push({ sel: { kind: 'merge', mi, pi: 0, ti: 0 }, n: T.mergeNode(mi), inward: false });
           }
           for (let bi = 0; bi < WEB_BRIDGES.length; bi++) {
             candidates.push({ sel: { kind: 'bridge', bi, pi: 0, ti: 0 }, n: T.bridgeNode(bi), inward: false });
@@ -2133,9 +2158,10 @@ function fireAction(auto = false) {
       ringFx(G.paddle.x + 20, shipY() - 14, '#9ccc65', 3, 26, 2, 0.25);
     }
   }
-  for (let i = 0; i < nBolts; i++) {
-    G.lasers.push({
-      x: G.paddle.x + (nBolts > 1 ? (i ? 11 : -11) : 0),
+  const cone = mergesOn() && upgN('scatter'); // SCATTER CANNON: one bolt's worth of flags, thrown as a cone
+  for (let i = 0; i < (cone ? 1 : nBolts); i++) {
+    const L = {
+      x: G.paddle.x + (nBolts > 1 && !cone ? (i ? 11 : -11) : 0),
       y: shipY() - 16, basic: true, // fires from wherever the ship flies
       explosive: !!G.fx_fire, // splash is FIREBALL's identity — Mega keeps its ×bonus, not free AoE
       powerMul: nBolts > 1 ? 0.6 : 1,
@@ -2145,9 +2171,10 @@ function fireAction(auto = false) {
       shape: pil.shape,
       element: attackElement(),
       tier: G.starterLvl, // the attack itself grows as the partner evolves
-    });
+    };
+    if (cone) scatterVolley(L); else G.lasers.push(L);
   }
-  SFX.blaster();
+  if (cone) SFX.scatter(); else SFX.blaster();
 }
 // shooter-mode heavy shot — a fat, piercing bolt scaled by how long you held
 // the charge (c in 0..1). Distinct fat visual + a deeper report.
