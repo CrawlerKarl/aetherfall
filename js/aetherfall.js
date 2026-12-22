@@ -989,7 +989,7 @@
     for (const t of Object.keys(elementFamilies.of)) TYPE_COLORS[t] = elementFamilies.fams[elementFamilies.of[t]].color;
     // rewrite the shared copy tables ONCE, after every name patch above
     applyLexicon([PATHS, STARTER_KIT, STACK_ITEMS, AFFINITIES, SECRET_UPGRADES,
-      WEB_BRIDGES, WEB_FUSIONS, WEB_APEXES, WEB_SATELLITES, CHEAT_ITEMS, MODES]);
+      WEB_MERGES, WEB_BRIDGES, WEB_FUSIONS, WEB_APEXES, WEB_SATELLITES, CHEAT_ITEMS, MODES]);
     document.title = 'AETHERFALL'; // the world is the brand (2026-07-21)
   }
 })();

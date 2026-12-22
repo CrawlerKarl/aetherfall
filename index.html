@@ -6,7 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="description" content="AETHERFALL: a magitech arcade campaign across nine realms. Install it to play fullscreen and offline.">
 <meta name="theme-color" content="#05060f">
-<link rel="manifest" href="manifest.webmanifest">
+<!-- use-credentials: the private site needs its sign-in cookie on this fetch too -->
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
 <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -57,10 +58,16 @@
 <script src="js/scenery.js"></script>
 <script src="js/realms.js"></script>
 <script src="js/cinematic.js"></script>
+<script src="js/kiart.js"></script>
+<script src="js/kiworld.js"></script>
+<script src="js/kistorm.js"></script>
+<script src="js/junkyard.js"></script>
+<script src="js/merges.js"></script>
 <script src="js/state.js"></script>
 <script src="js/input.js"></script>
 <script src="js/update.js"></script>
 <script src="js/render.js"></script>
+<script src="js/chooser.js"></script>
 <script src="js/dev.js"></script>
 <script src="js/main.js"></script>
 </body>

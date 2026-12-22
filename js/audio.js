@@ -243,6 +243,21 @@ const SFX = {
   wall: () => { tone(140 * sfxVary(8), 0.05, 'sine', 0.068); sfxClick(0.015); },
   laser: () => { const v = sfxVary(14); tone(880 * v, 0.09, 'triangle', 0.05, -500); tone(880 * v, 0.07, 'sawtooth', 0.02, -500); tone(1760 * v, 0.04, 'square', 0.009, -900); },
   blaster: () => { const v = sfxVary(12); tone(620 * v, 0.1, 'triangle', 0.044, -300); tone(620 * v, 0.06, 'square', 0.013, -300); tone(310 * v, 0.06, 'triangle', 0.026, -120); sfxClick(0.013); },
+  // MERGES: a round low boom for the cannon, a quick dry crackle for the
+  // spark, steel for the ring — short, soft and rate-limited, they repeat
+  scatter: () => { const v = sfxVary(10); sfxThump(150 * v, 0.13, 0.075); sfxNoise(0.12, 0.04, 'low'); tone(430 * v, 0.07, 'triangle', 0.03, -240); sfxClick(0.016); },
+  chain: n => { const now = performance.now(); if (now - (SFX._chainAt || 0) < 90) return; SFX._chainAt = now;
+    for (let i = 0; i < n; i++) { tone((980 + i * 260) * sfxVary(18), 0.05, 'triangle', 0.03, 420, i * 0.035); sfxNoise(0.045, 0.014, 'air', i * 0.035); } },
+  bladeCut: () => { const now = performance.now(); if (now - (SFX._cutAt || 0) < 70) return; SFX._cutAt = now;
+    const v = sfxVary(16); tone(1480 * v, 0.09, 'triangle', 0.032, 520); tone(2210 * v, 0.12, 'sine', 0.014, -180); sfxNoise(0.05, 0.016, 'air'); },
+  ringStrike: () => { sfxNoise(0.34, 0.04, 'air'); tone(420, 0.3, 'triangle', 0.055, 620); sfxThump(120, 0.22, 0.07); sfxRun([880, 1175, 1568], 0.05, 0.16, 'sine', 0.03); },
+  // the merge itself: two rising voices that meet, and the hit at 0.92s —
+  // the moment the badges collide in the proving shot
+  merge: () => {
+    tone(196, 0.9, 'triangle', 0.05, 390); tone(294, 0.9, 'triangle', 0.04, 294); sfxNoise(0.9, 0.022, 'air', 0, 'swell');
+    sfxThump(82, 0.6, 0.15, 0.92); sfxNoise(0.4, 0.05, 'low', 0.92);
+    [392, 494, 587, 784].forEach((f, i) => { tone(f, 0.75, 'triangle', 0.05, 0, 0.92 + i * 0.045); tone(f * 2, 0.5, 'sine', 0.014, 0, 0.95 + i * 0.045); });
+  },
   missile: () => { tone(320, 0.25, 'sawtooth', 0.05, 500); sfxNoise(0.22, 0.04, 'air'); },
   power: () => { tone(660, 0.1, 'triangle', 0.07); tone(990, 0.14, 'triangle', 0.07, 0, 0.09); tone(1980, 0.12, 'sine', 0.02, 0, 0.09); },
   superFx: () => { tone(1320, 0.12, 'square', 0.04, 300); tone(660, 0.1, 'triangle', 0.035, 150); sfxNoise(0.08, 0.015, 'air'); },
@@ -1557,7 +1572,7 @@ function musicTick() {
 // A volley or chain that lands on a single tick plays only one elemental note.
 const FIELD_NOTES = {ember:329.63,grove:392,stone:196,storm:493.88,tide:293.66};
 function fieldSound(kind,element) {
-  if(SKIN.id!=='aetherfall'||!(SETTINGS.sfx>0))return;
+  if(!aetherRules()||!(SETTINGS.sfx>0))return;
   if(kind==='break'){
     if(!G.tech || (G.tech.soundAt??-1)>G.time)return;
     const fam=typeFamily(element);

@@ -4,7 +4,7 @@
 const CinemaFX = (() => {
   const events=[];
   function emit(x,y,element,kind='hit',scale=1) {
-    if (SKIN.id!=='aetherfall' || SETTINGS.reduceFlash || UI_SYS_STILL || effectsLevel()>=3) return;
+    if (!aetherRules() || SETTINGS.reduceFlash || UI_SYS_STILL || effectsLevel()>=3) return;
     const fam = typeFamily(element) || 'storm';
     const major = kind==='surge'||kind==='finish'||kind==='phase';
     if (events.length >= 24) events.shift();
@@ -12,7 +12,7 @@ const CinemaFX = (() => {
       col:kind==='shield'?'#94f9ff':famInfo(fam).color});
   }
   function draw() {
-    if (!events.length || SKIN.id!=='aetherfall' || SETTINGS.reduceFlash || UI_SYS_STILL || effectsLevel()>=3) return;
+    if (!events.length || !aetherRules() || SETTINGS.reduceFlash || UI_SYS_STILL || effectsLevel()>=3) return;
     const lean=effectsLevel()>=2;
     ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
     for(let i=Math.max(0,events.length-(lean?4:14)); i<events.length;i++){
@@ -55,7 +55,7 @@ const CinemaFX = (() => {
     ctx.restore();
   }
   function engines(x,y,s,col,tilt,dim) {
-    if(SKIN.id!=='aetherfall'||UI_SYS_STILL||SETTINGS.reduceShake||effectsLevel()>=2)return;
+    if(!aetherRules()||UI_SYS_STILL||SETTINGS.reduceShake||effectsLevel()>=2)return;
     ctx.save();ctx.translate(x,y);ctx.rotate(tilt);
     const power=pathLvl('surge'), length=(G.megaT>0?1.7:.68)+power*.065;
     for (const dir of [-1,1]){
@@ -72,7 +72,7 @@ const CinemaFX = (() => {
     ctx.restore();
   }
   function fissures(br,x,y) {
-    if (SKIN.id!=='aetherfall' || !(br.hp < br.maxHp) || br.isBoss) return;
+    if (!aetherRules() || !(br.hp < br.maxHp) || br.isBoss) return;
     ctx.save();ctx.translate(x,y);ctx.scale(br.w,br.h);
     ctx.beginPath();ctx.moveTo(-.25,-.46);ctx.lineTo(-.12,-.29);ctx.lineTo(-.2,-.19);ctx.lineTo(-.07,-.08);
     if (br.hp <= br.maxHp*.5) {
@@ -108,7 +108,7 @@ function constellationStage(x,y,r,col,t) {
 // Mounts are in hull-relative coordinates. A draft projects the offered rank
 // without applying a pick, even for a frame. The pilot's original hitbox wins.
 function vesselMounts(x,y,size,tilt,offer=null) {
-  if (SKIN.id!=='aetherfall' || G.mode!=='junkie') return;
+  if (!aetherRules() || G.mode!=='junkie') return;
   const key=offer?.pathKey, rank=k=>Math.min(4,pathLvl(k)+(key===k?1:0));
   const still=UI_SYS_STILL||SETTINGS.reduceShake||SETTINGS.reduceFlash;
   const time=still?0:offer?UIM.now:G.time;
@@ -151,7 +151,7 @@ function vesselMounts(x,y,size,tilt,offer=null) {
   ctx.restore();
 }
 function draftVessel(x,y,r,offer) {
-  if(SKIN.id!=='aetherfall'||G.mode!=='junkie'||(offer && (!offer.pathKey || offer.reforge || offer.stack || offer.web || offer.secret))) return false;
+  if(!aetherRules()||G.mode!=='junkie'||(offer && (!offer.pathKey || offer.reforge || offer.stack || offer.web || offer.secret))) return false;
   const id=pilotInfo().id, im=id>0 && affinityVesselSprite(id,true,false);
   if (!im) return false;
   const col=PATHS[offer?.pathKey]?.color || UI.player;
@@ -164,7 +164,7 @@ function draftVessel(x,y,r,offer) {
   return true;
 }
 function techniqueTip() {
-  if(SKIN.id!=='aetherfall')return 'NOTHING INSTALLED YET';
+  if(!aetherRules())return 'NOTHING INSTALLED YET';
   return G.mode==='classic'?'A CENTER RETURN POWERS YOUR NEXT HIT'
     :G.mode==='blaster'?'REST HALF A SECOND BETWEEN TAPS TO VENT'
     :'DODGE CLOSE TO POWER YOUR NEXT HIT';
@@ -173,7 +173,7 @@ function techniqueTip() {
 // Broken segments tell damage from a windup, which closes toward the actor.
 // Never replace the warning lane or draw on top of a hostile projectile.
 function sovereignHalo(br,x,y,size) {
-  if (SKIN.id!=='aetherfall'||effectsLevel()>=2||!br.maxHp) return;
+  if (!aetherRules()||effectsLevel()>=2||!br.maxHp) return;
   const w=lifeWindup?.get(br)||0, hp=Math.max(0,br.hp/br.maxHp);
   const still=SETTINGS.reduceFlash||SETTINGS.reduceShake||UI_SYS_STILL;
   const angle=still ? 0 : G.time*(.09+.035*(br.phase||0));

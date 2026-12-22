@@ -3,8 +3,8 @@
 //  SETTINGS & DIFFICULTY (all knobs in one place)
 // ============================================================
 const PRESETS = {
-  easy:     { label: 'EASY',     descent: 0.42, shotRate: 0.5,  shotSpeed: 0.65, bossHp: 0.68, brickHp: 0.9,  ballSpeed: 0.85, lives: 5, starThreat: 0.72, heatBuild: 0.39, heatCool: 0.29 },
-  normal:   { label: 'NORMAL',   descent: 0.9,  shotRate: 1.0,  shotSpeed: 0.9,  bossHp: 1.12, brickHp: 1.15, ballSpeed: 0.95, lives: 4, starThreat: 1.0,  heatBuild: 0.42, heatCool: 0.28 },
+  easy:     { label: 'EASY',     descent: 0.42, shotRate: 0.5,  shotSpeed: 0.65, bossHp: 0.68, brickHp: 0.9,  ballSpeed: 0.85, lives: 5, starThreat: 0.72, heatBuild: 0.37, heatCool: 0.29 },
+  normal:   { label: 'NORMAL',   descent: 0.9,  shotRate: 1.0,  shotSpeed: 0.9,  bossHp: 1.12, brickHp: 1.15, ballSpeed: 0.95, lives: 4, starThreat: 1.0,  heatBuild: 0.40, heatCool: 0.28 },
   // AFT-021 P7: ACE separates from ADVENTURE in THREAT, not health sponges —
   // durability sits ~11% over normal (was +29%) while pattern density and
   // recovery pressure rise (starThreat 1.24 → 1.55). Duration target ≈
@@ -233,6 +233,11 @@ const PILOT_ARCHETYPES = [
   { key: 'fairy', tag: 'HEALS & LUCK' },
   { key: 'electric', tag: 'EXPERT TEMPO' },
 ];
+// A skin may cast its own SHORT list of heroes (SKIN.heroPicks: key, tag,
+// recommended). Its hero screen is that list alone: one row of portraits,
+// no catalog behind it and no flying solo.
+function heroPicks() { return (typeof SKIN !== 'undefined' && SKIN.heroPicks) || null; }
+function recommendedPilot() { const list = heroPicks() || PILOT_ARCHETYPES; return (list.find(a => a.recommended) || list[0]).key; }
 function pilotFreshSession() {
   return !(typeof RUN_CKPT !== 'undefined' && RUN_CKPT)
     && (typeof DEX === 'undefined' || !DEX || DEX.size === 0);
@@ -431,6 +436,16 @@ function setupLayout() {
   const base = { s, short, narrow, compactPhone, twoCol, headY, headSize, subY, sectionY, contentW, back, stepBar: step, gap, bar };
 
   if (setupStep === 'pilot') {
+    const picks = heroPicks();
+    if (picks) {
+      const n = picks.length, tg = narrow ? 6 : 10, room = colBot - colTop;
+      const cardW = (colW - tg * (n - 1)) / n;
+      const cardH = twoCol ? Math.max(tapH, Math.min(room, cardW * 1.9)) : Math.max(tapH, Math.min(cardW * 1.9, room * 0.34));
+      const rowY = twoCol ? colTop + (room - cardH) / 2 : colBot - cardH;
+      const hero = { x: x0, y: bodyTop, w: heroW, h: (twoCol ? bottom : rowY - gap) - bodyTop };
+      return { ...base, step: 'pilot', picks: true, hero, info: hero, none: null, next: bar,
+        starter: i => ({ x: colX + i * (cardW + tg), y: rowY, w: cardW, h: cardH }) };
+    }
     // AFT-023: the guided FIRST-SESSION view — four archetype cards in a 2×2
     // grid plus a BROWSE ALL door, sharing the hero/none/next chrome.
     // Render and hit-testing both key off L.simple, same-geometry rule.

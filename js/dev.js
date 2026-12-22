@@ -60,7 +60,7 @@ function devGrantBuild(spec) {
     const [key, nRaw] = part.split(':');
     const n = Math.max(1, parseInt(nRaw, 10) || 1);
     if (PATHS[key]) { for (let i = 0; i < n && pathLvl(key) < 4; i++) advancePath(key); }
-    else if ([...WEB_BRIDGES, ...WEB_FUSIONS, ...WEB_APEXES].some(w => w.key === key)) G.upg[key] = 1;
+    else if ([...WEB_MERGES, ...WEB_BRIDGES, ...WEB_FUSIONS, ...WEB_APEXES].some(w => w.key === key)) G.upg[key] = 1;
     else if (WEB_SATELLITES.some(s => s.stackKey === key)) G.stacks[key] = (G.stacks[key] || 0) + n;
     else unknown.push(key);
   }

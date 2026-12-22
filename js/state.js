@@ -3,9 +3,14 @@
 //  GAME STATE
 // ============================================================
 const MEGA_DUR = 5;      // Mega Evolution duration in seconds
+// Owner playtest 2026-12-16 (the Surge "doesn't last long enough to be worth
+// waiting for"): the FLIGHT game's Surge runs 2s longer at every tier (7/9/11s).
+// BREAKER and BLASTER keep 5/7/9 — the longer window there put the L27
+// BLASTER finale under its 40s floor and the L9 mode ratio over its 2.5 cap.
+const MEGA_FLIGHT_BONUS = 2;
 // skill-tree-aware caps (capstones raise them)
 function shieldCap() { return 3 + 2 * upgN('bulwark'); }
-function megaDur() { return (upgN('megaX') ? 9 : upgN('blaze') ? 7 : MEGA_DUR) + starterMod('megaDur', 0); }
+function megaDur() { return (upgN('megaX') ? 9 : upgN('blaze') ? 7 : MEGA_DUR) + (G.mode === 'junkie' ? MEGA_FLIGHT_BONUS : 0) + starterMod('megaDur', 0); }
 // ---- MEGA stays a button worth pressing (balance round 2026-07-21) ----
 // A flat ×1.25 was drowned out by late-region enemy HP (~×2.6 by the finale),
 // so the overdrive now scales on TWO axes: the JOURNEY (+12% bolt / +9% ball
@@ -70,7 +75,9 @@ const FINALE_WORK_MODE = {
   // (r5 1.2→1.25: the single-seed F-drift difficulty probe sits on a knife
   // edge at L15 — 1.2 and 1.3 read hard ≤ easy by one hit, 1.1 and 1.25
   // do not; the cell median is 60-61s at all four.)
-  junkie: [0.75, 0.75, 1, 1.3, 1.25, 1.25, 1.1, 1.15, 1.2],
+  // (r6 1.25→1.35, 2026-12-16: the longer Surge — 5→7s, owner playtest —
+  // put the L18 cell under its 50s floor at 48.9s; 1.35 reads 51.0s.)
+  junkie: [0.75, 0.75, 1, 1.3, 1.25, 1.35, 1.1, 1.15, 1.2],
 };
 // THE RING'S OWN WORK (balance fix, 2026-12-12; docs/ELEMENTS_PLAN.md "After
 // the merge"). On a five-element skin BLASTER's rescue orb is exact: the
@@ -85,7 +92,11 @@ const FINALE_WORK_MODE = {
 // the BLASTER row's on a family skin only (realm 4 0.85 → 0.95, realm 9
 // 0.9 → 1.05; measured after: 44.9 / 61.0 / 27.3s and 48.0 / 55.2 / 42.2s,
 // table above untouched. Retune WITH the row it overrides, never alone.
-const FINALE_WORK_MODE_RING = { blaster: { 3: 0.95, 8: 1.05 } };
+// THE MERGES' WORK (2026-12-22, js/merges.js): the flight game reaches a
+// merged weapon by realm 2 and fusions by realm 4, so two Sovereigns that
+// fell under their band carry a little more (realm 2 0.75 → 0.85, realm 6
+// 1.25 → 1.35). The rest held: a merge replaces a rank pick, not a boss.
+const FINALE_WORK_MODE_RING = { blaster: { 3: 0.95, 8: 1.05 }, junkie: { 1: 0.85, 5: 1.35 } };
 function finaleWorkMode(rIdx) {
   const ring = elementFams() && FINALE_WORK_MODE_RING[G.mode];
   if (ring && ring[rIdx] != null) return ring[rIdx];
@@ -120,6 +131,9 @@ function lateWaveMul(regionsIn) { return 1 + Math.max(0, regionsIn - 2) * 0.17; 
 // (with the growing row count in buildLevel) hold a gently RISING stage
 // length instead. Realm 3 dips because its region rule already slows it.
 const CLASSIC_WALL_MUL = [1, 1, 0.85, 1.1, 1.2, 1.35, 1.5, 1.75, 1.9];
+// realms 4-6 of the flight game meet merged weapons and the first fusions:
+// their rank and file are 20% sturdier (L13/L14 had dropped to 16-23s)
+function mergeWaveMul(regionsIn) { return mergesOn() && regionsIn >= 3 && regionsIn <= 5 ? 1.2 : 1; }
 function classicWallMul(regionsIn) { return CLASSIC_WALL_MUL[Math.max(0, Math.min(8, regionsIn))]; }
 function earlyWaveMul(regionsIn) { return regionsIn === 0 ? 1.5 : regionsIn === 1 ? 1.75 : regionsIn === 2 ? 1.35 : 1; } // AFT-023: r1 1.6→1.75 — J05 measured 17.2s under the re-timed draft stream // AFT-022: r0 1.45→1.5 — the vent assist's lockout-free stream shaved the opening waves under the 20s floor
 function starterTierValue(key, tier) {
@@ -442,7 +456,9 @@ function dealQuickPick() {
   if (!choices) {
     G.upgradeChoices = null;
     rollAttunementHand();
-    choices = G.upgradeChoices ? G.upgradeChoices.slice(0, 2) : null;
+    // a ready merge is never the card the two-card hand drops
+    choices = G.upgradeChoices ? G.upgradeChoices.slice().sort((a, b) =>
+      (b.webKind === 'merge' ? 1 : 0) - (a.webKind === 'merge' ? 1 : 0)).slice(0, 2) : null;
   }
   G.upgradeChoices = choices && choices.length ? choices : null;
   return !!G.upgradeChoices;
@@ -475,6 +491,7 @@ function shipFootprintHalf() {
   let badges = 0;
   for (const pk of PATH_KEYS) if (pathLvl(pk)) badges++;
   for (const si of STACK_ITEMS) if ((G.stacks && G.stacks[si.key]) || 0) badges++;
+  for (const m of WEB_MERGES) if (upgN(m.key)) badges++;
   for (const b of WEB_BRIDGES) if (upgN(b.key)) badges++;
   for (const f of WEB_FUSIONS) if (upgN(f.key)) badges++;
   for (const x of WEB_APEXES) if (upgN(x.key)) badges++;
@@ -507,14 +524,14 @@ function migrateCheckpoint(c) {
     }
     const upg = {};
     for (const k of Object.keys(path)) for (let t = 0; t < path[k]; t++) upg[PATHS[k].tiers[t].key] = 1;
-    for (const k of [...WEB_BRIDGE_KEYS, ...WEB_FUSION_KEYS, ...WEB_APEX_KEYS]) if (c.upg && typeof c.upg === 'object' && c.upg[k]) upg[k] = 1;
+    for (const k of [...WEB_MERGE_KEYS, ...WEB_BRIDGE_KEYS, ...WEB_FUSION_KEYS, ...WEB_APEX_KEYS]) if (c.upg && typeof c.upg === 'object' && c.upg[k]) upg[k] = 1;
     const stacks = freshStacks(); // all STACK_ITEMS keys incl. affinity satellites
     for (const k of Object.keys(stacks)) stacks[k] = Math.max(0, Math.floor(+((c.stacks && typeof c.stacks === 'object' ? c.stacks : {})[k]) || 0));
     const lives = Math.max(1, Math.floor(+c.lives) || 1);
     // AFT-009R P5: derive the attunement arc for pre-v5 saves from the
     // build's real weight — no owned upgrade is ever lost in migration
     const ranks = Object.values(path).reduce((a, n) => a + n, 0)
-      + Object.keys(upg).filter(k => [...WEB_BRIDGE_KEYS, ...WEB_FUSION_KEYS, ...WEB_APEX_KEYS].includes(k)).length
+      + Object.keys(upg).filter(k => [...WEB_MERGE_KEYS, ...WEB_BRIDGE_KEYS, ...WEB_FUSION_KEYS, ...WEB_APEX_KEYS].includes(k)).length
       + Object.values(stacks).reduce((a, n) => a + n, 0);
     const at = c.attune && typeof c.attune === 'object' ? c.attune : null;
     return {
@@ -914,6 +931,8 @@ function statsDmgOut(source, dmg) {
   const L = statsCur(); if (!L) return;
   if (G.megaT > 0) L.dmgSurge += dmg; // damage landed inside the overdrive window
   if (source === 'bolt') L.dmgN += dmg;
+  else if (source === 'scatter') { L.dmgN += dmg; L.dmgScatter = (L.dmgScatter || 0) + dmg; } // MERGES (js/merges.js)
+  else if (source === 'chain') { L.dmgOther += dmg; L.dmgChain = (L.dmgChain || 0) + dmg; }
   else if (source === 'charge') { L.dmgC += dmg; L.chargeHits++; }
   else if (source === 'ball') L.dmgBall += dmg;
   else if (source === 'splash') L.dmgSplash += dmg;
@@ -1119,6 +1138,12 @@ function upgradeProof(L) {
   let text = null;
   if (k === 'magnetize' || k === 'bond' || k === 'fortune' || k === 'revive') {
     if (pct(L.dmgRelic) >= 1) text = pct(L.dmgRelic) + '% OF YOUR DAMAGE';
+  } else if (k === 'scatter') {
+    if (pct(L.dmgScatter) >= 1) text = pct(L.dmgScatter) + '% OF YOUR DAMAGE';
+  } else if (k === 'chainbolt') {
+    if (pct(L.dmgChain) >= 1) text = 'SPARKS · ' + pct(L.dmgChain) + '% OF YOUR DAMAGE';
+  } else if (k === 'bladering') {
+    if (n(k)) text = pl(n(k), 'BLADE CUT');
   } else if (k === 'guard' || k === 'bulwark') {
     if (L.absorbs) text = 'BLOCKED ' + pl(L.absorbs, 'HIT');
   } else if (k === 'aegisX') {
@@ -1799,6 +1824,7 @@ function buildLevel(lvl) {
   if(G.hunt?.level!==lvl) G.hunt=null;
   G.resultsStrip = null; G.quickPick = null; G.qpArm = null; // (pacing: nothing of the last stage's hand outlives it)
   G.bricks = []; G.powerups = []; G.lasers = []; G.missiles = []; G.enemyShots = [];
+  resetBladeRing(); // the ring opens every stage whole and uncharged
   G.relics = []; G.relicCount = 0; // a wave never inherits mid-flight relics
   G.fragments = []; G.ghosts = []; G.telegraphs = []; G.columnStrikes = []; G.rings = [];
   G.fx = 0; G.fy = 0; G.swayT = 0;
@@ -2393,7 +2419,7 @@ function buildLevel(lvl) {
       const count = streamPer;
       const tierPool = themedPool(gen, 2, theme);
       const [id, t] = tierPool[Math.floor(gameRand() * tierPool.length)]; // one species — reads as a flock
-      const hp = Math.max(1, Math.round((1 + Math.floor(regionsIn / 2)) * p.brickHp * lateWaveMul(regionsIn) * earlyWaveMul(regionsIn))); // AFT-021 P5
+      const hp = Math.max(1, Math.round((1 + Math.floor(regionsIn / 2)) * p.brickHp * lateWaveMul(regionsIn) * mergeWaveMul(regionsIn) * earlyWaveMul(regionsIn))); // AFT-021 P5
       const edge = gameRand() < 0.5 ? 'left' : 'right';
       for (let j = 0; j < count; j++) {
         const sx = edge === 'left' ? -60 - j * 44 : W + 60 + j * 44;
@@ -2464,7 +2490,8 @@ function buildLevel(lvl) {
     }
   }
   G.reinfBonus = 0;
-  if (junkie && !hasBoss) {
+  if (junkie && !hasBoss && SKIN.buildWave) SKIN.buildWave(lvl, p); // the skin authors its own waves
+  else if (junkie && !hasBoss) {
     const usable = W - margin * 2;
     // Space Junkie airspace: the flocks live HIGH. The floor starts around
     // 42% of the screen and only creeps down as the journey hardens — the
@@ -2640,7 +2667,7 @@ function buildLevel(lvl) {
       });
       const pool3 = themedPool(gen, tier, theme); // same ecology, tier by tier
       const [id, t] = pool3[Math.floor(gameRand() * pool3.length)]; // one species per squad
-      const hp = Math.max(1, Math.round((1 + (tier - 1) * 1.9 + regionsIn * 0.45 + cycle * 2) * p.brickHp * lateWaveMul(regionsIn) * earlyWaveMul(regionsIn))); // AFT-021 P5
+      const hp = Math.max(1, Math.round((1 + (tier - 1) * 1.9 + regionsIn * 0.45 + cycle * 2) * p.brickHp * lateWaveMul(regionsIn) * mergeWaveMul(regionsIn) * earlyWaveMul(regionsIn))); // AFT-021 P5
       const R = resolved[resolved.length - 1];
       // SHELL ARMOR: normal bolts plink off — ONE charged shot cracks it.
       // afterwards elites wear it, so the charge shot never stops mattering.
@@ -2807,6 +2834,8 @@ function buildLevel(lvl) {
     // card plays when it actually descends (round 2)
     G.bossIntro = G.gauntlet ? (junkie ? 2.8 : 0) : 1.6;
     SFX.roar();
+  } else if (junkie && SKIN.quietStages) {
+    SFX.regionIntro();
   } else if (stage === 0) {
     // REGION INTRO (Milestone 1): arriving in a region is a milestone beat —
     // an authored hero card (title + tagline + flavour) with its own sting,
@@ -2896,7 +2925,7 @@ function buildLevel(lvl) {
   if (G.mode === 'junkie' && lvl === 1 && !G.trial && !G.daily && !loadStore(storeKey('jcoach'), 0)) {
     G.jCoach = { step: 1, doneT: 0, moved: 0, lastX: null, lastY: null };
   }
-  if (G.mode === 'junkie' && lvl === 2) {
+  if (G.mode === 'junkie' && lvl === 2 && introOpen('armor', lvl)) {
     setAnnounce('shield', '#4dd0e1', 'SHELL ARMOR!',
       'NORMAL BOLTS BOUNCE OFF THE ARMORED ONES', 3.6,
       IS_TOUCH ? 'HOLD THE FIRE PAD TO CHARGE A SHOT'
@@ -2991,6 +3020,7 @@ function buildLevel(lvl) {
 // a fresh attack flight arrives after the main formation falls — pure
 // flyers, swooping in and going straight into a pattern (late-game only)
 function spawnReinforcement(roundRider) {
+  if (G.mode === 'junkie' && SKIN.spawnFlight) return SKIN.spawnFlight(roundRider);
   const lvl = G.level, rIdx = regionIdx(lvl), regionsIn = Math.floor((lvl - 1) / STAGES);
   const gen = genFor(lvl);
   const p = preset();
@@ -3266,6 +3296,7 @@ function resetRun(startLevel = 1, trial = false, opts = {}) {
     for (let i = 1; i < startLevel; i++) {
       const eligible = [
         ...PATH_KEYS.filter(k => pathLvl(k) < 4).map(k => ({ path: k })),
+        ...activeMerges().filter(mergeEligible).map(m => ({ web: m.key })),
         ...WEB_BRIDGES.filter(bridgeEligible).map(b => ({ web: b.key })),
         ...WEB_FUSIONS.filter(fusionEligible).map(f => ({ web: f.key })),
         ...WEB_APEXES.filter(apexEligible).map(x => ({ web: x.key })),
@@ -3333,8 +3364,11 @@ function loadRushRecords() {
 // (balance fix, 2026-12-12: on a five-element skin BLASTER's realm-4 and
 // realm-9 Sovereigns carry more work — FINALE_WORK_MODE_RING — so its
 // records there are rev 2 as well; a skin without families keeps rev 1.)
-const RUSH_REV = { junkie: 2 };
-const RUSH_REV_RING = { blaster: 2 };
+const RUSH_REV = { junkie: 3 }; // rev 3 (2026-12-16): realm-6 flight work 1.25 → 1.35
+// (junkie 3: the merges' work above — records from before it are EARLIER BEST;
+// the ring already carried realm 6 at 1.35, so the shared row's move to 1.35
+// on 2026-12-16 changes nothing on a family skin)
+const RUSH_REV_RING = { blaster: 2, junkie: 3 };
 function rushRev(mode) {
   const m = mode || SETTINGS.mode;
   return Math.max(RUSH_REV[m] || 1, (elementFams() && RUSH_REV_RING[m]) || 1);
@@ -3511,6 +3545,9 @@ function bossLogWritable() {
 }
 // a realm's finale cast in campaign order: sentinels → legendary → mythic
 // (→ the rift secret in realm 1). Memoized per skin + realm.
+// the secret boss and realm 1's mythic share one engine id; a skin that draws
+// them as two different fighters names the secret's picture in secret.artId
+function secretArtId() { return SKIN.secret.artId || SKIN.secret.id; }
 function bossCast(r) {
   const ck = SKIN.id + ':' + r;
   if (BOSS_CAST_CACHE[ck]) return BOSS_CAST_CACHE[ck];
@@ -3963,7 +4000,7 @@ function cueActor(br, color, dur = 0.42) {
 // (drawEffMarks); a per-creature 0.14s gate stops auto-fire strobing it.
 // Presentation only: Math.random sparks, nothing the sim reads.
 function effMark(br, kind, color, x, y) {
-  if (!br || br.dead) return;
+  if (!br || br.dead || mutesMatchups()) return;
   const cx = br.bx + G.fx, cy = br.by + G.fy;
   if (x == null || y == null || !isFinite(x) || !isFinite(y)) { x = cx; y = cy; }
   const fresh = br.effFxT == null || br.effFxK !== kind || G.time - br.effFxT > 0.14;
@@ -3989,9 +4026,12 @@ function effMark(br, kind, color, x, y) {
   }
 }
 // the matchup WORDS teach once a run; after that the mark speaks alone
+// a reskin whose waves carry no element puzzle keeps the marks off them
+const mutesMatchups = () => !!(SKIN.introMute && SKIN.introMute.has('matchups'));
 function effTeach(key) {
   // once per RUN (was once a realm): the chevrons carry it after that, and
   // early play must not be a stream of notices (owner, 2026-12-12)
+  if (mutesMatchups()) return false;
   const k = key;
   if (!G.effTaught) G.effTaught = {};
   if (G.effTaught[k]) return false;
@@ -4106,6 +4146,8 @@ function proveActive() {
   }
   return true;
 }
+// a MERGE is the one install that earns a longer show (drawMergeProve)
+function proveDur(P) { return P.o.kind === 'merge' ? MERGE_PROVE_DUR : PROVE_DUR; }
 function beginProve() {
   const o = BUILD_FX.last;
   if (!o || o.proved) return false;
@@ -4122,7 +4164,7 @@ function updateProve(dt) {
   if (!P) return;
   P.t += dt;
   if (typeof musicTick === 'function') musicTick();
-  if (P.t >= PROVE_DUR) endProve();
+  if (P.t >= proveDur(P)) endProve();
 }
 function endProve() {
   const P = G.prove;
@@ -4307,7 +4349,7 @@ function endingButtons() {
 // Optional map contracts use their own hash, leaving the campaign stream
 // and the default three-second voyage exactly where they were.
 function journeyRewards() {
-  return SKIN.id==='aetherfall' && !G.trial && !G.rush && !G.daily && !G.cheated;
+  return aetherRules() && !G.trial && !G.rush && !G.daily && !G.cheated;
 }
 function huntTarget(seed) {
   const pool=G.bricks.filter(b=>!b.dead && !b.dormant && !b.friendly && !b.barrier &&

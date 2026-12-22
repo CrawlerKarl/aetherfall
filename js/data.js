@@ -363,6 +363,36 @@ function drawGlyph(c, key, x, y, r, col = '#fff', lw = null) {
       c.fillRect(-s * 0.6, s * 0.28, s * 1.2, s * 0.17);
       break;
     }
+    case 'scatter': // SCATTER CANNON — a cone of pellets leaving one bore
+      for (const [a, d] of [[-0.62, 0.86], [-0.31, 0.96], [0, 1], [0.31, 0.96], [0.62, 0.86]]) {
+        const ux = Math.sin(a), uy = -Math.cos(a);
+        c.beginPath();
+        c.moveTo(ux * s * d - uy * s * 0.13, s * 0.85 + uy * s * d * 1.75 + ux * s * 0.13);
+        c.lineTo(ux * s * 0.24 - uy * s * 0.05, s * 0.55 + uy * s * 0.42);
+        c.lineTo(ux * s * 0.24 + uy * s * 0.05, s * 0.55 + uy * s * 0.42);
+        c.lineTo(ux * s * d + uy * s * 0.13, s * 0.85 + uy * s * d * 1.75 - ux * s * 0.13);
+        c.closePath(); c.fill();
+      }
+      c.beginPath(); c.arc(0, s * 0.72, s * 0.24, 0, Math.PI * 2); c.fill();
+      break;
+    case 'chain': // CHAIN BOLT — one arc jumping between three bodies
+      for (const [x, y] of [[-0.68, 0.62], [0.1, -0.08], [0.66, -0.7]]) {
+        c.beginPath(); c.arc(s * x, s * y, s * 0.24, 0, Math.PI * 2); c.fill();
+      }
+      c.lineWidth = Math.max(1.6, s * 0.2);
+      c.beginPath(); c.moveTo(-s * 0.68, s * 0.62); c.lineTo(-s * 0.42, s * 0.12); c.lineTo(-s * 0.18, s * 0.34); c.lineTo(s * 0.1, -s * 0.08);
+      c.lineTo(s * 0.26, -s * 0.56); c.lineTo(s * 0.46, -s * 0.32); c.lineTo(s * 0.66, -s * 0.7); c.stroke();
+      break;
+    case 'bladering': // BLADE RING — three blades circling the hull
+      c.beginPath(); c.arc(0, 0, s * 0.2, 0, Math.PI * 2); c.fill();
+      for (let i = 0; i < 3; i++) {
+        const a = -Math.PI / 2 + i * Math.PI * 2 / 3;
+        c.beginPath();
+        c.arc(0, 0, s * 0.98, a - 0.62, a + 0.62);
+        c.arc(0, 0, s * 0.56, a + 0.42, a - 0.62, true);
+        c.closePath(); c.fill();
+      }
+      break;
     case 'twinbolt': // TWIN CANNON — two bolts side by side
       for (const dx of [-0.4, 0.4]) {
         c.beginPath();
@@ -880,7 +910,7 @@ const PATHS = {
     summary: 'FEWER, HEAVIER SHOTS · CHARGED HITS DETONATE', csummary: 'HEAVIER BALL · BIGGER HITS', tell: 'AMBER HEAVY-BOLT CORE', tiers: [
     { key: 'heavy',   icon: 'shell', name: 'HEAVY BOLT', cname: 'HEAVY CORE',
       desc: 'BALL 18% LARGER · BRICK DAMAGE +15%',
-      sdesc: 'BOLTS 30% WIDER · DAMAGE +15% · CHARGE BUILDS 35% FASTER',
+      sdesc: 'BOLTS 30% WIDER · DAMAGE +15% · CHARGE FILLS IN 0.8s',
       visual: 'AMBER HEAVY-BORE RING AROUND THE MUZZLE' },
     { key: 'demo',    icon: 'blast',   name: 'SPLASH CHARGE', cname: 'IMPACT CHARGE',
       desc: 'BALL BRICK DAMAGE +25%', sdesc: 'CHARGED SHOTS DETONATE — SPLASH DAMAGE AROUND THE HIT',
@@ -923,9 +953,9 @@ const PATHS = {
       see: 'EVERY HIT SENDS A GOLD MOTE TO THE MEGA METER' },
     { key: 'rally',     icon: 'star', name: 'RALLY MASTER',   desc: 'KILLS CHARGE MEGA · BARRIER +1 · RALLY SCORE +50%',
       sdesc: 'KILLS CHARGE MEGA ×2.5 · COMBO SCORE +50%', visual: 'GOLD KILL SPARKS ORBIT THE POWER RING' },
-    { key: 'blaze',     icon: 'fire', name: 'OVERDRIVE CORE', desc: 'MEGA LASTS 7s · FIRE BLASTS 35% LARGER',
+    { key: 'blaze',     icon: 'fire', name: 'OVERDRIVE CORE', desc: 'MEGA LASTS 2s LONGER · FIRE BLASTS 35% LARGER',
       visual: 'GOLD POWER VEINS RUN INTO THE PILOT SILHOUETTE' },
-    { key: 'megaX',     icon: 'mega', name: 'APEX MEGA',      desc: 'MEGA LASTS 9s · ATTACK DAMAGE +40%',
+    { key: 'megaX',     icon: 'mega', name: 'APEX MEGA',      desc: 'MEGA LASTS 4s LONGER · ATTACK DAMAGE +40%',
       visual: 'THE OVERDRIVE CORE GAINS A WHITE APEX CROWN' },
   ]},
   // AFT-007: the old pickup/score path is now a WEAPON — a returning relic
@@ -1088,6 +1118,27 @@ const WEB_BRIDGES = [
     sdesc: 'EVERY 3 RELIC LAUNCHES: DRONES FIRE A SEEKING COUNTER-VOLLEY',
     visual: 'TWO SMALL ESCORT DRONES DOCK OFF THE RELIC RACK',
     proc: 'DRONE BOLTS TRAIL CYAN-PINK · INTERCEPTS FLASH A HEX' },
+];
+// MERGES (owner, 2026-12-22: worlds two and three were "more of the same";
+// the reference is Ball x Pit — level two things, merge them, and the merge
+// opens a slot for something new). Two families at RANK 2 combine into one
+// weapon that keeps both. AETHERFALL's flight game only (`mergesOn`). Every
+// family can be merged ONCE, and a merged pair counts as ONE family against
+// the four-path cap, so a merge always makes room. Behaviour + drawing live
+// in js/merges.js; these are the shared copy, recipe and identity.
+const WEB_MERGES = [
+  { key: 'scatter', name: 'SCATTER CANNON', icon: 'scatter', color: '#ffb35c', paths: ['arsenal', 'impact'], role: 'UP CLOSE',
+    desc: 'EVERY SHOT IS A WIDE BLAST · HITS HARDEST UP CLOSE',
+    visual: 'A FLARED BRONZE CANNON REPLACES THE MUZZLE',
+    proc: 'A CONE OF HOT PELLETS · FLY CLOSER FOR BIGGER HITS' },
+  { key: 'chainbolt', name: 'CHAIN BOLT', icon: 'chain', color: '#7de8ff', paths: ['arsenal', 'prism'], role: 'CROWDS',
+    desc: 'HITS JUMP TO 2 NEARBY ENEMIES · A LONE TARGET TAKES THE SPARK TWICE',
+    visual: 'TWO LIVE COILS ARC ACROSS THE WINGS',
+    proc: 'LIGHTNING LEAPS FROM EVERY ENEMY YOU HIT' },
+  { key: 'bladering', name: 'BLADE RING', icon: 'bladering', color: '#ff7fbf', paths: ['bond', 'aegis'], role: 'GUARD',
+    desc: '3 GLAIVES CIRCLE YOU AND CUT DOWN SHOTS · EVERY 8 CUTS THE RING STRIKES',
+    visual: 'THREE GLAIVES ORBIT THE HULL',
+    proc: 'BLADES SNAP AT INCOMING SHOTS, THEN FLY AT THE ENEMY' },
 ];
 // FUSION POWERS — the progression spine's late-game identity layer
 // (FUSION_APEX_PLAN.md). All 15 two-path combinations exist EXACTLY ONCE:
@@ -1256,9 +1307,11 @@ function activeSatellites() {
   if (SKIN.affinities && AFFINITY_SATELLITES[SETTINGS.affinity]) return AFFINITY_SATELLITES[SETTINGS.affinity];
   return WEB_SATELLITES;
 }
+const WEB_MERGE_KEYS = WEB_MERGES.map(m => m.key);
 const WEB_BRIDGE_KEYS = WEB_BRIDGES.map(b => b.key);
 const WEB_FUSION_KEYS = WEB_FUSIONS.map(f => f.key);
 const WEB_APEX_KEYS = WEB_APEXES.map(x => x.key);
+function webMerge(key) { return WEB_MERGES.find(m => m.key === key) || null; }
 function webBridge(key) { return WEB_BRIDGES.find(b => b.key === key) || null; }
 function webFusion(key) { return WEB_FUSIONS.find(f => f.key === key) || null; }
 function webApex(key) { return WEB_APEXES.find(x => x.key === key) || null; }
@@ -1278,6 +1331,21 @@ function webNodeDesc(node) { return (G.mode !== 'classic' && node.sdesc) ? node.
 function bridgeEligible(b) {
   return !upgN(b.key) && webForm() >= 2 && pathLvl(b.paths[0]) >= 1 && pathLvl(b.paths[1]) >= 1;
 }
+// ---- MERGES: where they exist, and what a pair needs
+const MERGE_RANK = 2;
+function mergesOn() { return aetherRules() && G.mode === 'junkie'; }
+function activeMerges() { return mergesOn() ? WEB_MERGES : []; }
+function mergesOwnedCount() { return WEB_MERGE_KEYS.reduce((a, k) => a + (upgN(k) ? 1 : 0), 0); }
+function mergeOfPath(pk) { return WEB_MERGES.find(m => upgN(m.key) && m.paths.includes(pk)) || null; }
+// still possible this run: neither family has gone into another merge
+function mergeOpen(m) { return mergesOn() && !upgN(m.key) && !m.paths.some(mergeOfPath); }
+function mergeEligible(m) { return mergeOpen(m) && m.paths.every(pk => pathLvl(pk) >= MERGE_RANK); }
+// a merged pair is ONE family against the four-path cap
+function familySlotsUsed() { return PATH_KEYS.filter(k => pathLvl(k) > 0).length - (mergesOn() ? mergesOwnedCount() : 0); }
+// the great fusions arrive at Form II where merges exist (realm 4; realm 5
+// for the storm line), at the Final Form everywhere else
+function fusionForm() { return mergesOn() ? 2 : 3; }
+function fusionFormWord() { return fusionForm() === 2 ? 'FORM II' : 'FINAL FORM'; }
 function fusionsOwnedCount() { return WEB_FUSION_KEYS.reduce((a, k) => a + (upgN(k) ? 1 : 0), 0); }
 function apexOwnedCount() { return WEB_APEX_KEYS.reduce((a, k) => a + (upgN(k) ? 1 : 0), 0); }
 // a Fusion node stays a compact silhouette on the map until the player has
@@ -1286,7 +1354,7 @@ function fusionVisible(f) {
   return upgN(f.key) || (pathLvl(f.paths[0]) >= 2 && pathLvl(f.paths[1]) >= 2);
 }
 function fusionEligible(f) {
-  return !upgN(f.key) && webForm() >= 3 && fusionsOwnedCount() < 2 &&
+  return !upgN(f.key) && webForm() >= fusionForm() && fusionsOwnedCount() < 2 &&
     pathLvl(f.paths[0]) >= 3 && pathLvl(f.paths[1]) >= 3 &&
     f.paths.some(pk => pathLvl(pk) >= 4) &&
     (!f.bridge || upgN(f.bridge));
@@ -1308,11 +1376,17 @@ function webLockReason(node, kind) {
     if (webForm() < 2) reasons.push('REQUIRES FORM II (PARTNER EVOLUTION · REGION 4)');
     for (const pk of node.paths) if (pathLvl(pk) < 1) reasons.push('REQUIRES ANY ' + PATHS[pk].name + ' NODE');
   } else if (kind === 'fusion') {
-    if (webForm() < 3) reasons.push('REQUIRES FINAL FORM (REGION 7)');
+    if (webForm() < fusionForm()) reasons.push(fusionForm() === 2 ? 'REQUIRES FORM II (REGION 4)' : 'REQUIRES FINAL FORM (REGION 7)');
     for (const pk of node.paths) if (pathLvl(pk) < 3) reasons.push('REQUIRES 3 RANKS IN ' + PATHS[pk].name + ' (' + pathLvl(pk) + '/3)');
     if (!node.paths.some(pk => pathLvl(pk) >= 4)) reasons.push('REQUIRES A CAPSTONE IN EITHER PATH');
     if (node.bridge && !upgN(node.bridge)) reasons.push('REQUIRES BRIDGE: ' + webBridge(node.bridge).name);
     if (!upgN(node.key) && fusionsOwnedCount() >= 2) reasons.push('FUSION SLOTS FULL (2/2)');
+  } else if (kind === 'merge') {
+    for (const pk of node.paths) {
+      const m = mergeOfPath(pk);
+      if (m && m.key !== node.key) reasons.push(skinPathName(pk) + ' IS ALREADY IN ' + m.name);
+      else if (pathLvl(pk) < MERGE_RANK) reasons.push('REQUIRES ' + skinPathName(pk) + ' RANK ' + MERGE_RANK + ' (' + pathLvl(pk) + '/' + MERGE_RANK + ')');
+    }
   } else if (kind === 'apex') {
     if (G.level < 24) reasons.push('REQUIRES STAGE 24+ (NOW AT ' + G.level + ')');
     const compat = apexCompatFusions(node), owned = compat.filter(f => upgN(f.key)).length;
@@ -1339,11 +1413,13 @@ function webRouteNeeds(node, kind) {
     if (webForm() < 2) n.push('FORM II');
     for (const pk of node.paths) if (pathLvl(pk) < 1) n.push('ANY ' + nm(pk));
   } else if (kind === 'fusion') {
-    if (webForm() < 3) n.push('FINAL FORM');
+    if (webForm() < fusionForm()) n.push(fusionFormWord());
     for (const pk of node.paths) if (pathLvl(pk) < 3) n.push(nm(pk) + ' ' + pathLvl(pk) + '/3');
     if (!node.paths.some(pk => pathLvl(pk) >= 4)) n.push('A CAPSTONE');
     if (node.bridge && !upgN(node.bridge)) n.push('BRIDGE: ' + webBridge(node.bridge).name);
     if (fusionsOwnedCount() >= 2) n.push('FUSION SLOTS FULL');
+  } else if (kind === 'merge') {
+    for (const pk of node.paths) if (pathLvl(pk) < MERGE_RANK) n.push(nm(pk) + ' ' + pathLvl(pk) + '/' + MERGE_RANK);
   } else if (kind === 'apex') {
     if (G.level < 24) n.push('STAGE 24+');
     const own = apexCompatFusions(node).filter(f => upgN(f.key)).length;
@@ -1358,7 +1434,7 @@ function webRouteStep(node, kind) {
   const hidden = kind === 'fusion' && !fusionDiscovered(node); // the journal's ??? rule
   return {
     kind, key: node.key, needs, state: needs.length ? 'locked' : 'ready',
-    label: kind === 'bridge' ? 'BRIDGE' : kind === 'fusion' ? '★ FUSION' : '★★ APEX',
+    label: kind === 'merge' ? 'MERGE' : kind === 'bridge' ? 'BRIDGE' : kind === 'fusion' ? '★ FUSION' : '★★ APEX',
     name: hidden ? '???' : node.name, icon: hidden ? 'mystery' : node.icon, color: hidden ? '#78909c' : node.color,
   };
 }
@@ -1370,7 +1446,7 @@ function webRouteFor(c) {
   const undo = [];
   const setPath = (k, v) => { const o = G.path[k]; undo.push(() => { if (o === undefined) delete G.path[k]; else G.path[k] = o; }); G.path[k] = v; };
   const setUpg = k => { const o = G.upg[k]; undo.push(() => { if (o === undefined) delete G.upg[k]; else G.upg[k] = o; }); G.upg[k] = 1; };
-  const rank = { bridge: 0, fusion: 1, apex: 2 };
+  const rank = { merge: -1, bridge: 0, fusion: 1, apex: 2 };
   const best = (cands, n) => cands
     .map(x => webRouteStep(x.node, x.kind))
     .sort((a, b) => a.needs.length - b.needs.length || rank[a.kind] - rank[b.kind])
@@ -1391,6 +1467,9 @@ function webRouteFor(c) {
       // a FULL slot closes its whole tier of the web — say so once instead
       // of listing transformations that can never be taken (MAX 2 / MAX 1)
       const fusOpen = fusionsOwnedCount() < 2, apxOpen = apexOwnedCount() < 1;
+      // the nearest thing worth steering toward leads: a merge still open
+      const mg = best(WEB_MERGES.filter(m => mergeOpen(m) && m.paths.includes(k)).map(node => ({ node, kind: 'merge' })), 1);
+      steps.push(...mg);
       const cands = [
         ...WEB_BRIDGES.filter(b => !upgN(b.key) && b.paths.includes(k)).map(node => ({ node, kind: 'bridge' })),
         ...(fusOpen ? WEB_FUSIONS.filter(f => !upgN(f.key) && f.paths.includes(k)).map(node => ({ node, kind: 'fusion' })) : []),
@@ -1399,7 +1478,7 @@ function webRouteFor(c) {
         ...(apxOpen && fusionsOwnedCount() ? WEB_APEXES.filter(x => !upgN(x.key) && x.paths.includes(k)
           && apexCompatFusions(x).filter(f => upgN(f.key)).length + (2 - fusionsOwnedCount()) >= 2).map(node => ({ node, kind: 'apex' })) : []),
       ];
-      steps.push(...best(cands, 2));
+      steps.push(...best(cands, 2 - mg.length));
       if (!fusOpen) note = 'FUSION SLOTS 2/2' + (apxOpen ? '' : ' · APEX 1/1');
     } else if (c.web) {
       const key = c.web.key;
@@ -1408,7 +1487,11 @@ function webRouteFor(c) {
       // leads to: the next rank on each one still short of the recipe
       const rankStep = pk => pathLvl(pk) >= 4 ? null : { kind: 'tier', label: pathLvl(pk) === 3 ? 'CAPSTONE' : 'RANK ' + (pathLvl(pk) + 1),
         state: 'next', needs: [], name: junkieTierName(pk, pathLvl(pk)), icon: PATHS[pk].tiers[pathLvl(pk)].icon, color: PATHS[pk].color, pk };
-      if (c.webKind === 'bridge') {
+      if (c.webKind === 'merge') {
+        // both families keep growing after a merge — and a slot has opened
+        for (const pk of c.web.paths) { const r = rankStep(pk); if (r) steps.push(r); }
+        note = 'A NEW SLOT OPENS';
+      } else if (c.webKind === 'bridge') {
         const f = WEB_FUSIONS.find(ff => ff.bridge === key);
         if (f && !upgN(f.key)) {
           steps.push(webRouteStep(f, 'fusion'));
@@ -1437,7 +1520,7 @@ function webRouteFor(c) {
   }
 }
 function ownedWebNodeCount() {
-  return [...WEB_BRIDGE_KEYS, ...WEB_FUSION_KEYS, ...WEB_APEX_KEYS]
+  return [...WEB_MERGE_KEYS, ...WEB_BRIDGE_KEYS, ...WEB_FUSION_KEYS, ...WEB_APEX_KEYS]
     .reduce((a, k) => a + (upgN(k) ? 1 : 0), 0);
 }
 // total burnable build (knockouts consume this; game over only when it's 0)
@@ -1449,6 +1532,7 @@ function totalBuildLevels() { return totalPathLevels() + ownedWebNodeCount(); }
 // ranks). Apexes are always leaves. A grandfathered save that STARTS illegal
 // burns freely — never soft-lock the knockout loop.
 function webBuildLegal() {
+  for (const m of WEB_MERGES) if (upgN(m.key) && m.paths.some(pk => pathLvl(pk) < MERGE_RANK)) return false;
   for (const b of WEB_BRIDGES) if (upgN(b.key) && b.paths.some(pk => pathLvl(pk) < 1)) return false;
   for (const f of WEB_FUSIONS) {
     if (!upgN(f.key)) continue;
@@ -1976,6 +2060,7 @@ const INTRO_SCHEDULE = {
 };
 function introOpen(key, lvl) {
   if (typeof G !== 'undefined' && G.mode !== 'junkie') return true; // the flight game's on-ramp only
+  if (SKIN.introMute && SKIN.introMute.has(key)) return false;
   const at = INTRO_SCHEDULE[key];
   return at == null || (lvl == null ? G.level : lvl) >= at;
 }

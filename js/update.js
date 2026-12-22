@@ -43,7 +43,11 @@ function weaponScale() { return settingsScale(); }
 // CHARGE TIMING assist multiplies here — its own knob, never folded into
 // weaponScale (the one-weapon-clock invariant: charge fill and bolt travel
 // must keep their ratio at every Game Speed).
-function chargeFillTime() { return (SETTINGS.easyCharge ? 0.78 : 1) * (upgN('heavy') ? 0.8 : 1.1); }
+// Owner playtest 2026-12-16 ("takes too long to charge for what it is worth"):
+// the FLIGHT game's base fill 1.1 → 0.85s. HEAVY stays 0.8s and BLASTER keeps
+// 1.1s — faster fills there put the J14 seed under its 19s floor and the
+// L24/L27 BLASTER finale cells under 40s on the balance matrix.
+function chargeFillTime() { return (SETTINGS.easyCharge ? 0.78 : 1) * (upgN('heavy') ? 0.8 : G.mode === 'junkie' ? 0.85 : 1.1); }
 // Dialga's Roar of Time slows only the balls, not the player
 function ballTimeScale() { return G.timeWarpT > 0 ? 0.55 : 1; }
 // Dialga's TIME DILATION (Milestone 4): ONE shared metronome period drives both
@@ -659,7 +663,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
   const dPreVessel = dmg;
   const starterDirect = dmg < 90 && !meta.starterChain && !meta.behavior && !meta.linked;
   if (starterDirect && G.starter) {
-    G.starterHits = (G.starterHits || 0) + 1;
+    if (!meta.sub) G.starterHits = (G.starterHits || 0) + 1; // a merge's extra pellets and sparks never advance a hit counter
     dmg *= starterMod('damage', 1);
     // Perk gates key on the STARTER TYPE, never the skin's ability NAME —
     // gating on it silently disabled these four perks under any other skin
@@ -682,11 +686,11 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
       if (br.maxHp > 0 && br.hp / br.maxHp < 0.35) dmg *= starterMod('execute', 1);
     }
     if (G.starter === 'poison') {
-      br.starterCorrosion = Math.min(5, (br.starterCorrosion || 0) + 1);
+      if (!meta.sub || !br.starterCorrosion) br.starterCorrosion = Math.min(5, (br.starterCorrosion || 0) + 1);
       dmg *= 1 + (br.starterCorrosion - 1) * starterMod('corrosion', 0);
     }
     const critEvery = starterMod('critEvery', 0);
-    if (critEvery && G.starterHits % critEvery === 0) {
+    if (critEvery && !meta.sub && G.starterHits % critEvery === 0) {
       dmg *= starterMod('critMul', 1);
       setCombatNotice('FORESIGHT · PRECISION CRIT', '#ec407a');
       ringFx(sx, sy, '#ec407a', 4, 46, 3, 0.3);
@@ -986,7 +990,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
   // own captain credits in full, the others at 35% (target order is an
   // advantage, never a mandate)
   if (br.raidCaptain && G.finale && G.finale.raid) raidCaptainHit(br, dmg);
-  if (dmg < 90 && G.secretUpg.echo && !meta.secretEcho) {
+  if (dmg < 90 && G.secretUpg.echo && !meta.secretEcho && !meta.sub) {
     G.secretHit = (G.secretHit || 0) + 1;
     if (G.secretHit % 7 === 0) {
       const ex = br.bx + G.fx, ey = br.by + G.fy;
@@ -1014,7 +1018,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     if (kd > 1 && kd < 400) { br.kx = kdx / kd * km; br.ky = kdy / kd * km; }
     else { br.kx = 0; br.ky = -km; }
   }
-  if (starterDirect) {
+  if (starterDirect && !meta.sub) {
     const chainEvery = starterMod('chainEvery', 0);
     if (chainEvery && G.starterHits % chainEvery === 0) {
       starterStrikeTargets(br, starterMod('chainTargets', 1), Math.max(0.75, dmg * 0.45), 'electric', '#ffd740', 'OVERDRIVE CHAIN!');
@@ -1036,7 +1040,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
   const col = TYPE_COLORS[br.poke.t];
   if (br.isBoss && br.hp > 0) {
     if (br.phaseClockT == null) br.phaseClockT = G.time; // phase timing starts on engagement
-    SFX.bossHit();
+    if (!meta.sub) SFX.bossHit();
     // meta.noMega: fusion/apex area damage can never rebuild the meter it
     // spent (Cataclysm's declared guard) or quietly farm the boss for Mega
     if (!meta.noMega) gainMega(0.004, 'bossHits');
@@ -1286,7 +1290,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     // kill repeating what the HUD label already says
     if (!br.isBoss && comboMilestone(G.combo)) {
       const cc = comboColor(G.combo);
-      addFloater(br.bx + G.fx, br.by + G.fy - 30, 'COMBO x' + G.combo, cc, 20 + comboTierIdx(G.combo));
+      if (!SKIN.quietStages) addFloater(br.bx + G.fx, br.by + G.fy - 30, 'COMBO x' + G.combo, cc, 20 + comboTierIdx(G.combo));
       ringFx(br.bx + G.fx, br.by + G.fy, cc, 10, 78, 3, 0.42);
       SFX.comboUp(comboTierIdx(G.combo));
       G.comboTierT = 1; // HUD label flare (decays in update)
@@ -1299,7 +1303,7 @@ function damageBrick(br, dmg, sx, sy, element, meta = {}) {
     sparkle(sx, sy, br.isBoss ? 16 : br.maxHp >= 3 ? 6 : 3, br.isBoss || br.maxHp >= 3);
     // Shooter bosses faint as bare legendaries; Brick Breaker boss bricks
     // fracture like the oversized blocks they are.
-    shatterBrick(br, br.bx + G.fx, br.by + G.fy,
+    if (!(br.flight && br.flight.free)) shatterBrick(br, br.bx + G.fx, br.by + G.fy,
       br.secretBoss || bareMon(br) || (br.isBoss && G.mode !== 'classic'));
     // shockwave pop on every kill — bigger for elites, arena-wide for a boss
     ringFx(br.bx + G.fx, br.by + G.fy, col, 6,
@@ -1455,6 +1459,7 @@ function flightPos(F, tAbs) {
   const th = (F.phase + t) * Math.PI * 2;
   const c = Math.cos(th), s = Math.sin(th);
   switch (F.kind) {
+    case 'skin': return SKIN.flightPath(F);
     case 'inf': // horizontal figure-eight
       return { x: F.cx + s * F.rx, y: F.cy + s * c * F.ry * 1.9 };
     case 'falls': // vertical figure-eight
@@ -2347,6 +2352,7 @@ function rollUpgradeChoices() {
   const bridges = WEB_BRIDGES.filter(bridgeEligible);
   const fusions = WEB_FUSIONS.filter(fusionEligible);
   const apexes = WEB_APEXES.filter(apexEligible);
+  const merges = activeMerges().filter(mergeEligible);
   const needDefense = G.lives < Math.max(2, Math.ceil((G.livesMax || preset().lives) * 0.6));
   // AFT-020: a caught siege WISH leans the hand's SHAPE (never its size or
   // rank count) — commit deepens the invested route, adapt guarantees the
@@ -2361,12 +2367,14 @@ function rollUpgradeChoices() {
     pathLvl(k) * 4 + gameRand() * 2 + pity(contKey(k)) - avoid(contKey(k)) +
     (needDefense && ['defense', 'utility'].includes(PATHS[k].family) ? 5 : 0) +
     (wish === 'commit' && pathLvl(k) > 0 && pathLvl(k) === maxInv ? 6 : 0) +
+    recipePull(k) +
     (G.mode === 'classic' && PATHS[k].family === 'offense' && pathLvl(k) === 2 ? 4 : 0);
   // AFT-009R P2: THE FOUR-PATH CAP — an ordinary journey runs at most four
   // active paths. Once the slots are full, hands only strengthen owned
   // paths (mastery stacks and transformations still flow); a checkpoint
   // grandfathered past four keeps every owned path playable.
-  const ownedPathN = PATH_KEYS.filter(k => pathLvl(k) > 0).length;
+  // A MERGED pair counts as one family: every merge opens a slot.
+  const ownedPathN = familySlotsUsed();
   const rankedCont = PATH_KEYS.filter(k => pathLvl(k) < 4 && (pathLvl(k) > 0 || ownedPathN < 4))
     .map(k => ({ k, s: scoreCont(k) })).sort((a, b) => b.s - a.s).map(x => x.k);
   const picked = [], webPicked = [], used = new Set();
@@ -2379,6 +2387,13 @@ function rollUpgradeChoices() {
   // constellations, and ONLY ONE fusion/apex may sit in a hand. A fresh
   // evolution (Form II/III just reached) hard-guarantees the new ring here.
   const freshForm = webForm() > (G.lastDraftForm || 1);
+  // a MERGE that is ready is always in the hand — it is the reward the last
+  // few picks were building toward, so it never waits on a roll
+  if (merges.length) {
+    const m = merges.length === 1 ? merges[0] : merges.map(d => ({ d, s: pity(d.key) - avoid(d.key) + gameRand() * 2 }))
+      .sort((a, b) => b.s - a.s)[0].d;
+    webPicked.push({ def: m, kind: 'merge' });
+  }
   if (apexes.length) {
     const x = apexes.map(d => ({ d, s: 10 + pity(d.key) - avoid(d.key) + gameRand() * 2 }))
       .sort((a, b) => b.s - a.s)[0].d;
@@ -2387,6 +2402,8 @@ function rollUpgradeChoices() {
     const f = fusions.map(d => ({ d, s: 8 + pity(d.key) - avoid(d.key) + gameRand() * 2 }))
       .sort((a, b) => b.s - a.s)[0].d;
     webPicked.push({ def: f, kind: 'fusion' });
+  } else if (merges.length) {
+    // the merge IS this hand's exploration
   } else if (bridges.length && (freshForm || wish === 'explore' || !rankedCont.length || gameRand() < 0.75)) {
     const b = bridges.map(d => ({ d, s: 6 + pity(d.key) - avoid(d.key) + gameRand() * 2 }))
       .sort((a, b) => b.s - a.s)[0].d;
@@ -2399,7 +2416,7 @@ function rollUpgradeChoices() {
   // hands honestly fresh — scoring already leans defensive at low health)
   takeCont(k => pathLvl(k) >= 1) || takeCont();
   if (needDefense || wish === 'adapt') takeCont(k => ['defense', 'utility'].includes(PATHS[k].family)) || takeCont();
-  else takeCont();
+  else if (picked.length + webPicked.length < handN) takeCont();
   // offense/non-offense guard while both groups remain among continuations
   for (const wantOffense of [true, false]) {
     const has = picked.some(k => (PATHS[k].family === 'offense') === wantOffense);
@@ -2426,21 +2443,7 @@ function rollUpgradeChoices() {
       return { pathKey: k, path: PATHS[k], tier: PATHS[k].tiers[tierIdx], tierIdx,
         tags: tierTags(k, tierIdx), synergy: tierSynergy(k, tierIdx), comparison: tierComparison(k, tierIdx) };
     }),
-    ...webPicked.map(w => ({
-      web: w.def, webKind: w.kind,
-      tags: w.kind === 'apex' ? ['APEX', ...w.def.paths.map(pk => skinPathName(pk))]
-        : w.kind === 'fusion' ? ['FUSION', ...w.def.paths.map(pk => skinPathName(pk))]
-          : [PATHS[w.def.paths[0]].name, PATHS[w.def.paths[1]].name],
-      synergy: w.kind === 'apex'
-        ? 'APEX: TWO OF ITS FUSIONS INSTALLED + NINE RANKS ACROSS ' + w.def.paths.map(pk => skinPathName(pk)).join(' / ')
-        : w.kind === 'fusion'
-          ? 'FUSION: ' + w.def.paths.map(pk => skinPathName(pk)).join(' × ') +
-            (w.def.bridge ? ' · VIA ' + webBridge(w.def.bridge).name : ' · CROSS-WEB') +
-            ' · SLOT ' + (fusionsOwnedCount() + 1) + '/2'
-          : 'BRIDGES ' + PATHS[w.def.paths[0]].name + ' AND ' + PATHS[w.def.paths[1]].name,
-      comparison: w.kind === 'apex' ? '★★ APEX TRANSFORMATION · STAGE 24+'
-        : w.kind === 'fusion' ? '★ RULE CHANGE · FUSION POWER' : 'NEW SYSTEM · FORM II BRIDGE',
-    })),
+    ...webPicked.map(w => forgeWebChoice(w.def, w.kind)),
   ];
   for (let i = choices.length - 1; i > 0; i--) {
     const j = Math.floor(gameRand() * (i + 1));
@@ -2460,7 +2463,7 @@ function rollUpgradeChoices() {
   const handKeys = choices.map(c => c.pathKey ? contKey(c.pathKey) : c.web ? c.web.key : 'stack:' + c.stack.key);
   for (const key of [
     ...rankedCont.map(contKey),
-    ...bridges.map(b => b.key), ...fusions.map(f => f.key), ...apexes.map(x => x.key),
+    ...merges.map(m => m.key), ...bridges.map(b => b.key), ...fusions.map(f => f.key), ...apexes.map(x => x.key),
   ]) seen[key] = handKeys.includes(key) ? 0 : (seen[key] || 0) + 1;
   G.lastOfferKeys = handKeys;
   G.lastDraftForm = webForm();
@@ -2479,6 +2482,12 @@ function rollUpgradeChoices() {
 // (Form II / Final Form / stage 24+, the 2-fusion and 1-apex caps) is the
 // complexity schedule — the Forge never shows what the run cannot install.
 function forgeWebChoice(def, kind) {
+  if (kind === 'merge') {
+    const pair = def.paths.map(pk => skinPathName(pk)).join(' + ');
+    return { web: def, webKind: kind, tags: ['MERGE', ...def.paths.map(pk => skinPathName(pk))],
+      synergy: pair + ' BECOME ONE FAMILY — A SLOT OPENS FOR A NEW ONE',
+      comparison: 'BOTH FAMILIES KEEP THEIR RANKS · +1 SLOT' };
+  }
   return {
     web: def, webKind: kind,
     tags: kind === 'apex' ? ['APEX', ...def.paths.map(pk => skinPathName(pk))]
@@ -2499,14 +2508,16 @@ function forgeActions() {
   const bridges = WEB_BRIDGES.filter(bridgeEligible);
   const fusions = WEB_FUSIONS.filter(fusionEligible);
   const apexes = WEB_APEXES.filter(apexEligible);
+  const merges = activeMerges().filter(mergeEligible);
   const anyBridgeOwned = WEB_BRIDGES.some(b => upgN(b.key));
   const acts = [{ key: 'refine', name: 'REFINE', color: '#80d8ff', icon: 'target',
     desc: 'ADD A RANK TO AN ACTIVE PATH — OR TAKE A MASTERY' }];
   if (bridges.length) acts.push({ key: 'link', name: 'LINK', color: '#ffd54f', icon: 'multi',
     desc: 'INSTALL A FORM II BRIDGE — TWO PATHS LEARN TO WORK AS ONE',
     first: !anyBridgeOwned && regionIdx(Math.max(1, G.level - 1)) >= 2 });
-  if (fusions.length || apexes.length) acts.push({ key: 'evolve', name: 'EVOLVE', color: '#d780ff', icon: 'mega',
-    desc: apexes.length ? 'AN APEX TRANSFORMATION IS WITHIN REACH' : 'FORGE A FUSION — A RULE OF YOUR BUILD CHANGES' });
+  if (merges.length || fusions.length || apexes.length) acts.push({ key: 'evolve', name: merges.length ? 'MERGE' : 'EVOLVE', color: '#d780ff', icon: 'mega',
+    desc: merges.length ? 'TWO FAMILIES BECOME ONE NEW WEAPON' + (fusions.length ? ' — OR TAKE A FUSION' : '')
+      : apexes.length ? 'AN APEX TRANSFORMATION IS WITHIN REACH' : 'FORGE A FUSION — A RULE OF YOUR BUILD CHANGES' });
   // AFT-009R P5: one REFORGE per realm — refund a legal rank, bank a level.
   // Only ranks whose removal keeps every installed transformation legal are
   // offered (webRegressibleLeaves simulates each), so a Fusion or Apex can
@@ -2533,7 +2544,8 @@ function forgeChoose(action) {
   } else {
     const apexes = WEB_APEXES.filter(apexEligible).map(d => forgeWebChoice(d, 'apex'));
     const fusions = WEB_FUSIONS.filter(fusionEligible).map(d => forgeWebChoice(d, 'fusion'));
-    G.upgradeChoices = [...apexes, ...fusions].slice(0, 3);
+    const merges = activeMerges().filter(mergeEligible).map(d => forgeWebChoice(d, 'merge'));
+    G.upgradeChoices = [...merges.slice(0, 2), ...apexes, ...fusions].slice(0, 3);
   }
   if (!G.upgradeChoices || !G.upgradeChoices.length) { G.upgradeChoices = null; F.step = 'menu'; return; }
   F.step = 'hand'; F.action = action;
@@ -2561,6 +2573,35 @@ function attuneTierChoice(k) {
   return { pathKey: k, path: PATHS[k], tier: PATHS[k].tiers[tierIdx], tierIdx,
     tags: tierTags(k, tierIdx), synergy: tierSynergy(k, tierIdx), comparison: tierComparison(k, tierIdx) };
 }
+// how strongly the roller leans toward the family that would complete a merge
+function recipePull(k) {
+  if (!mergesOn() || pathLvl(k) >= MERGE_RANK) return 0;
+  let pull = 0;
+  for (const m of WEB_MERGES) {
+    if (!m.paths.includes(k) || !mergeOpen(m)) continue;
+    const other = pathLvl(m.paths[0] === k ? m.paths[1] : m.paths[0]);
+    if (other) pull = Math.max(pull, other >= MERGE_RANK ? 6 : 4);
+  }
+  return pull;
+}
+// THE MERGE OPENING (stage 2 of realm 1, flight game): the hand that makes a
+// first merge possible by the start of realm 2. Two families that can merge →
+// deepen either, or start something new; otherwise → the family that would
+// complete a pair, a deeper rank, and one more way in.
+function mergeOpeningHand() {
+  const open = WEB_MERGES.filter(mergeOpen);
+  const pair = open.find(m => m.paths.every(pk => pathLvl(pk) > 0));
+  const keys = [];
+  const add = k => { if (k && keys.length < 3 && !keys.includes(k) && pathLvl(k) < 4) keys.push(k); };
+  if (pair) pair.paths.forEach(add);
+  else {
+    const half = open.filter(m => m.paths.some(pk => pathLvl(pk) > 0));
+    for (const m of half.slice(0, 2)) add(m.paths.find(pk => !pathLvl(pk)));
+    add(PATH_KEYS.find(k => pathLvl(k) > 0));
+  }
+  for (const k of ['prism', 'aegis', 'surge', 'bond', 'arsenal', 'impact']) if (!pathLvl(k)) add(k);
+  return keys.map(attuneTierChoice).filter(Boolean);
+}
 function rollAttunementHand() {
   const A = G.attune;
   let hand = A ? A.presented : 99;
@@ -2583,6 +2624,16 @@ function rollAttunementHand() {
         return;
       }
     }
+    if (hand === 3 && mergesOn()) {
+      const choices = mergeOpeningHand();
+      if (choices.length >= 2) {
+        G.upgradeChoices = choices;
+        G.lastOfferKeys = choices.map(c => 'path:' + c.pathKey + ':' + c.tierIdx);
+        statsOffer(choices.map(c => c.pathKey));
+        return;
+      }
+    }
+    if (mergesOn()) hand = 99; // from here the roller steers toward the open recipe
     if (hand >= 3 && hand <= 4) hand--; // support trio, then deepen-or-branch
   }
   if (hand === 1 || hand === 2) {
@@ -2636,10 +2687,11 @@ function draftCardModel(c) {
       sentence: c.secret.desc, delta: null, hint: 'ONE-TIME RIFT REWARD' };
   }
   if (c.web) {
-    const head = c.webKind === 'apex' ? '★★ APEX · STAGE 24+'
-      : c.webKind === 'fusion' ? '★ FUSION · FINAL FORM' : 'BRIDGE · FORM II';
+    const head = c.webKind === 'merge' ? c.web.paths.map(pk => skinPathName(pk)).join(' + ')
+      : c.webKind === 'apex' ? '★★ APEX · STAGE 24+'
+      : c.webKind === 'fusion' ? '★ FUSION · ' + fusionFormWord() : 'BRIDGE · FORM II';
     return { icon: c.web.icon, color: c.web.color, name: c.web.name,
-      tag: 'EVOLVE', head,
+      tag: c.webKind === 'merge' ? 'MERGE' : 'EVOLVE', head,
       sentence: webNodeDesc(c.web), delta: c.comparison || null, hint: c.synergy || null, see: upgradeSeeLine(c) };
   }
   if (c.stack) {
@@ -3913,7 +3965,8 @@ function beginBossReveal(kind, brs) {
     kind, brs, ids: brs.map(b => b.poke.id), t: 0, phase: 'hold',
     holdDur: reduced ? 1.5 : 2.4, flyDur: reduced ? 0.28 : 0.65, reduced,
     title: brs.map(b => b.poke.n.toUpperCase()).join(' · '),
-    sub: lex(roleLine) + ' · ' + gen.name + ' · ' + bossPhaseCount(primary) + (bossPhaseCount(primary) > 1 ? ' PHASES' : ' PHASE'),
+    sub: lex(roleLine) + ' · ' + gen.name + ' · ' + bossPhaseCount(primary) + (bossPhaseCount(primary) > 1 ? ' PHASES' : ' PHASE')
+      + (SKIN.revealTag ? ' · ' + SKIN.revealTag(G.level, kind) : ''),
     cue,
   };
   // CONTINUITY: a revealed boss ENTERS where the portrait lands. The junkie
@@ -5665,7 +5718,7 @@ function update(dt) {
   // within a band above the old paddle line. On touch the ship rides ~85px
   if (G.mode === 'junkie') {
     const bot = PADDLE_Y() + 8, top = PADDLE_Y() - SHIP_BAND;
-    const ty = Math.max(top, Math.min(bot, lastMouseY - (IS_TOUCH ? 85 : 0)));
+    const ty = SKIN.fixedShip && !G.finale && !G.gauntlet ? bot - (IS_TOUCH ? 30 : 0) : Math.max(top, Math.min(bot, lastMouseY - (IS_TOUCH ? 85 : 0)));
     G.shipYv += (ty - G.shipYv) * Math.min(1, dt * 14 * follow);
   } else G.shipYv = PADDLE_Y();
   G.invuln = Math.max(0, G.invuln - dt);
@@ -6476,6 +6529,7 @@ function update(dt) {
         // family the suite happened to fly was clean. Every settled flyer is
         // solved now. The warm-started, eased solve keeps rigid bodies rigid:
         // a static clash settles into a static offset, not a jostle.)
+        if (!br.dead && br.flight && br.flight.free) continue; // skin-authored spacing
         if (!br.dead && br.flight && br.flight.state >= 2 && !br.dive && !br.entry && !br.flight.entering) fl.push(br);
         // A rider that just LEFT the solver (its squad's maneuver ended)
         // still carries the offset the solver built. It used to be dropped
@@ -7228,10 +7282,11 @@ function update(dt) {
       if (rl && Math.abs(L.x - rl.x) > rl.w / 2) L.vx = (L.vx || 0) + rl.dir * 190 * dt;
     }
     if (L.vx) L.x += L.vx * ts * dt;
+    if (L.fan && L.y0 - L.y < SCATTER_OPEN) L.x += L.fan * weaponScale() * dt; // SCATTER CANNON: the cone opens on the weapon clock
     // bolts intercept enemy fire — shoot the shots down!
     // (Interceptor upgrade lets one bolt take out several shots)
     for (const s of G.enemyShots) {
-      if (L.dead || s.dead) continue;
+      if (L.dead || s.dead || L.thin) continue; // the cone's outer pellets are too small to stop a shot
       const interceptR = s.hitR || 8;
       if (Math.abs(L.x - s.x) < 10 + interceptR && Math.abs(L.y - s.y) < 16 + interceptR) {
         const interceptDmg = L.charged ? 3 : 1;
@@ -7294,7 +7349,7 @@ function update(dt) {
       if (br.vesselSealed || (br.raidBound && !br.raidFreed) || br.stoodDown) continue;
       const bx = br.bx + G.fx, by = br.by + G.fy;
       // charged shots are fat, so they connect over a wider span
-      const rim = G.mode==='blaster' && SKIN.id==='aetherfall' && !br.isBoss &&
+      const rim = G.mode==='blaster' && aetherRules() && !br.isBoss &&
         (bx<paddleW()/2 || bx>W-paddleW()/2) ? 4 : 0;
       const xtol = br.w / 2 + rim + (L.charged ? L.r * 0.5 : 0) + (L.heavy ? 6 : 0);
       // LIGHT CUES: a CHARGED bolt lights every creature it passes or hits —
@@ -7363,7 +7418,8 @@ function update(dt) {
         } else {
           L.dead = true;
         }
-        let dmg = (L.charged ? L.power : (L.powerMul || 1)) * journeyDmgMul(); // AFT-021 P6: baseline growth
+        if (L.sub && (br.totem || br.umbrix || br.sibyl || br.gridTerminal)) continue; // actors that COUNT hits hear one per volley
+        let dmg = (L.charged ? L.power : (L.powerMul || 1) * (L.pel ? scatterShare(L) : 1)) * journeyDmgMul(); // AFT-021 P6: baseline growth
         if (G.afterglowT > 0 && !L.charged) dmg *= 1.3; // SURGE AFTERGLOW (P6)
         // AFT-023 WAR MACHINE gatling form: a hot rail rides the basics too
         // (+15% at full pressure) — the apex is a weapon-form dance, both
@@ -7388,7 +7444,7 @@ function update(dt) {
         // ground). Every Nth basic hit KINDLES the target; kindled targets
         // take bonus damage per hit while the mark burns (same +1/+2 flat
         // grammar as the classic ember).
-        if (G.starter === 'fire' && G.mode !== 'classic' && L.basic && !L.charged) {
+        if (G.starter === 'fire' && G.mode !== 'classic' && L.basic && !L.charged && !L.sub) {
           const every = 6 - G.starterLvl; // 5/4/3 hits
           if (++G.emberN >= every) {
             G.emberN = 0;
@@ -7397,15 +7453,18 @@ function update(dt) {
             cueActor(br, '#ff8a3d', 0.5); // KINDLED: the target's own shape flushes ember
           }
         }
-        if (br.ember > 0 && G.mode !== 'classic') {
+        if (br.ember > 0 && G.mode !== 'classic' && !L.sub) {
           br.ember--;
           dmg += G.starterLvl >= 3 ? 2 : 1;
           burst(L.x, L.y, '#ffab66', 6, 130, 0.3);
         }
-        dmg=techniqueHit(br,L,bx,dmg);
+        if (!L.sub) dmg=techniqueHit(br,L,bx,dmg);
         // JUNKIE-mode bolts carry the pilot's element; the base blaster stays neutral
         damageBrick(br, dmg, L.x, L.y, L.element || (L.basic ? null : 'electric'),
-          { source: L.charged ? 'charge' : L.basic ? 'bolt' : 'other' });
+          { source: L.charged ? 'charge' : L.pel ? 'scatter' : L.basic ? 'bolt' : 'other', sub: L.sub, noMega: L.sub });
+        if (L.pel) mfxPelletHit(L);
+        // CHAIN BOLT: every ordinary bolt that lands throws its spark onward
+        if (L.basic && !L.charged && !L.prism && !L.echo && !L.facet && upgN('chainbolt') && mergesOn()) chainBolt(L, br, dmg);
         // AFT-027: the charged shot LANDS — a white impact ring on every
         // pierce, and on first contact a dry report, a kick and a beat of
         // hit-stop, so the big shot never feels like a fat normal bolt.
@@ -7433,10 +7492,10 @@ function update(dt) {
         }
         // MOMENTUM: in the shooter modes there are no paddle returns, so
         // blaster hits carry the whole tier — twice the classic trickle
-        if (L.basic && G.megaT <= 0 && upgN('momentum')) { gainMega(G.mode !== 'classic' ? 0.004 : 0.002, 'momentum'); surgeMote(L.x, L.y); }
+        if (L.basic && !L.sub && G.megaT <= 0 && upgN('momentum')) { gainMega(G.mode !== 'classic' ? 0.004 : 0.002, 'momentum'); surgeMote(L.x, L.y); }
         // FUSION hit meters: only ORDINARY basic volleys line up — primed
         // lanes, echoes and reflections are excluded so no proc feeds itself
-        if (L.basic && !L.charged && !L.prism && !L.echo && !L.facet) {
+        if (L.basic && !L.charged && !L.prism && !L.echo && !L.facet && !L.sub) {
           if (upgN('meteor')) G.matrixCharge = Math.min(1, G.matrixCharge + 0.045);
           if (upgN('prismstorm') && ++G.prismN >= 12) {
             G.prismN = 0;
@@ -7533,6 +7592,7 @@ function update(dt) {
     if (m.y < 30 || m.x < -40 || m.x > W + 40) m.dead = true;
   }
   compactInPlace(G.missiles, m => !m.dead);
+  updateMerges(dt); // BLADE RING: cuts, contact and the ring strike
   updateRelics(dt); // AFT-007: the returning glaive rides the projectile phase
 
   // ---- SINGULARITY / EVENT HORIZON gravity wells: a lingering typed
@@ -7829,7 +7889,7 @@ function update(dt) {
           let shooter = alive[Math.floor(gameRand() * alive.length)];
           // An elite calls on one wingmate for the next scheduled warning.
           // Share the existing threat budget, warning time and shot clock.
-          if (G.mode==='junkie' && SKIN.id==='aetherfall' && !G.finale && G.level>=10) {
+          if (G.mode==='junkie' && aetherRules() && !G.finale && G.level>=10) {
             const lead=G.tech.cover;
             G.tech.cover=null;
             if (lead && alive.includes(lead)) {
@@ -8746,7 +8806,7 @@ function skillCue(label,col) {
   procName('technique',G.paddle.x,shipY()-42,label,col,12);
 }
 function nearMiss(s,py,hitW,hitH) {
-  if (G.mode!=='junkie' || SKIN.id!=='aetherfall' || G.invuln>0 || s.dead || s.grazed ||
+  if (G.mode!=='junkie' || !aetherRules() || G.invuln>0 || s.dead || s.grazed ||
       s.y<py+hitH || s.y>py+hitH+9 || !(s.vy>0)) return;
   s.grazed=true;
   const d=Math.abs(s.x-G.paddle.x)-hitW;
@@ -8757,7 +8817,7 @@ function nearMiss(s,py,hitW,hitH) {
   ringFx(s.x,py+hitH,'#98ffdf',2,15,1,.23);
 }
 function ventTap(auto) {
-  if (G.mode!=='blaster' || SKIN.id!=='aetherfall') return;
+  if (G.mode!=='blaster' || !aetherRules()) return;
   const rest=G.time-G.tech.lastTap;
   G.tech.lastTap=auto ? -2 : G.time;
   if (!auto && rest>=.52 && rest<=.84 && G.heat>=.36) {
@@ -8767,7 +8827,7 @@ function ventTap(auto) {
 }
 function returnAngle(b,rel,py) {
   const aim=-Math.PI/2+rel*1.05;
-  if (G.mode!=='classic'||SKIN.id!=='aetherfall') return aim;
+  if (G.mode!=='classic'||!aetherRules()) return aim;
   b.precise=Math.abs(rel)<=.145;
   if (b.precise) {
     if (stageIdx(G.level)===2) { G.score+=15; b.precise=false; skillCue('PERFECT +15','#ffe8a7'); }
@@ -8776,7 +8836,7 @@ function returnAngle(b,rel,py) {
   return aim;
 }
 function techniqueHit(br,L,bx,dmg) {
-  if (SKIN.id!=="aetherfall" || G.mode==="classic") return dmg;
+  if (!aetherRules() || G.mode==="classic") return dmg;
   if (G.mode==='blaster' && L.charged && L.cracked===br && Math.abs(L.x-bx)<=br.w*.2) {
     skillCue('CORE BREAK','#ffe196');
     return dmg*1.35;

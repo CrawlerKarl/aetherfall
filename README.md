@@ -11,6 +11,10 @@ engine:
 - **BREAKER** — a calm, pure brick-breaker. The ball is the only weapon.
 - **BLASTER** — ball-less wall clearing with a piercing charge shot.
 
+The site opens on a choice of editions: **AETHERFALL**, or **KI STORM**, the
+same campaign retold as a flying martial-arts tournament with its own cast,
+worlds and techniques.
+
 Finished a realm or nine? **SOVEREIGN RUSH** (in the Trial picker) strings
 all nine realm finales into one timed run and keeps your best time.
 
