@@ -8,4 +8,4 @@ overwrites anything changed here.
 - Make every change in the workshop repo, on a branch, through a pull request.
   Read its AGENTS.md first.
 - Releases are rebuilt there and copied here only with Karl's go-ahead.
-- Do not push to this repo's main branch: it deploys the public game.
+- Do not push to this repo's main branch: it deploys the game.

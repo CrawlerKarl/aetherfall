@@ -10,3 +10,4 @@ package.json
 package-lock.json
 serve.js
 README.md
+AGENTS.md
