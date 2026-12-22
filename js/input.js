@@ -1577,8 +1577,9 @@ function openSetupFor(modeKey) {
   // recommended vessel pre-selected — CONTINUE works immediately; every
   // choice stays one tap away
   pilotBrowseAll = false;
-  if (pilotFreshSession() && (!SETTINGS.starter || SETTINGS.starter === 'none')) {
-    SETTINGS.starter = (PILOT_ARCHETYPES.find(a => a.recommended) || PILOT_ARCHETYPES[0]).key;
+  const picks = heroPicks();
+  if (picks ? !picks.some(p => p.key === SETTINGS.starter) : pilotFreshSession() && (!SETTINGS.starter || SETTINGS.starter === 'none')) {
+    SETTINGS.starter = recommendedPilot();
     saveSettings();
   }
 }
@@ -1876,7 +1877,7 @@ function onPress(x, y) {
         SFX.uiBack(); return;
       }
       if (setupStep === 'pilot') {
-        const roster = skinStarters();
+        const roster = heroPicks() || skinStarters();
         // AFT-023 first-session view: archetype cards + the BROWSE ALL door
         if (L.simple) {
           for (let i = 0; i < PILOT_ARCHETYPES.length; i++) {
@@ -1888,7 +1889,7 @@ function onPress(x, y) {
             if (inRect(x, y, L.starter(i))) { SETTINGS.starter = roster[i].key; saveSettings(); SFX.uiSelect(); return; }
           }
         }
-        if (inRect(x, y, L.none)) { SETTINGS.starter = 'none'; saveSettings(); SFX.uiSelect(); return; }
+        if (L.none && inRect(x, y, L.none)) { SETTINGS.starter = 'none'; saveSettings(); SFX.uiSelect(); return; }
         if (inRect(x, y, L.next)) { setupStep = 'difficulty'; SFX.uiSelect(); return; }
       } else {
         if (inRect(x, y, L.editPilot)) { setupStep = 'pilot'; SFX.uiBack(); return; }

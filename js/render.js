@@ -2779,7 +2779,7 @@ function drawMewVmax(br, x, y) {
   }
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = introAlpha;
-  const vimg = SKIN.id === 'pokemon' ? MEW_VMAX_IMG : getSprite(SKIN.secret.id);
+  const vimg = SKIN.id === 'pokemon' ? MEW_VMAX_IMG : getSprite(secretArtId());
   if (vimg && vimg.complete && vimg.naturalWidth) {
     ctx.drawImage(vimg, x - s / 2, yy - s / 2, s, s);
     const turnGlow = morph ? bossMorphGlow(mk) : 0;
@@ -2790,7 +2790,7 @@ function drawMewVmax(br, x, y) {
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = introAlpha;
     }
     if (morph) { // the seam rises through the ascendant, masked to its shape
-      const cs = getSilhouette(SKIN.secret.id, phCol), ws = getSilhouette(SKIN.secret.id, '#ffffff');
+      const cs = getSilhouette(secretArtId(), phCol), ws = getSilhouette(secretArtId(), '#ffffff');
       ctx.save(); ctx.translate(x, yy);
       drawBossMorphSeam(s, mk, cs ? (q, dx, dy, ds) => q.drawImage(cs, dx, dy, ds, ds) : null,
         ws ? (q, dx, dy, ds) => q.drawImage(ws, dx, dy, ds, ds) : null, introAlpha);
@@ -9453,7 +9453,7 @@ function warmRevealArt(rIdx2) {
     for (const [sid] of gen.gauntlet.subs) bossRevealImage(sid);
     bossRevealImage(gen.gauntlet.myth[0]);
   }
-  if (rIdx2 === 0 && SKIN.secret) bossRevealImage(SKIN.secret.id);
+  if (rIdx2 === 0 && SKIN.secret) bossRevealImage(secretArtId());
 }
 function bossRevealImage(id) {
   if (revealImgCache[id]) return revealImgCache[id];
@@ -9597,7 +9597,7 @@ function drawBossReveal() {
         drawRevealPortrait(id, fx2, artCy, each, a, revealLatch(r));
       });
     } else {
-      drawRevealPortrait(r.ids[0], W / 2, artCy, side * pop, a, revealLatch(r));
+      drawRevealPortrait(r.kind === 'secret' ? secretArtId() : r.ids[0], W / 2, artCy, side * pop, a, revealLatch(r));
     }
     // the info panel — a dedicated band, never over the art. Title, roster
     // line and mechanic cue WRAP on narrow screens (AFT-022 F2): a boss's
@@ -9643,7 +9643,7 @@ function drawBossReveal() {
       }
       const cx = r.reduced ? tx : sx2 + (tx - sx2) * e;
       const cy = r.reduced ? ty : artCy + (ty - artCy) * e;
-      drawRevealPortrait(b.poke.id, cx, cy, r.reduced ? tSide : sSide + (tSide - sSide) * e, fade, revealLatch(r));
+      drawRevealPortrait(b.secretBoss ? secretArtId() : b.poke.id, cx, cy, r.reduced ? tSide : sSide + (tSide - sSide) * e, fade, revealLatch(r));
     });
   }
   ctx.restore();
@@ -10558,7 +10558,23 @@ function drawSetupTile(r, key, label, sel, hov, compact) {
 function drawPilotSetup(L, mode) {
   drawVesselHero(L.hero, SETTINGS.starter, { neutral: true, effect: true, evo: W >= 560 }); // phones: fewer words
   const roster = skinStarters();
-  if (L.simple) {
+  if (L.picks) {
+    // a short cast: one row of tall portraits, each with its part in the story
+    heroPicks().forEach((A, i) => {
+      const r = L.starter(i), col = TYPE_COLORS[A.key], sel = SETTINGS.starter === A.key, hov = !IS_TOUCH && inRect(mouseX, lastMouseY, r);
+      const roomy = r.h >= 96, nameY = r.y + r.h - (roomy ? 27 : 11), sp = Math.min(r.w * 1.3, nameY - r.y - 8);
+      uiPanel(r.x, r.y, r.w, r.h, { r: 12, accent: sel ? col : null, sel, lift: sel || hov, soft: !sel && !hov,
+        fill: sel ? mixHex(col, '#070b1e', 0.78) : undefined, bar: sel ? 'top' : null });
+      uiPressGlow(r, 12, uiHit(r, 12));
+      if (sel) uiSelRing('setup-pick', r, 12, col);
+      ctx.save(); roundRect(r.x, r.y, r.w, r.h, 12); ctx.clip();
+      drawAffinityVessel(SKIN.starterMon[A.key].ids[0], r.x + r.w / 2, r.y + 5 + sp / 2, sp, true);
+      ctx.restore();
+      drawFamBadge(ctx, A.key, r.x + 11, r.y + 12, 6.5, 0);
+      fitLabel(roster.find(x => x.key === A.key).label, r.x + r.w / 2, nameY, { maxW: r.w - 6, min: 8, size: r.w > 100 ? 15 : 11.5, weight: 900, color: UI.ink });
+      if (roomy) fitLabel(A.tag, r.x + r.w / 2, r.y + r.h - 11, { maxW: r.w - 6, min: 8, size: r.w > 100 ? 11 : 9, weight: 700, color: sel ? col : UI.sub });
+    });
+  } else if (L.simple) {
     // AFT-023 FIRST-SESSION VIEW: four readable archetypes + BROWSE ALL
     for (let i = 0; i < PILOT_ARCHETYPES.length; i++) {
       const A = PILOT_ARCHETYPES[i], r = L.arch(i), st = roster.find(x => x.key === A.key);
@@ -10597,7 +10613,7 @@ function drawPilotSetup(L, mode) {
     }
   }
   // the bottom bar: the quiet solo opt-out beside the ONE primary
-  {
+  if (L.none) {
     const r = L.none, sel = SETTINGS.starter === 'none';
     const junk = SETTINGS.mode === 'junkie';
     uiButton(r, junk ? 'FLY SOLO' : 'NO ' + SKIN.strings.partnerWord, { accent: sel ? UI.ink : UI.sub, size: 12 });
@@ -11224,7 +11240,12 @@ function drawDex() {
   hg.addColorStop(0, 'rgba(5,8,25,0.97)'); hg.addColorStop(0.86, 'rgba(5,8,25,0.92)'); hg.addColorStop(1, 'rgba(5,8,25,0)');
   ctx.fillStyle = hg; ctx.fillRect(0, 0, W, hb);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  title(SKIN.strings.dexName, HL.titleY, Math.min(34, W / (W < 560 ? 16 : 12)), '#ef5350');
+  let dexSize = Math.min(34, W / (W < 560 ? 16 : 12));
+  if (aetherRules()) { // a long name shrinks to stay clear of BACK
+    const cb = dexCloseGeom(); ctx.font = `900 ${dexSize}px Orbitron, sans-serif`;
+    dexSize *= Math.min(1, (W - 2 * (cb.x + cb.w + 8)) / ctx.measureText(SKIN.strings.dexName).width);
+  }
+  title(SKIN.strings.dexName, HL.titleY, dexSize, '#ef5350');
   drawDexTabs(HL);
   if (dexTab === 'boss') { drawDossierHeader(HL); drawDexBack(); uiSheet('dossier', drawDossierPage); return; }
   ctx.font = '700 12px Orbitron, sans-serif';
@@ -11330,10 +11351,10 @@ function drawDossierList(HL) {
       ctx.globalAlpha = 1;
       const sp = t.w - 10, sx = t.x + 5, sy = t.y + 4;
       if (c.seen) {
-        const img = getSprite(c.id);
+        const img = getSprite(c.role === 'secret' ? secretArtId() : c.id);
         if (img.complete && img.naturalWidth) ctx.drawImage(img, sx, sy, sp, sp);
       } else {
-        const sil = getSilhouette(c.id);
+        const sil = getSilhouette(c.role === 'secret' ? secretArtId() : c.id);
         if (sil) ctx.drawImage(sil, sx, sy, sp, sp);
         else {
           ctx.beginPath(); ctx.arc(sx + sp / 2, sy + sp / 2, sp * 0.3, 0, Math.PI * 2);
@@ -11376,8 +11397,8 @@ function drawDossierPage() {
   const pg = ctx.createRadialGradient(acx, acy, 8, acx, acy, A.w * 0.6);
   pg.addColorStop(0, col + '33'); pg.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = pg; ctx.fillRect(A.x, A.y, A.w, A.h);
-  const rev = bossRevealImage(D.id);
-  const src = rev && rev.complete && rev.naturalWidth ? rev : getSprite(D.id);
+  const art = D.role === 'secret' ? secretArtId() : D.id, rev = bossRevealImage(art);
+  const src = rev && rev.complete && rev.naturalWidth ? rev : getSprite(art);
   if (src && src.complete && src.naturalWidth) {
     const ar = (src.naturalHeight || src.height || src.naturalWidth) / src.naturalWidth;
     const dw = ar > 1 ? A.w / ar : A.w, dh = ar > 1 ? A.h : A.h * ar;

@@ -3536,6 +3536,9 @@ function bossLogWritable() {
 }
 // a realm's finale cast in campaign order: sentinels → legendary → mythic
 // (→ the rift secret in realm 1). Memoized per skin + realm.
+// the secret boss and realm 1's mythic share one engine id; a skin that draws
+// them as two different fighters names the secret's picture in secret.artId
+function secretArtId() { return SKIN.secret.artId || SKIN.secret.id; }
 function bossCast(r) {
   const ck = SKIN.id + ':' + r;
   if (BOSS_CAST_CACHE[ck]) return BOSS_CAST_CACHE[ck];

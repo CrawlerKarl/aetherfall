@@ -228,7 +228,7 @@
     const t = G.time, still = SETTINGS.reduceFlash, step = still ? 0 : ((t * 9) | 0) % STEPS, z = s * (o.preview ? 1.5 : 1.95);
     const charging = !o.preview && G.charge > 0, blast = o.atk > 0.02 || charging || (G.state === 'play' && G.mode !== 'classic' && !o.preview && SETTINGS.autoFire);
     ctx.save(); ctx.translate(x, y - 7 * o.atk); ctx.rotate(o.tilt * 0.9);
-    const c = o.mega ? '#ffd428' : FORM_AURA[form - 1], k = (o.mega ? 1.24 : 0.84 + form * 0.07) + (charging ? 0.12 * G.charge : 0), aw = z * 0.92 * k, ah = aw * 180 / 130;
+    const c = o.mega ? '#ffd428' : (KiArt.spec(id) || {}).aura || FORM_AURA[form - 1], k = (o.mega ? 1.24 : 0.84 + form * 0.07) + (charging ? 0.12 * G.charge : 0), aw = z * 0.92 * k, ah = aw * 180 / 130;
     ctx.globalAlpha = (o.mega ? 0.95 : 0.6 + form * 0.1) * o.dim;
     ctx.drawImage(auraFrame(c, step, o.mega || form > 1), -aw / 2, z * 0.5 - ah * 0.93, aw, ah);
     const ranks = pk => (o.preview ? 0 : pathLvl(pk)), orb = (gx, gy, r, gc, a) => { ctx.globalAlpha = a; ctx.drawImage(glowDisc(gc), gx - r, gy - r, r * 2, r * 2); };
@@ -337,7 +337,7 @@
     const s = Math.min((R.h - barH) * 0.98, R.w * 0.62), y = R.y + (R.h - barH) * 0.56, bob = SETTINGS.reduceFlash ? 0 : Math.sin(t * 1.8) * 3;
     const foe = Math.min(s * 0.42, 74);
     for (const [i, id] of [101, 107, 113].entries()) ctx.drawImage(frame(id, false, 'idle', 0, 160), R.x + R.w * (0.06 + i * 0.15), R.y + (R.h - barH) * (0.12 + (i % 2) * 0.2) - bob, foe, foe);
-    flyer(SKINS.kistorm.starterMon.electric.ids[1], R.x + R.w * 0.73, y + bob, s, t);
+    flyer(SKINS.kistorm.starterMon.fire.ids[1], R.x + R.w * 0.73, y + bob, s, t);
   }
   KiArt.cover = cover;
   KiArt.hooks = { vista, flyer, backdrop, actor: KiArt.actor, pilot, bolt, enemyShot, glaive, drop };

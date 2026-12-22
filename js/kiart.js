@@ -153,6 +153,8 @@ const KiArt = (() => {
     const sh = -44, shx = 24 * bw, leg = 18 * Math.min(1.25, lw), arm = 14 * lw;
     if (s.wings) for (const m of [-1, 1]) { const f = 1 + p.wave * 0.16; cel(q, [[m * 8, -40], [m * 50, -86 * f, m * 88, -62 * f], [m * 78, -34], [m * 86, -8 * f], [m * 56, -16], [m * 48, 8], [m * 10, -10]], s.wings, shade(s.wings, -0.3), m > 0 ? [[44, -100], [100, -100], [100, 20], [30, 20]] : [[-24, -100], [-6, -100], [-6, 20], [-40, 20]]); }
     if (s.cape) cel(q, [[-shx - 4, sh - 2], [0, sh - 10, shx + 4, sh - 2], [shx + 22, 10, shx + 20 + p.wave * 6, 62], [shx * 0.5 + p.wave * 5, 50], [p.wave * 6, 68], [-shx * 0.5 + p.wave * 5, 50], [-shx - 16 + p.wave * 6, 62], [-shx - 20, 10, -shx - 4, sh - 2]], s.cape, shade(s.cape, -0.36), [[4, -80], [100, -80], [100, 90], [10, 90]]);
+    if (s.coat) for (const m of [-1, 1]) cel(q, [[m * 3, -14], [m * 19 * bw, -14], [m * 30 * bw + p.wave * 4, 48], [m * 9 + p.wave * 3, 40]], top, td, m > 0 ? [[14, -20], [70, -20], [70, 70], [20, 70]] : [[-8, -20], [0, -20], [0, 70], [-14, 70]]);
+    if (s.sword) sword(q, s, -30, 8, 40, -92);
     if (s.tail) { trace(q, [[4, 4], [50, 26, 58 + p.wave * 5, -4], [62 + p.wave * 7, -28, 78 + p.wave * 8, -26]]); q.strokeStyle = INK; q.lineWidth = 17; q.stroke(); q.strokeStyle = s.tail; q.lineWidth = 11; q.stroke(); }
     q.save(); q.translate(0, sh - 27 * hs + p.head); q.scale(hs, hs); hairBack(q, s, p.wave); q.restore(); // falls behind the shoulders
     // legs
@@ -223,26 +225,38 @@ const KiArt = (() => {
     q.restore();
     if (p.ball) { q.fillStyle = '#fff'; q.beginPath(); q.arc(108, 118 + w, 9 * p.ball, 0, TAU); q.fill(); }
   }
+  // a long sword in its sheath, tip (x0,y0) to pommel (x1,y1)
+  function sword(q, s, x0, y0, x1, y1) {
+    const at = k => [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k], [gx, gy] = at(0.7), n = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / n, uy = (y1 - y0) / n;
+    limb(q, [at(0), at(0.68)], 9, s.sword, shade(s.sword, -0.35));
+    limb(q, [at(0.74), at(1)], 6, '#e8dcc0', '#a8987a');
+    limb(q, [[gx + uy * 11, gy - ux * 11], [gx - uy * 11, gy + ux * 11]], 5, '#e8b83a', '#a87a1a');
+  }
   // the hero from behind, flying up the screen (same 200 box)
   function heroBack(q, s, p, fire) {
     const k = s.skin, kd = shade(k, -0.28), t = s.topC, td = shade(t, -0.32), u = s.trim, ud = shade(u, -0.34), g = s.glove, gd = shade(g, -0.34), w = p.wave;
-    const up = Math.max(60, HAIR_UP[s.hair] || 0), z = Math.min(0.88, 194 / (164 + up)), top = 64 + up;
+    const up = Math.max(60, HAIR_UP[s.hair] || 0), z = Math.min(0.88, 194 / (164 + up)) * (s.build === 'small' ? 0.86 : 1), top = 64 + up;
     q.save(); q.translate(100, Math.max(3 + top * z, 112)); q.scale(z, z);
     if (s.cape) cel(q, [[-30, -30], [30, -30], [42 + w * 4, 44], [22 + w * 6, 62], [w * 8, 54], [-20 + w * 6, 66], [-42 + w * 4, 46]], s.cape, shade(s.cape, -0.36), [[6, -40], [70, -40], [70, 80], [12, 80]]);
+    const armor = s.top === 'armor', body = armor ? s.plate || '#f4efe0' : t, bodyD = shade(body, armor ? -0.24 : -0.32), arm = armor ? t : k, armD = armor ? td : kd;
+    if (s.coat) for (const m of [-1, 1]) cel(q, [[m * 2, 24], [m * 25, 22], [m * 38 + w * 4, 82], [m * 10 + w * 5, 74]], t, td, m > 0 ? [[14, 20], [70, 20], [70, 90], [22, 90]] : [[-8, 20], [0, 20], [0, 90], [-16, 90]]);
     limb(q, [[-12, 30], [-18 - w, 58], [-22 - w * 2, 78]], 22, t, td); limb(q, [[12, 30], [22 + w, 52], [34 + w * 3, 66]], 22, t, td);
     limb(q, [[-22 - w * 2, 76], [-26 - w * 2, 92]], 18, s.boot, shade(s.boot, -0.34)); limb(q, [[34 + w * 3, 65], [46 + w * 3, 77]], 18, s.boot, shade(s.boot, -0.34));
     if (!fire) { // fists low, chest open
-      limb(q, [[-32, -24], [-54 - w, -2], [-46, 26 + w * 2]], 17, k, kd); limb(q, [[32, -24], [54 + w, -2], [46, 26 - w * 2]], 17, k, kd);
+      limb(q, [[-32, -24], [-54 - w, -2], [-46, 26 + w * 2]], 17, arm, armD); limb(q, [[32, -24], [54 + w, -2], [46, 26 - w * 2]], 17, arm, armD);
       limb(q, [[-50, 14 + w], [-46, 28 + w * 2]], 18, g, gd); limb(q, [[50, 14 - w], [46, 28 - w * 2]], 18, g, gd);
     }
-    if (!s.cape || fire) cel(q, [[-38, -32], [-20, -44, 0, -42], [20, -44, 38, -32], [36, 2, 23, 20], [24, 36], [-24, 36], [-23, 20], [-36, 2, -38, -32]], t, td, [[8, -60], [60, -60], [60, 60], [6, 60], [18, 0]]);
-    if (!s.cape) { oval(q, 0, -8, 14, 14, '#fff', 2.8); q.fillStyle = u; star(q, 0, -8, 10.5, 4.4); q.fill(); }
-    for (const m of [-1, 1]) poly(q, [[m * 26, -39], [m * 42, -34], [m * 40, -16], [m * 27, -14]], u, 2.8);
+    if (!s.cape || fire) cel(q, [[-38, -32], [-20, -44, 0, -42], [20, -44, 38, -32], [36, 2, 23, 20], [24, 36], [-24, 36], [-23, 20], [-36, 2, -38, -32]], body, bodyD, [[8, -60], [60, -60], [60, 60], [6, 60], [18, 0]]);
+    if (armor && !s.cape) for (const y of [-14, 0]) { trace(q, [[-24, y - 4], [0, y + 4, 24, y - 4]]); q.strokeStyle = shade(body, -0.45); q.lineWidth = 2.6; q.stroke(); }
+    if (!s.cape && !armor && !s.sword) { oval(q, 0, -8, 14, 14, '#fff', 2.8); q.fillStyle = u; star(q, 0, -8, 10.5, 4.4); q.fill(); }
+    if (armor) for (const m of [-1, 1]) cel(q, [[m * 18, -44], [m * 48, -56, m * 60, -28], [m * 40, -16, m * 24, -20]], u, ud, [[m * 34, -60], [m * 80, -60], [m * 80, 0], [m * 40, 0]]);
+    else for (const m of [-1, 1]) poly(q, [[m * 26, -39], [m * 42, -34], [m * 40, -16], [m * 27, -14]], u, 2.8);
+    if (s.sword) sword(q, s, -26, 24, 36, -62);
     poly(q, [[-26, 18], [0, 25, 26, 18], [26, 31], [0, 38, -26, 31]], u); poly(q, [[8, 32], [24 + w * 4, 60], [14 + w * 4, 64], [0, 36]], ud, 2.8);
     limb(q, [[0, -42], [0, -52]], 17, k, kd);
     q.save(); q.translate(0, -64 + p.head); hairOver(q, s, k, kd, w); q.restore();
     if (fire) for (const m of [-1, 1]) { // both palms thrown up beside the head
-      limb(q, [[m * 33, -26], [m * 56, -54], [m * 34, -96]], 16, k, kd); limb(q, [[m * 45, -74], [m * 33, -98]], 18, g, gd);
+      limb(q, [[m * 33, -26], [m * 56, -54], [m * 34, -96]], 16, arm, armD); limb(q, [[m * 45, -74], [m * 33, -98]], 18, g, gd);
       oval(q, m * 29, -108, 11, 12, k, 3);
     }
     q.restore();
