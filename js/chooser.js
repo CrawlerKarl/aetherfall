@@ -8,6 +8,21 @@
 //  closes it; any other saves the choice and reloads.
 //  Render and input share skinChooserLayout().
 // ============================================================
+// Games that are NOT editions of this engine: their own folder, their own page.
+// They get a card here and nothing else; a tap leaves for that page.
+const SIBLING_GAMES = {
+  laststar: { brand: 'LAST STAR', tag: 'KEEP THE LAST STAR ALIVE', accent: '#ffb648', href: 'laststar/index.html', cover: (() => {
+    let im = null;
+    return (R, t, barH) => {
+      if (!im) { im = new Image(); im.decoding = 'async'; im.src = 'laststar/cover.webp'; }
+      ctx.fillStyle = '#0a1420'; ctx.fillRect(R.x, R.y, R.w, R.h);
+      if (!im.complete || !im.naturalWidth) return;
+      const h = R.h - barH, k = Math.max(R.w / im.naturalWidth, h / im.naturalHeight), sw = R.w / k, sh = h / k;
+      ctx.drawImage(im, (im.naturalWidth - sw) / 2, (im.naturalHeight - sh) * (sw > sh * 1.4 ? 0.2 : 0.42), sw, sh, R.x, R.y, R.w, h);
+    };
+  })() },
+};
+const chooserCard = id => SKINS[id] || SIBLING_GAMES[id];
 const SKIN_SEEN_KEY = 'pkbrk-skinpick'; // per TAB, so the reload after a pick does not ask twice
 
 function skinChooserSeen(mark) {
@@ -35,19 +50,21 @@ function landOnEdition() {
   if (SKIN.quickPicks) openSetupFor('junkie');
 }
 function pickSkin(id) {
+  if (SIBLING_GAMES[id]) { location.href = SIBLING_GAMES[id].href; return; }
   if (!SKINS[id]) return;
   skinChooserSeen(true);
   if (id === SKIN.id) { closeSkinChooser(); return; }
   SETTINGS.skin = id;
   saveSettings();
-  location.href = location.pathname; // drops any ?skin= so the saved choice rules
+  // named in the link, because the public site's plain address is LAST STAR
+  location.href = location.pathname + '?skin=' + id;
 }
 
 function skinChooserLayout() {
-  const ids = Object.keys(SKINS), n = ids.length;
+  const ids = Object.keys(SKINS).concat(Object.keys(SIBLING_GAMES)), n = ids.length;
   const st = typeof SAFE_T !== 'undefined' ? SAFE_T : 0, sb = typeof SAFE_B !== 'undefined' ? SAFE_B : 0;
   const wide = W > H, short = H < 480;
-  const pad = short ? 12 : 16, gap = short ? 10 : 14;
+  const pad = short ? 12 : 16, gap = n > 4 && Math.min(W, H) < 480 ? 8 : short ? 10 : 14;
   const headH = short ? 44 : 76;
   const top = st + headH, room = H - top - sb - pad;
   const pw = Math.min(W - pad * 2, wide ? 1180 : 620), px = (W - pw) / 2;
@@ -76,7 +93,7 @@ function drawSkinChooser() {
     fitLabel('CHOOSE YOUR GAME', W / 2, L.titleY, { size: L.titleSize, min: 14, weight: 900, color: UI.ink, maxW: L.pw });
     if (L.subY) fitLabel('You can switch any time from the title screen', W / 2, L.subY, { size: 12, min: 9, weight: 600, color: UI.sub, maxW: L.pw });
     L.cards.forEach((c, i) => {
-      const S = SKINS[c.id], e = uiEnter(st - 0.06 * (i + 1), 0.34), p = uiHit(c, 18), hov = UIM_HOV;
+      const S = chooserCard(c.id), e = uiEnter(st - 0.06 * (i + 1), 0.34), p = uiHit(c, 18), hov = UIM_HOV;
       const accent = S.accent || UI.gold;
       ctx.save();
       ctx.globalAlpha = e.a; ctx.translate(0, e.dy + 2 * Math.max(0, p));
