@@ -32,7 +32,8 @@ LS.input = LS.input || { x: 206, y: 700, down: false, touch: true, nova: false, 
 
 const P = k => S.pw[k] || 0;
 const wonder = k => !!S.wn[k];
-S.need = l => Math.round(9 + l * 4.8 + l * l * 0.08);
+S.need = l => Math.round(42 + Math.min(5, l - 1) * 14 + Math.max(0, l - 6) * 4);
+const GAP = () => S.realm ? 16 : 20; // seconds of play a new power gets to itself before the next card
 
 function start(o = {}) {
   const c = o.save;
@@ -40,10 +41,10 @@ function start(o = {}) {
   Object.assign(S, {
     mode: 'play', seed: c ? c.seed : (o.seed || (Math.random() * 1e9) | 0), t: 0, rt: 0, realm: c ? c.realm : (o.realm || 0), loop: c ? c.loop : (o.loop || 0),
     vessel: c ? c.vessel : (o.vessel || 0), hearts: c ? Math.max(3, c.hearts) : 5, maxH: c ? c.maxH : 5, level: c ? c.level : 1, xp: c ? c.xp : 0,
-    score: c ? c.score : 0, pw: c ? { ...c.pw } : {}, wn: c ? { ...c.wn } : {}, spent: c ? { ...c.spent } : {}, rally: 0, best: c ? c.best : 0, heat: 0, cold: 0, nova: 0, novaT: 0,
+    score: c ? c.score : 0, pw: c ? { ...c.pw } : {}, wn: c ? { ...c.wn } : {}, spent: c ? { ...c.spent } : {}, cardAt: c ? c.play : 0, rally: 0, best: c ? c.best : 0, heat: 0, cold: 0, nova: 0, novaT: 0,
     kills: c ? c.kills : 0, play: c ? c.play : 0, tries: c ? c.tries : 0, phase: 'intro', pt: 0, wave: -1, light: 0, freeze: 0, slow: 0, slowK: 1, ts: 1, shake: 0,
     cards: null, cardKind: '', owed: 0, strikes: 0, fireCd: 3, boss: null, dark: 0, wind: 0, swallowed: 0, shield: 0, shieldT: 0, lanceT: 2, beam: 0, sawT: 0, judgeT: 1, ringT: 0, healT: 0, mirrorB: 3,
-    glT: 0, glOn: 0, glA: 0, bladeA: 0, fused: c ? c.fused : 0, lastStrike: -9, sway: 0, tramp: 1, mass: 0, landing: 0, first: !!o.first, dropT: 0, burn: 0, wq: [], swarmN: 0, novaUsed: c ? c.novaUsed || 0 : 0,
+    glT: 0, glOn: 0, glA: 0, bladeA: 0, fused: c ? c.fused : 0, lastStrike: -9, sway: 0, tramp: 1, mass: 0, landing: 0, first: !!o.first, tut: o.tut ? 1 : 0, mark: null, dropT: 0, burn: 0, wq: [], swarmN: 0, novaUsed: c ? c.novaUsed || 0 : 0,
   });
   if (!c) S.pw[LS.VESSELS[S.vessel].power] = 1;
   if (o.pw) Object.assign(S.pw, o.pw);
@@ -52,33 +53,36 @@ function start(o = {}) {
   S.fused = Object.keys(S.pw).filter(k => LS.FUSIONS[k]).length;
   ship.x = ship.px = LS.input.x = W / 2; ship.y = ship.py = LS.input.y = S.H - 150; ship.vx = ship.vy = ship.svx = ship.svy = 0; ship.inv = 1; ship.fire = 0.5;
   stars.length = 0; stars.push(mkStar(true));
-  enterRealm();
-  if (o.boss) { S.wave = 99; S.phase = 'breath'; S.pt = 0; }
+  enterRealm(c);
+  if (o.boss || c && c.boss) { S.wave = 99; S.phase = 'breath'; S.pt = 0; }
   if (o.wave) S.wave = o.wave - 1;
+  if (S.tut) S.phase = 'tut'; // the lesson: tutor.js holds the script, the sim only plays
 }
 S.start = start;
-function mkStar(main) { return { main, x: ship.x, y: ship.y - 26, vx: 0, vy: 0, r: main ? 15 : 8, held: main ? 1 : 0, heldT: 0, smash: 0, lodge: null, lt: 0, tick: 0, dead: 0, cd: 0, life: 1e9, back: 0, charged: 0, fire: 0, up: 0, fake: 0, trailT: 0, pcd: 0, bub: 0 }; }
+function mkStar(main) { return { main, x: ship.x, y: ship.y - 26, vx: 0, vy: 0, r: main ? 15 : 8, held: main ? 1 : 0, heldT: 0, smash: 0, lodge: null, lt: 0, tick: 0, dead: 0, cd: 0, life: 1e9, back: 0, charged: 0, fire: 0, up: 0, fake: 0, trailT: 0, pcd: 0, bub: 0, air: 0, home: 0 }; }
 function clearField() { E.length = T.length = forms.length = lanes.length = 0; shots.clear(); bolts.clear(); fires.clear(); falls.clear(); }
-function enterRealm() {
+function enterRealm(c) {
   clearField();
   const D = LS.REALMS[S.realm];
   S.D = D; S.phase = 'intro'; S.pt = 0; S.wave = -1; S.light = 0; S.boss = null; S.dark = 0; S.wq.length = 0; S.fireCd = 2.5; S.wind = 0; S.swallowed = 0;
   stars.length = 1; const s = stars[0]; Object.assign(s, mkStar(true)); S.tramp = 1;
-  S.hpMul = [1, 2.1, 3.3, 5, 7.2, 10, 13, 17, 22][S.realm] * Math.pow(9, S.loop);
+  S.falls_ = c ? c.falls || 0 : 0; S.ease = Math.max(0.6, 1 - 0.1 * S.falls_); // every fall in one realm makes that realm a little kinder
+  S.hpMul = [1, 2.1, 3.3, 5, 7.2, 10, 13, 17, 22][S.realm] * Math.pow(9, S.loop) * S.ease;
   ev('realm', 0, 0, S.realm);
-  S.saved = snapshot();
+  S.saved = snapshot(); if (c && c.boss) S.saved.boss = 1;
 }
 function snapshot() {
   return { v: 1, seed: S.seed, realm: S.realm, loop: S.loop, vessel: S.vessel, hearts: S.hearts, maxH: S.maxH, level: S.level, xp: S.xp, score: S.score, pw: { ...S.pw }, wn: { ...S.wn }, spent: { ...S.spent },
-    best: S.best, kills: S.kills, play: S.play, tries: S.tries, fused: S.fused, novaUsed: S.novaUsed };
+    best: S.best, kills: S.kills, play: S.play, tries: S.tries, fused: S.fused, novaUsed: S.novaUsed, falls: S.falls_, boss: 0 };
 }
 S.snapshot = snapshot;
 
 // ---------------------------------------------------------------- damage
-const lvl = () => 1 + 0.055 * (S.level - 1);
+const lvl = () => 1 + 0.1 * (S.level - 1);
 const heatMul = () => 1 + 0.3 * S.heat;
-const starDmg = s => (s.main ? 34 : 15) * lvl() * heatMul() * (wonder('glass') ? 2 : 1) * (s.smash ? 1.8 : 1) * (s.charged ? 1.7 : 1) * (S.cold > 0 ? 0.7 : 1);
+const starDmg = s => (s.main ? 34 : 28) * lvl() * heatMul() * (wonder('glass') ? 2 : 1) * (s.smash ? 1.8 : 1) * (s.charged ? 1.7 : 1) * (S.cold > 0 ? 0.7 : 1);
 
+const BIG = { arc: 5, beam: 4, blade: 5, fire: 2.2, blast: 5, dart: 4.5 }; // powers bite deep into a sovereign: the build must matter there most
 function hurt(e, d, src, x, y) {
   if (e.dead || e.en < 0.35 && !e.boss) return false;
   const isStar = src === 'star';
@@ -88,7 +92,7 @@ function hurt(e, d, src, x, y) {
     if (isStar || src === 'nova') { e.shield = 0; ev('shieldbreak', e.x, e.y, e.r); }
     else if (src === 'bolt') { ev('tink', x, y); return false; }
   }
-  if (e.boss) d = LS.bossHurt(S, e, d, src);
+  if (e.boss) d = LS.bossHurt(S, e, d * (BIG[src] || 1), src);
   if (e.frz > 0) d *= 1.5;
   if (d <= 0) return false;
   e.hp -= d; e.fl = isStar ? 1 : Math.max(e.fl, Math.min(0.42, e.fl + 0.3));
@@ -106,7 +110,7 @@ function kill(e, src) {
   S.score += pts;
   if (S.novaT <= 0) S.nova = Math.min(1, S.nova + (e.big ? 0.05 : 0.008) * (wonder('novaheart') ? 2 : 1));
   ev('kill', e.x, e.y, e.r, src === 'star' ? 1 : 0, pts);
-  drop(e.x, e.y, e.pod ? 12 : e.big ? 9 : e.loot ? 3 + e.loot * 2 : e.grown ? 2 : 1);
+  drop(e.x, e.y, e.pod ? 10 : e.big ? 9 : e.loot ? 3 + e.loot * 2 : e.grown ? 2 : 1);
   if (e.big && S.hearts < S.maxH && R() < 0.35 || e.pod && S.hearts < S.maxH && R() < 0.16) heart(e.x, e.y);
   if (e.frz > 0 && P('frost') + P('glacier') + P('mirror')) for (let i = 0, n = 4 + 2 * P('frost'); i < n; i++) dart(e.x, e.y, i / n * TAU, 330, 9 * lvl(), 2, 0);
   if (P('blacksun')) { S.mass++; if (S.mass >= 9 - P('blacksun')) { S.mass = 0; const s = stars[0]; blast(s.x, s.y, 120, 40 * lvl(), 'void'); } }
@@ -152,6 +156,7 @@ function lane(x, w, warn, hold = 0.35) { lanes.push({ x, w, t: 0, warn, hold, hi
 Object.assign(S, { shot, aim, fan, ringShot, lane, rnd, pick });
 
 // ---------------------------------------------------------------- creatures + formations
+const ROOM = [11, 13, 14, 14, 15, 15, 16, 16, 17]; // a second group waits until the sky has room for it
 const BASEHP = { s: 20, g: 46, e: 520 };
 function spawn(cell, ai, form, idx = 0) {
   const herald = cell >= 9, grown = !herald && cell % 2 === 0;
@@ -163,7 +168,7 @@ function spawn(cell, ai, form, idx = 0) {
 S.spawn = spawn;
 function formation(f) {
   const used = forms.filter(o => o.n > 0).map(o => o.y0);
-  const y0 = f.y != null ? f.y : [150, 225, 90, 290].find(y => !used.includes(y)) || 180;
+  const y0 = f.y != null ? f.y : [150, 225, 290, 185].find(y => !used.includes(y)) || 180;
   const F = { type: f.type, count: f.n, x0: f.x || 0, y0, t: 0, n: 0, dir: R() < 0.5 ? -1 : 1, ph: rnd(TAU), from: (R() * 3) | 0 };
   if (f.type === 'ring') F.rad = clamp(f.n * 46 / TAU, 50, 128);
   forms.push(F);
@@ -178,7 +183,7 @@ function formation(f) {
   if (f.ai === 'linker') relink();
   return F;
 }
-S.formation = formation;
+S.formation = formation; S.shot = (...a) => shot(...a);
 function relink() {
   for (const l of E) if (l.ai === 'linker' && !l.dead) {
     l.links = E.filter(e => e !== l && !e.dead && e.ai !== 'linker' && !e.linkBy && !e.big && !e.pod && !e.boss).sort((a, b) => a.seed - b.seed).slice(0, 4);
@@ -201,15 +206,15 @@ function slot(F, i) {
     case 'herald': tmp.x = W / 2 + (i - (n - 1) / 2) * 130 + Math.sin(t * 0.7 + i * 2) * (n > 1 ? 22 : 95); tmp.y = 135 + Math.sin(t * 1.1 + i * 1.7) * 26 + (i % 2) * 34; break;
     default: tmp.x = W / 2; tmp.y = 160;
   }
-  tmp.x += F.x0; tmp.x = clamp(tmp.x, 24, W - 24);
+  tmp.x += F.x0; tmp.x = clamp(tmp.x, 24, W - 24); const lid = 112 + (S.top || 0); if (tmp.y < lid + 30) tmp.y = lid + 30 * Math.exp((tmp.y - lid - 30) / 30);
 }
 function nextWave() {
-  S.wave++; S.pt = 0; S.phase = 'wave';
+  S.wave++; S.pt = 0; S.rest = 0; S.phase = 'wave';
   const spec = S.D.waves[S.wave].split(' ');
   for (const s of spec) { const [m, rest] = s.split('@'); const [d, pos] = rest.split('/'); const [type, n, cell, ai] = m.split(':'); const [x, y] = pos ? pos.split(',').map(Number) : [];
     S.wq.push({ at: +d, type, n: Math.round(+n * (S.loop ? 1.2 : 1)), cell: +cell, ai, x: x || 0, y: y > 0 ? y : undefined }); }
   placeToys(); ev('wave', 0, 0, S.wave);
-  if (S.wave % 2 === 1 || S.realm === 0) pod();
+  if (S.wave % 2 === 1) pod();
 }
 function pod() {
   const e = spawn(0, 'pod', null); e.pod = 1; e.r = 22; e.hp = e.max = 20 * lvl(); e.free = 1; e.en = 1; e.x = R() < 0.5 ? 70 : W - 70; e.y = -30; e.home = { x: rnd(90, W - 90), y: rnd(250, 340) }; e.big = false;
@@ -222,10 +227,10 @@ function placeToys(k = S.D.toy) {
   if (k === 'all') { for (const t of T) t.gone = 1; const o = ['bell', 'portal', 'prism', 'ring', 'brick', 'brazier']; k = o[S.wave % o.length]; }
   const have = T.filter(t => t.k === k && !t.gone).length;
   if (k === 'bell' && !have) { toy('bell', 95, 330, { amp: 26 }); toy('bell', W - 95, 330, { amp: -26 }); if (S.wave > 1) toy('bell', W / 2, 260, { amp: 60 }); }
-  if (k === 'bubble') for (let i = have; i < 3; i++) toy('bubble', rnd(70, W - 70), S.H * 0.6 + i * 40, { rise: 1 });
+  if (k === 'bubble') for (let i = have; i < 3; i++) toy('bubble', 90 + i * 116 + rnd(-18, 18), S.H * 0.6 + (i % 2) * 54, { rise: 1 });
   if (k === 'brick') { for (const t of T) t.gone = 1; const rows = Math.min(4, 2 + (S.wave >> 1)); const y0 = 262 + (S.wave % 2) * 20; const gap = S.wave % 3;
     for (let r = 0; r < rows; r++) for (let c = 0; c < 8; c++) { if (gap === 1 && (c === 3 || c === 4) && r > 0) continue; if (gap === 2 && (r + c) % 4 === 3) continue; toy('brick', 31 + c * 50, y0 + r * 25, { w: 23, h: 10.5, hp: r === 0 ? 2 : 1, max: r === 0 ? 2 : 1, born: -(r * 0.08 + c * 0.03), loot: R() < 0.3 ? 1 : 0, bh: 5 }); } }
-  if (k === 'portal' && !have) { const a = toy('portal', 70, 370, { amp: 18 }), b = toy('portal', W - 70, 130, { amp: -18 }); a.pair = b; b.pair = a; }
+  if (k === 'portal' && !have) { const a = toy('portal', 70, 370, { amp: 18 }), b = toy('portal', W - 70, S.boss ? 270 : 170, { amp: -18 }); a.pair = b; b.pair = a; }
   if (k === 'prism' && !have) { toy('prism', 120, 350, { amp: 40 }); toy('prism', W - 120, 270, { amp: -40 }); }
   if (k === 'ring' && have < 2) { toy('ring', W / 2, 390, { amp: 120 }); if (S.wave > 1) toy('ring', W / 2, 250, { amp: -100 }); }
   if (k === 'brazier' && !have) { toy('brazier', 90, 300, { amp: 10 }); toy('brazier', W - 90, 300, { amp: -10 }); }
@@ -244,6 +249,7 @@ function stepToys(dt) {
 function starToys(s) {
   for (const o of T) {
     if (o.gone || o.born < 0.4) continue;
+    if (s.home && (o.boss || o.k === 'bell' || o.k === 'brazier' || s.air > 2.7)) continue;
     if (o.k === 'brick') {
       const dx = s.x - o.x, dy = s.y - o.y, cx = clamp(dx, -o.w, o.w), cy = clamp(dy, -o.h, o.h), ex = dx - cx, ey = dy - cy;
       if (ex * ex + ey * ey > s.r * s.r) continue;
@@ -284,17 +290,18 @@ function heatNow() { let h = 0; const top = wonder('overheat') ? 5 : 4; for (let
 function strike(s, hx, hy, vx, vy, echo) {
   const off = clamp((s.x - hx) / 42, -1, 1);
   const early = hy < S.H * 0.66 && !echo;
-  const sm = s.main && (vy < -430 || early && vy < -120 || wonder('comet') && ship.still > 0.45);
+  const sm = s.main && (vy < -430 && !(LS.input.fly && -vy < Math.abs(vx)) || // a sideways dash is not a smash
+     early && vy < -120 || wonder('comet') && ship.still > 0.45);
   let a = off * 0.9 + clamp(vx, -900, 900) * 0.00042;
   // a light hand on the tiller: bend up to 7 degrees toward the thickest prey on that side
   let bx = 0, bw = 0; for (const e of E) if (!e.dead && e.y < hy - 120) { const q = Math.atan2(e.x - s.x, hy - e.y), w = Math.max(0, 1 - Math.abs(q - a) / 0.35) * (e.big ? 3 : 1); bx += q * w; bw += w; }
   if (bw > 0) a += clamp(bx / bw - a, -0.13, 0.13);
   a = clamp(a, -1.08, 1.08);
   const v = (sm ? 1700 : V0) * (1 + 0.045 * S.heat) * Math.sqrt(S.H / 890);
-  s.vx = Math.sin(a) * v; s.vy = -Math.cos(a) * v; s.y = Math.min(s.y, hy - 20); s.smash = sm ? 1 : 0; s.charged = 0; s.lodge = null; s.back = 0; s.up = 1; s.cd = 0.14;
+  s.vx = Math.sin(a) * v; s.vy = -Math.cos(a) * v; s.y = Math.min(s.y, hy - 20); s.smash = sm ? 1 : 0; s.charged = 0; s.lodge = null; s.back = 0; s.up = 1; s.cd = 0.14; s.air = 0; s.home = 0;
   if (!s.main) { ev('strike2', s.x, s.y); return; }
   S.rally++; S.strikes++; if (S.rally > S.best) S.best = S.rally;
-  const h = heatNow(); if (h > S.heat) ev('heat', s.x, s.y, h); S.heat = h; S.cold = 0;
+  const h = heatNow(); if (h > S.heat) ev('heat', s.x, s.y, h); S.heat = h;
   S.nova = Math.min(1, S.nova + 0.045 * (wonder('novaheart') ? 2 : 1)); S.lastStrike = S.t; ship.kick = 1;
   S.score += 5 * S.rally;
   ev(sm ? 'smash' : 'strike', s.x, s.y, S.rally, h, s.vx);
@@ -311,11 +318,13 @@ function onStrike(s, sm) {
   const t = P('twin'); if (t) { let have = 0; for (const q of stars) if (!q.main && q.life > 1e6) have++; for (let i = have; i < t; i++) small(s.x, s.y, -Math.PI / 2 + (i % 2 ? 0.35 : -0.35) * (1 + i * 0.3), 1100, 1e9); }
   const f = P('starfall'); if (f) for (let i = 0; i < 3 + f * 2; i++) { const q = small(rnd(30, W - 30), -20 - i * 26, Math.PI / 2 + rnd(-0.25, 0.25), 420, 3.4, 7); if (q) q.rain = 1; }
   if (P('judgement')) judge(1 + P('judgement'));
+  const dg = P('dragon'); if (dg) for (let i = 0; i < dg; i++) dart(ship.x, ship.y - 24, -Math.PI / 2 + (i - (dg - 1) / 2) * 0.24, 560, 38 * lvl(), 3, 2);
+  if (P('blades') || P('orrery')) S.fling = 1;
   if (wonder('quake')) { ev('quake', s.x, s.y); for (const e of E) if (!e.dead && Math.abs(e.x - s.x) < 62) hurt(e, 11 * lvl() * heatMul(), 'blast', e.x, e.y); }
 }
 function meteor(big) {
   const c = E.filter(e => !e.dead && e.en > 0.5 && !e.pod); const e = c.length ? pick(c) : null;
-  const f = falls.add(); if (!f) return; f.x = e ? e.x + rnd(-14, 14) : rnd(50, W - 50); f.y = e ? e.y : rnd(100, 340); f.t = big ? -0.35 : -rnd(0.3); f.r = big ? 125 : 52; f.d = (big ? 95 : 30) * lvl() * (1 + S.heat * 0.12); f.big = big;
+  const f = falls.add(); if (!f) return; f.x = e ? e.x + rnd(-14, 14) : rnd(50, W - 50); f.y = e ? e.y : rnd(100, 340); f.t = big ? -0.35 : -rnd(0.3); f.r = big ? 125 : 52; f.d = (big ? 72 : P('cataclysm') ? 24 : 30) * lvl() * (1 + S.heat * 0.12); f.big = big;
 }
 function judge(n) {
   const c = E.filter(e => !e.dead && e.en > 0.5 && !e.pod).sort((a, b) => b.hp - a.hp).slice(0, n);
@@ -325,21 +334,30 @@ function chain(e, n, d) {
   let from = e; const seen = [e];
   for (let i = 0; i < n; i++) { let b = null, bd = 150; for (const q of E) if (!q.dead && !q.pod && q.en > 0.4 && !seen.includes(q)) { const k = Math.hypot(q.x - from.x, q.y - from.y); if (k < bd) { bd = k; b = q; } } if (!b) break; ev('arc', from.x, from.y, b.x, b.y); hurt(b, d, 'arc', b.x, b.y); seen.push(b); from = b; }
 }
+const bs2 = () => P('blacksun');
 function onStarHit(s, e) {
   const k = s.main ? 1 : 0.5;
   if (P('chain')) chain(e, [0, 2, 3, 5][P('chain')], 13 * lvl() * k * heatMul());
   if (P('seeds') && (s.main || R() < 0.4)) for (let i = 0, n = 2 + P('seeds'); i < n; i++) dart(s.x, s.y, rnd(TAU), 250, 8 * lvl(), 1, P('seeds') === 3 ? 1 : 0);
+  if (P('gravity') && s.main && (S.imT || 0) < S.t) { S.imT = S.t + 0.25; const g = P('gravity'); blast(s.x, s.y, 58 + g * 12, (10 + g * 7) * lvl(), 'void'); }
+  if (bs2() && s.main && (S.imT || 0) < S.t) { S.imT = S.t + 0.25; blast(s.x, s.y, 105, (20 + 9 * bs2()) * lvl(), 'void'); }
+  if (e.boss && s.main) { // alone in the sky there is nothing to jump to or to freeze, so they turn inward
+    if (P('chain')) { ev('arc', s.x, s.y, e.x + rnd(-50, 50), e.y + rnd(-50, 50)); hurt(e, (12 + 7 * P('chain')) * lvl(), 'arc', s.x, s.y); }
+    if (P('frost')) for (let i = 0; i < 2 + P('frost'); i++) dart(s.x, s.y + 60, rnd(TAU), 300, 6 * lvl(), 1, 0);
+  }
   if (P('frost')) { chill(e, 1.1 + 0.5 * P('frost')); if (P('frost') === 3) for (const q of E) if (q !== e && Math.hypot(q.x - e.x, q.y - e.y) < 70) chill(q, 1); }
 }
 function drop1(s) { // the star got away
   if (S.tramp > 0 && wonder('tramp')) { S.tramp--; s.vy = -V0; s.y = S.H - 14; ev('tramp', s.x, s.y); return; }
   const lost = S.rally; S.rally = wonder('glass') ? 0 : S.rally >> 1; if (wonder('kindled')) S.rally = Math.max(S.rally, Math.min(10, lost));
-  S.heat = heatNow(); S.cold = 2; S.tramp = 1; ev('drop', s.x, S.H - 6, lost);
+  S.heat = heatNow(); S.cold = 2.9; S.tramp = 1; // cold for the way home and two seconds of flight after it
+  ev('drop', s.x, S.H - 6, lost);
   s.back = 0.7; s.smash = 0; s.vx = s.vy = 0; S.dropT = S.t;
 }
 function stepStar(s, dt) {
   s.cd -= dt; s.pcd -= dt; if (s.smash > 0 && s.up && s.vy > -200) s.smash = 0; if (s.charged > 0) s.charged -= dt;
   const heat = S.heat, bs = P('blacksun');
+  if (s.main && !s.held && s.back <= 0 && !S.swallowed) { s.air += dt; if (s.air > 2.7) s.home = 1; } // batting it IS the game: it always comes back within a breath or two
   if (s.main) s.r = (15 + heat * 1.5) * (wonder('giant') ? 1.5 : 1);
   s.life -= dt; if (s.life <= 0) { ev('fizz', s.x, s.y); return false; }
   if (s.held) {
@@ -357,7 +375,7 @@ function stepStar(s, dt) {
     const e = s.lodge; s.lt -= dt; s.tick -= dt;
     if (!e.dead) { s.x = damp(s.x, e.x + s.lx, 30, dt); s.y = damp(s.y, e.y + s.ly, 30, dt); }
     if (s.tick <= 0 && !e.dead) { s.tick = 0.055; s.n = (s.n | 0) + 1; ev('drill', s.x, s.y, s.n); hurt(e, starDmg(s) * 0.42, 'star', s.x, s.y); S.shake = Math.max(S.shake, 2.5); }
-    if (s.lt <= 0 || e.dead) { s.lodge = null; s.n = 0; const a = Math.atan2(ship.y - s.y, ship.x - s.x) + rnd(-0.4, 0.4); s.vx = Math.cos(a) * 560; s.vy = Math.max(260, Math.sin(a) * 560); s.up = 0; s.smash = 0; s.cd = 0.25; ev('kick', s.x, s.y); if (P('chain') + P('seeds') + P('frost')) onStarHit(s, e); }
+    if (s.lt <= 0 || e.dead) { s.lodge = null; s.home = 1; s.n = 0; const a = Math.atan2(ship.y - s.y, ship.x - s.x) + rnd(-0.4, 0.4); s.vx = Math.cos(a) * 560; s.vy = Math.max(260, Math.sin(a) * 560); s.up = 0; s.smash = 0; s.cd = 0.25; ev('kick', s.x, s.y); if (P('chain') + P('seeds') + P('frost')) onStarHit(s, e); }
     return true;
   }
   // flight
@@ -386,18 +404,19 @@ function stepStar(s, dt) {
     if (e.dead || e.hitCd > 0 && s.main || !s.main && e.hc2 > 0) continue;
     const rr = e.r * (e.boss ? 0.86 : 1) + s.r, dx = s.x - e.x, dy = s.y - e.y;
     if (dx * dx + dy * dy > rr * rr) continue;
+    if (s.home && (e.big || e.boss)) continue;
     if (e.boss && LS.bossStar(S, e, s)) continue;
     const d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
     if (s.main) e.hitCd = 0.16; else e.hc2 = 0.2;
     const wasShield = e.shield > 0 || e.linkBy && !e.linkBy.dead;
-    hurt(e, starDmg(s) * (s.rain ? 0.7 : 1), 'star', s.x, s.y); onStarHit(s, e);
+    hurt(e, starDmg(s) * (s.rain ? 0.7 : 1) * (!s.main && e.boss ? 3 : 1), 'star', s.x, s.y); onStarHit(s, e);
     ev('starhit', s.x, s.y, s.main ? 1 : 0, e.dead ? 1 : 0, e.r);
     if (e.dead && !e.big) { S.freeze = Math.max(S.freeze, s.main ? 0.008 : 0); if (!wasShield) continue; }
     if (s.main && (e.big || e.boss) && !e.dead) {
       if (s.smash && !e.boss) { hurt(e, starDmg(s) * 0.8, 'star', s.x, s.y); S.freeze = Math.max(S.freeze, 0.04); continue; }
       s.lodge = e; s.lx = dx * 0.7; s.ly = dy * 0.7; s.lt = s.smash ? 0.42 : 0.3; s.tick = 0; s.n = 0; S.freeze = Math.max(S.freeze, 0.03); break;
     }
-    if (s.smash && s.main) continue;
+    if (s.main && (s.smash || s.home)) continue;
     const vn = s.vx * nx + s.vy * ny; if (vn < 0) { s.vx -= 1.75 * vn * nx; s.vy -= 1.75 * vn * ny; }
     const sp = Math.hypot(s.vx, s.vy); if (sp < 430) { const q = 430 / (sp || 1); s.vx *= q; s.vy *= q; }
     ev('bounce', s.x, s.y); break;
@@ -447,12 +466,14 @@ S.wispPos = (i, n, o) => { // where spirit i stands: flanking, or spread through
 };
 const wispN = () => P('choir') ? 3 + Math.min(2, P('choir')) : P('wisps') ? 1 + P('wisps') : 0;
 S.wispN = wispN;
-S.planets = (cb) => { const p = P('orrery'); if (p) { const rings = p === 3 ? 3 : 2; for (let r = 0; r < rings; r++) { const n = r + 2 + (p > 1 ? 1 : 0), R0 = 62 + r * 46; for (let i = 0; i < n; i++) { const a = S.bladeA * (r % 2 ? -0.62 : 0.8) / (1 + r * 0.25) + i / n * TAU; cb(ship.x + Math.cos(a) * R0, ship.y + Math.sin(a) * R0 * 0.92, 9 + r * 3, r, a); } } }
-  const b = P('blades'); if (b) { const n = b + 1, R0 = 48 + b * 6; for (let i = 0; i < n; i++) { const a = S.bladeA + i / n * TAU; cb(ship.x + Math.cos(a) * R0, ship.y + Math.sin(a) * R0, 11 + b * 2, -1, a); } } };
+S.planets = (cb) => { const p = P('orrery'), fk = Math.sin(Math.PI * (S.fling || 0)), fy = ship.y - fk * (ship.y - 190); // each strike hurls the rings up the sky and back
+   if (p) { const rings = p === 3 ? 3 : 2; for (let r = 0; r < rings; r++) { const n = r + 2 + (p > 1 ? 1 : 0), R0 = (62 + r * 46) * (1 + fk * 0.35); for (let i = 0; i < n; i++) { const a = S.bladeA * (r % 2 ? -0.62 : 0.8) / (1 + r * 0.25) + i / n * TAU; cb(ship.x + Math.cos(a) * R0, fy + Math.sin(a) * R0 * 0.92, 9 + r * 3, r, a); } } }
+  const b = P('blades'); if (b) { const n = b + 1, R0 = (48 + b * 6) * (1 + fk * 0.5); for (let i = 0; i < n; i++) { const a = S.bladeA + i / n * TAU; cb(ship.x + Math.cos(a) * R0, fy + Math.sin(a) * R0, 11 + b * 2, -1, a); } } };
 const wp = { x: 0, y: 0 }, wq = { x: 0, y: 0 };
 function stepShip(dt) {
   const I = LS.input;
-  const mx = 3200 * dt, dx = I.x - ship.x, dy = I.y - ship.y, d = Math.hypot(dx, dy), k = d > mx ? mx / d : 1;
+  const dx = I.x - ship.x, dy = I.y - ship.y, d = Math.hypot(dx, dy); if (d < 5) I.fly = false;
+  const mx = (I.fly ? Math.min(3200, 240 + d * 20) : 3200) * dt, k = d > mx ? mx / d : 1; // a tap across the screen: a dash that settles
   const ox = ship.x, oy = ship.y;
   ship.x = clamp(ship.x + dx * k, 22, W - 22); ship.y = clamp(ship.y + dy * k, S.H * 0.42, S.H - 34);
   const vx = (ship.x - ox) / Math.max(dt, 1e-4), vy = (ship.y - oy) / Math.max(dt, 1e-4);
@@ -460,32 +481,32 @@ function stepShip(dt) {
   ship.bank = damp(ship.bank, clamp(ship.svx / 700, -1, 1), 10, dt); ship.kick = Math.max(0, ship.kick - dt * 5);
   ship.still = Math.hypot(ship.svx, ship.svy) < 30 ? ship.still + dt : 0;
   if (ship.inv > 0) ship.inv -= dt;
-  S.bladeA += dt * 3.6;
+  S.bladeA += dt * 3.6; S.fling = Math.max(0, (S.fling || 0) - dt / 0.95);
   if (S.phase === 'warp' || S.phase === 'relight' || S.phase === 'bossDie') return;
   const L = lvl();
   // bolts
   ship.fire -= dt;
   if (ship.fire <= 0 && S.phase !== 'intro') {
     ship.fire = 0.15; const s = P('split'), n = s ? 2 + s * 2 : 2;
-    for (let i = 0; i < n; i++) { const u = i - (n - 1) / 2; dart(ship.x + u * (s ? 5 : 8), ship.y - 20, -Math.PI / 2 + (s ? u * 0.062 : 0), 860, 4.4 * L * (s ? 0.86 : 1), 0, 0); }
+    for (let i = 0; i < n; i++) { const u = i - (n - 1) / 2; dart(ship.x + u * (s ? 5 : 8), ship.y - 20, -Math.PI / 2 + (s ? u * 0.062 : 0), 860, 4.4 * L * (s ? S.boss ? 1.9 : 0.9 : 1), 0, 0); }
     ev('bolt', ship.x, ship.y - 24, n);
   }
   // lance
   const ln = P('lance'); if (ln) { S.lanceT -= dt; if (S.lanceT <= 0) { S.lanceT = [0, 2.6, 1.9, 1.6][ln]; S.beam = 0.22; for (const o of ln === 3 ? [-22, 22] : [0]) { ev('lance', ship.x + o, ship.y - 20, 12 + ln * 4); for (const e of E) if (!e.dead && Math.abs(e.x - ship.x - o) < e.r + 10 + ln * 4 && e.y < ship.y) hurt(e, 36 * L, 'beam', e.x, e.y); for (let i = shots.n - 1; i >= 0; i--) if (Math.abs(shots.a[i].x - ship.x - o) < 16 + ln * 4 && shots.a[i].y < ship.y) { ev('eat', shots.a[i].x, shots.a[i].y); shots.kill(i); } } } }
   // glacier ray: a sweeping beam
   const gl = P('glacier'); if (gl) { S.glT -= dt; if (S.glT <= 0) { S.glOn = S.glOn ? 0 : 1; S.glT = S.glOn ? 1.9 + gl * 0.5 : 1.7; if (S.glOn) ev('glacier', ship.x, ship.y); }
-    if (S.glOn) { S.glA = Math.sin(S.t * 2.1) * 0.62; S.gtk = (S.gtk || 0) - dt; const hit = S.gtk <= 0; if (hit) S.gtk = 0.1; if (hit) for (const m of gl === 3 ? [1, -1] : [1]) { const a = -Math.PI / 2 + S.glA * m, cx = Math.cos(a), cy = Math.sin(a); for (const e of E) if (!e.dead) { const ex = e.x - ship.x, ey = e.y - ship.y + 20, al = ex * cx + ey * cy; if (al > 0 && Math.abs(ex * cy - ey * cx) < e.r + 13) { hurt(e, 8.5 * L, 'beam', e.x, e.y); chill(e, 0.8); } } for (let i = shots.n - 1; i >= 0; i--) { const b = shots.a[i], ex = b.x - ship.x, ey = b.y - ship.y; if (ex * cx + ey * cy > 0 && Math.abs(ex * cy - ey * cx) < 15) { ev('eat', b.x, b.y); shots.kill(i); } } } } }
+    if (S.glOn) { S.glA = Math.sin(S.t * 2.1) * 0.62; S.gtk = (S.gtk || 0) - dt; const hit = S.gtk <= 0; if (hit) S.gtk = 0.1; if (hit) for (const m of gl === 3 ? [1, -1] : [1]) { const a = -Math.PI / 2 + S.glA * m, cx = Math.cos(a), cy = Math.sin(a); for (const e of E) if (!e.dead) { const ex = e.x - ship.x, ey = e.y - ship.y + 20, al = ex * cx + ey * cy; if (al > 0 && Math.abs(ex * cy - ey * cx) < e.r + 13) { hurt(e, 11 * L, 'beam', e.x, e.y); chill(e, 0.8); } } for (let i = shots.n - 1; i >= 0; i--) { const b = shots.a[i], ex = b.x - ship.x, ey = b.y - ship.y; if (ex * cx + ey * cy > 0 && Math.abs(ex * cy - ey * cx) < 15) { ev('eat', b.x, b.y); shots.kill(i); } } } } }
   // dragon breath
-  const dr = P('dragon'); if (dr) { S.dtk = (S.dtk || 0) - dt; if (S.dtk <= 0) { S.dtk = 0.09; const len = 210 + dr * 45; ev('breath', ship.x, ship.y - 22, len, ship.svx); for (const e of E) if (!e.dead) { const ex = e.x - ship.x, ey = ship.y - e.y; if (ey > 0 && ey < len + e.r && Math.abs(ex) < e.r + 14 + ey * 0.34) hurt(e, (6 + dr * 1.6) * L, 'beam', e.x, e.y); } } }
+  const dr = P('dragon'); if (dr) { S.dtk = (S.dtk || 0) - dt; if (S.dtk <= 0) { S.dtk = 0.09; const len = 290 + dr * 50; ev('breath', ship.x, ship.y - 22, len, ship.svx); for (const e of E) if (!e.dead) { const ex = e.x - ship.x, ey = ship.y - e.y; if (ey > 0 && ey < len + e.r && Math.abs(ex) < e.r + 14 + ey * 0.34) hurt(e, (6 + dr * 1.6) * L, 'beam', e.x, e.y); } } }
   // saws
   const sw = P('sawstorm'); if (sw) { S.sawT -= dt; if (S.sawT <= 0) { S.sawT = sw > 1 ? 0.34 : 0.5; for (let i = 0; i < (sw === 3 ? 2 : 1); i++) { const b = dart(ship.x, ship.y - 22, -Math.PI / 2 + rnd(-0.5, 0.5), 620, 17 * L, 4, 6); if (b) b.r = 13; } ev('saw', ship.x, ship.y - 20); } }
   if (P('judgement')) { S.judgeT -= dt; if (S.judgeT <= 0) { S.judgeT = [0, 1.9, 1.4, 0.9][P('judgement')]; judge(P('judgement')); } }
   // wisps + choir
-  const wn = wispN(); if (wn) { S.wt = (S.wt || 0) - dt; if (S.wt <= 0) { S.wt = P('choir') ? 0.5 : [0, 0.75, 0.65, 0.42][P('wisps')]; for (let i = 0; i < wn; i++) { S.wispPos(i, wn, wp); const e = nearest(wp.x, wp.y, 480); if (e) dart(wp.x, wp.y, Math.atan2(e.y - wp.y, e.x - wp.x), 520, 7.5 * L, 5, 0); } }
-    if (P('choir')) { S.ct = (S.ct || 0) - dt; if (S.ct <= 0) { S.ct = 0.12; for (let i = 0; i < wn; i++) { S.wispPos(i, wn, wp); S.wispPos((i + 1) % wn, wn, wq); link(wp.x, wp.y, wq.x, wq.y, 9 * L); if (P('choir') === 3) link(wp.x, wp.y, stars[0].x, stars[0].y, 8 * L); } } } }
+  const wn = wispN(); if (wn) { S.wt = (S.wt || 0) - dt; if (S.wt <= 0) { S.wt = P('choir') ? 0.5 : [0, 0.75, 0.65, 0.42][P('wisps')]; for (let i = 0; i < wn; i++) { S.wispPos(i, wn, wp); const e = nearest(wp.x, wp.y, 720); if (e) dart(wp.x, wp.y, Math.atan2(e.y - wp.y, e.x - wp.x), 520, 11 * L, 5, 0); } }
+    if (P('choir')) { S.ct = (S.ct || 0) - dt; if (S.ct <= 0) { S.ct = 0.12; for (let i = 0; i < wn; i++) { S.wispPos(i, wn, wp); S.wispPos((i + 1) % wn, wn, wq); link(wp.x, wp.y, wq.x, wq.y, 6.5 * L); if (P('choir') === 3) link(wp.x, wp.y, stars[0].x, stars[0].y, 6 * L); } } } }
   // blades, planets
   S.bt = (S.bt || 0) - dt; const bh = S.bt <= 0; if (bh) S.bt = 0.11;
-  if (P('blades') || P('orrery')) S.planets((x, y, r) => { for (let i = shots.n - 1; i >= 0; i--) { const b = shots.a[i]; if ((b.x - x) ** 2 + (b.y - y) ** 2 < (r + 9) ** 2) { ev('eat', b.x, b.y); shots.kill(i); } } if (bh) for (const e of E) if (!e.dead && (e.x - x) ** 2 + (e.y - y) ** 2 < (r + e.r) ** 2) { hurt(e, (P('orrery') ? 15 : 9) * L, 'blade', x, y); ev('cut', x, y); } });
+  if (P('blades') || P('orrery')) S.planets((x, y, r) => { for (let i = shots.n - 1; i >= 0; i--) { const b = shots.a[i]; if ((b.x - x) ** 2 + (b.y - y) ** 2 < (r + 9) ** 2) { ev('eat', b.x, b.y); shots.kill(i); } } if (bh) for (const e of E) if (!e.dead && (e.x - x) ** 2 + (e.y - y) ** 2 < (r + e.r) ** 2) { hurt(e, (P('orrery') ? 16 : 17) * L, 'blade', x, y); ev('cut', x, y); } });
   // shields
   const cap = P('aegis') === 3 ? 2 : P('aegis') || P('mirror') || P('worldtree') ? 1 : 0;
   if (S.shield < cap) { S.shieldT -= dt; if (S.shieldT <= 0) { S.shield++; S.shieldT = [0, 13, 9, 8][Math.max(P('aegis'), P('mirror'), P('worldtree'))]; ev('shieldup', ship.x, ship.y); } }
@@ -493,7 +514,7 @@ function stepShip(dt) {
   const wt = P('worldtree'); if (wt) { S.ringT -= dt; if (S.ringT <= 0) { S.ringT = wt === 3 ? 1.5 : 2.8; for (let i = 0, n = 8 + wt * 3; i < n; i++) dart(ship.x + Math.cos(i / n * TAU) * 40, ship.y + Math.sin(i / n * TAU) * 40, i / n * TAU, 230, 11 * L, 1, 0); ev('bloom', ship.x, ship.y); } if (S.hearts < S.maxH) { S.healT += dt; if (S.healT > 46 - wt * 9) { S.healT = 0; S.hearts++; ev('heal', ship.x, ship.y); } } }
   // fireflies
   const sn = P('swarm') ? 8 + P('swarm') * 6 : 0; while (flies.n < sn) { const f = flies.add(); f.x = ship.x; f.y = ship.y; f.vx = rnd(-200, 200); f.vy = rnd(-200, 200); f.cd = 0; f.ph = rnd(TAU); f.tg = null; } while (flies.n > sn) flies.kill(0);
-  for (let i = 0; i < flies.n; i++) { const f = flies.a[i]; f.cd -= dt; f.ph += dt * 5; if (!f.tg || f.tg.dead || R() < dt * 0.6) f.tg = f.cd <= 0 && E.length ? pick(E) : null; if (f.tg && f.tg.pod) f.tg = null; const tx = f.tg ? f.tg.x : ship.x + Math.cos(f.ph * 0.6 + i) * 70, ty = f.tg ? f.tg.y : ship.y - 30 + Math.sin(f.ph * 0.5 + i * 2) * 50; const ex = tx - f.x, ey = ty - f.y, ed = Math.hypot(ex, ey) || 1; const ac = f.tg ? 1900 : 900; f.vx += (ex / ed * ac + Math.cos(f.ph * 1.7 + i) * 500) * dt; f.vy += (ey / ed * ac + Math.sin(f.ph * 1.3 + i) * 500) * dt; const v = Math.hypot(f.vx, f.vy), mv = f.tg ? 470 : 230; if (v > mv) { f.vx *= mv / v; f.vy *= mv / v; } f.x += f.vx * dt; f.y += f.vy * dt; if (f.tg && ed < f.tg.r + 8 && f.cd <= 0) { hurt(f.tg, 9 * L, 'arc', f.x, f.y); ev('cut', f.x, f.y); f.cd = 0.5; f.tg = null; f.vx *= -0.6; f.vy *= -0.6; } }
+  for (let i = 0; i < flies.n; i++) { const f = flies.a[i]; f.cd -= dt; f.ph += dt * 5; if (!f.tg || f.tg.dead || R() < dt * 0.6) f.tg = f.cd <= 0 && E.length ? pick(E) : null; if (f.tg && f.tg.pod) f.tg = null; const tx = f.tg ? f.tg.x : ship.x + Math.cos(f.ph * 0.6 + i) * 70, ty = f.tg ? f.tg.y : ship.y - 30 + Math.sin(f.ph * 0.5 + i * 2) * 50; const ex = tx - f.x, ey = ty - f.y, ed = Math.hypot(ex, ey) || 1; const ac = f.tg ? 1900 : 900; f.vx += (ex / ed * ac + Math.cos(f.ph * 1.7 + i) * 500) * dt; f.vy += (ey / ed * ac + Math.sin(f.ph * 1.3 + i) * 500) * dt; const v = Math.hypot(f.vx, f.vy), mv = f.tg ? 470 : 230; if (v > mv) { f.vx *= mv / v; f.vy *= mv / v; } f.x += f.vx * dt; f.y += f.vy * dt; if (f.tg && ed < f.tg.r + 8 && f.cd <= 0) { hurt(f.tg, 7 * L, 'arc', f.x, f.y); ev('cut', f.x, f.y); f.cd = 0.5; f.tg = null; f.vx *= -0.6; f.vy *= -0.6; } }
 }
 function link(ax, ay, bx, by, d) { const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1; for (const e of E) if (!e.dead) { const t = clamp(((e.x - ax) * dx + (e.y - ay) * dy) / L2, 0, 1), px = ax + dx * t, py = ay + dy * t; if ((e.x - px) ** 2 + (e.y - py) ** 2 < (e.r + 7) ** 2) { hurt(e, d, 'arc', px, py); ev('cut', px, py); } } for (let i = shots.n - 1; i >= 0; i--) { const b = shots.a[i], t = clamp(((b.x - ax) * dx + (b.y - ay) * dy) / L2, 0, 1); if ((b.x - ax - dx * t) ** 2 + (b.y - ay - dy * t) ** 2 < 100) { ev('eat', b.x, b.y); shots.kill(i); } } }
 
@@ -528,7 +549,7 @@ function stepShots(dt) {
 function wound() {
   if (ship.inv > 0 || S.god) return;
   if (S.shield > 0) { S.shield--; S.shieldT = Math.max(S.shieldT, 6); ship.inv = 0.9; ev('ward', ship.x, ship.y); blast(ship.x, ship.y, 130, 30 * lvl(), P('mirror') || P('frost') ? 'frost' : 'bell'); return; }
-  S.hearts--; S.hits = (S.hits || 0) + 1; ship.inv = 1.8; ev('hurt', ship.x, ship.y, S.hearts); S.shake = 12; S.freeze = 0.1; S.slow = 0.6; S.slowK = 0.4; eatShots(ship.x, ship.y, 170);
+  if (!S.tut || S.hearts > 2) S.hearts--; S.hits = (S.hits || 0) + 1; ship.inv = 1.8; ev('hurt', ship.x, ship.y, S.hearts); S.shake = 12; S.freeze = 0.1; S.slow = 0.6; S.slowK = 0.4; eatShots(ship.x, ship.y, 170);
   if (S.hearts <= 0) {
     if (wonder('phoenix') && !S.spent.phoenix) { S.spent.phoenix = 1; S.hearts = 3; ship.inv = 3; ev('phoenix', ship.x, ship.y); blast(ship.x, ship.y, 420, 120 * lvl(), 'fire'); return; }
     S.phase = 'over'; S.pt = 0; S.slow = 9; S.slowK = 0.25; ev('death', ship.x, ship.y);
@@ -576,7 +597,7 @@ function stepEnemies(dt) {
   // the volley: one clock for the rank and file, so fire is a budget and never a wall
   if (S.phase === 'wave' && S.t > (S.realm === 0 && S.wave <= 0 ? 12 : 1)) {
     S.fireCd -= dt;
-    if (S.fireCd <= 0) { S.fireCd = S.D.fire * (S.realm ? 0.5 : 0.8) * rnd(0.7, 1.25) / (1 + S.loop * 0.4); if (shots.n < S.D.cap * 1.5) { const c = E.filter(e => !e.dead && e.en >= 1 && !e.big && !e.pod && e.st === 0 && e.frz <= 0 && e.ai !== 'gunner' && e.y < S.H * 0.55); if (c.length) { const e = pick(c); e.wind = 1; const a = S.realm < 1 ? Math.PI / 2 : lerp(Math.PI / 2, aim(e.x, e.y), Math.min(1, 0.45 + S.realm * 0.1)); shot(e.x, e.y + 12, a, 118 + S.realm * 9); const v = 112 + S.realm * 8, q = R(); if (S.realm > 1 && q < 0.2 + S.realm * 0.05) { shot(e.x, e.y + 12, a + 0.2, v); if (S.realm > 3) shot(e.x, e.y + 12, a - 0.2, v); } if (S.realm > 4 && c.length > 5 && q > 0.7) { const e2 = pick(c); shot(e2.x, e2.y + 12, aim(e2.x, e2.y), v + 20, 1); ev('efire', e2.x, e2.y + 10, 1); } ev('efire', e.x, e.y + 10, 1); setTimeoutWind(e); } } }
+    if (S.fireCd <= 0) { S.fireCd = S.D.fire * (S.realm ? 0.5 : 0.8) / S.ease * rnd(0.7, 1.25) / (1 + S.loop * 0.4); if (shots.n < S.D.cap * 1.5) { const c = E.filter(e => !e.dead && e.en >= 1 && !e.big && !e.pod && e.st === 0 && e.frz <= 0 && e.ai !== 'gunner' && e.y < S.H * 0.55); if (c.length) { const e = pick(c); e.wind = 1; const a = S.realm < 1 ? Math.PI / 2 : lerp(Math.PI / 2, aim(e.x, e.y), Math.min(1, 0.45 + S.realm * 0.1)); shot(e.x, e.y + 12, a, 118 + S.realm * 9); const v = 112 + S.realm * 8, q = R(); if (S.realm > 1 && q < 0.2 + S.realm * 0.05) { shot(e.x, e.y + 12, a + 0.2, v); if (S.realm > 3) shot(e.x, e.y + 12, a - 0.2, v); } if (S.realm > 4 && c.length > 5 && q > 0.7) { const e2 = pick(c); shot(e2.x, e2.y + 12, aim(e2.x, e2.y), v + 20, 1); ev('efire', e2.x, e2.y + 10, 1); } ev('efire', e.x, e.y + 10, 1); setTimeoutWind(e); } } }
   }
 }
 const setTimeoutWind = e => { e.wind = 0; e.kick = 1; };
@@ -588,10 +609,10 @@ function stepThief(e, dt) {
   if (flee && (e.x < -40 || e.x > W + 40)) { e.dead = 1; ev('escaped', clamp(e.x, 10, W - 10), e.y); }
 }
 function stepMotes(dt) {
-  const all = wonder('lodestone') || S.phase === 'relight' || S.phase === 'bossDie' || S.phase === 'warp', rad = all ? 2000 : 135;
+  const all = wonder('lodestone') || S.phase === 'relight' || S.phase === 'bossDie' || S.phase === 'warp', rad = all ? 2000 : 150;
   for (let i = motes.n - 1; i >= 0; i--) {
     const m = motes.a[i]; m.t += dt; const dx = ship.x - m.x, dy = ship.y - m.y, d = Math.hypot(dx, dy) || 1;
-    if (m.t > 0.3 && (d < rad || m.on)) { m.on = 1; const v = Math.min(900, 240 + m.t * 420); m.vx = damp(m.vx, dx / d * v, 9, dt); m.vy = damp(m.vy, dy / d * v, 9, dt); } else { m.vx *= Math.exp(-dt * 2.4); m.vy = damp(m.vy, m.k ? 60 : 88, 2.4, dt); }
+    if (m.t > 0.3 && (d < rad || m.on || m.t > 2.4)) { m.on = 1; const v = Math.min(900, 240 + m.t * 420); m.vx = damp(m.vx, dx / d * v, 9, dt); m.vy = damp(m.vy, dy / d * v, 9, dt); } else { m.vx *= Math.exp(-dt * 2.4); m.vy = damp(m.vy, m.k ? 60 : 88, 2.4, dt); }
     m.x = clamp(m.x + m.vx * dt, 5, W - 5); m.y += m.vy * dt;
     if (d < 22) { if (m.k) { S.hearts = Math.min(S.maxH, S.hearts + 1); ev('heal', ship.x, ship.y); } else { gain(m.v); ev('mote', ship.x, ship.y - 10, S.xp / S.need(S.level)); } motes.kill(i); continue; }
     if (m.y > S.H + 20) motes.kill(i);
@@ -605,8 +626,9 @@ function stepFires(dt) {
 // ---------------------------------------------------------------- bosses: start and fall
 function startBoss() {
   S.phase = 'boss'; S.pt = 0; const n = S.realm; const e = spawn(9, 'boss', null); e.cell = 0; e.boss = 1; e.big = true; e.r = 74; e.en = 1; e.free = 1; e.x = W / 2; e.y = -140;
-  e.hp = e.max = [15000, 32000, 42000, 60000, 80000, 90000, 108000, 145000, 200000][n] * Math.pow(9, S.loop); e.ph = 0; e.cyc = 0; e.p = 0; e.mode = 'in'; e.mt = 0; e.open = 1; e.stun = 0; e.lit = 0;
-  S.boss = e; S.bossT = 0; for (const t of T) t.gone = 1; ev('bossin', 0, 0, n);
+  e.hp = e.max = [12000, 35000, 29000, 53000, 74000, 58000, 104000, 185000, 250000][n] * Math.pow(9, S.loop) * S.ease; e.ph = 0; e.cyc = 0; e.p = 0; e.mode = 'in'; e.mt = 0; e.open = 1; e.stun = 0; e.lit = 0;
+  S.boss = e; S.bossT = 0; S.saved = snapshot(); S.saved.boss = 1; // fall here, rise here
+  for (const t of T) t.gone = 1; ev('bossin', 0, 0, n);
 }
 function bossDown(e) {
   e.hp = 0; e.dying = 1; if (S.phase === 'bossDie') return; S.phase = 'bossDie'; S.pt = 0; S.slow = 1.2; S.slowK = 0.22; S.freeze = 0.16; S.shake = 14; while (shots.n) { ev('eat', shots.a[0].x, shots.a[0].y); shots.kill(0); } lanes.length = 0; S.swallowed = 0; S.wind = 0; S.dark = 0;
@@ -638,7 +660,7 @@ function dealLevel() {
 function deal(kind) {
   if (kind === 'wonder') { const pool = Object.keys(LS.WONDERS).filter(k => !S.wn[k]); const o = []; while (o.length < 3 && pool.length) o.push({ type: 'wonder', key: pool.splice((R() * pool.length) | 0, 1)[0], rank: 1 }); if (!o.length) { S.owed++; return; } S.cards = o; }
   else S.cards = dealLevel();
-  S.cardKind = kind; ev('cards', ship.x, ship.y, kind === 'wonder' ? 1 : 0);
+  S.cardKind = kind; S.cardAt = S.play; ev('cards', ship.x, ship.y, kind === 'wonder' ? 1 : 0);
 }
 S.choose = i => {
   const c = S.cards && S.cards[i]; if (!c) return null;
@@ -661,15 +683,15 @@ function step(dt) {
   switch (S.phase) {
     case 'intro': if (S.pt > 1.7) nextWave(); break;
     case 'wave': {
-      for (let i = S.wq.length - 1; i >= 0; i--) if (S.pt >= S.wq[i].at) { formation(S.wq[i]); S.wq.splice(i, 1); }
+      for (let i = 0; i < S.wq.length; i++) { const q = S.wq[i]; if (S.pt >= q.at && (!alive || alive + Math.min(q.n, 8) <= ROOM[S.realm] || S.pt > q.at + 9)) { formation(q); S.wq.splice(i, 1); break; } }
       S.light = Math.min(0.62, (S.wave + Math.min(1, S.pt / 14)) / S.D.waves.length * 0.62);
-      if (!S.wq.length && (alive === 0 && S.pt > 1.2 || alive <= 2 && S.pt > 8 || S.pt > 26)) { if (S.wave + 1 >= S.D.waves.length) { if (alive === 0 || S.pt > 30) { S.phase = 'breath'; S.pt = 0; ev('breath'); for (const t of T) t.gone = 1; } } else nextWave(); }
+      if (!S.wq.length && (alive === 0 && S.pt > 1.2 && (S.rest += dt) > 0.9 || alive <= 2 && S.pt > 10 || S.pt > 28)) { if (S.wave + 1 >= S.D.waves.length) { if (alive === 0 || S.pt > 30) { S.phase = 'breath'; S.pt = 0; ev('breath'); for (const t of T) t.gone = 1; } } else nextWave(); }
       break; }
-    case 'breath': if (S.pt > 0.5 && alive) for (const e of E) if (e.y < 0 || S.pt > 6) e.dead = 1; if (S.pt > 3.2 && !S.owed) startBoss(); break;
+    case 'breath': if (S.pt > 0.5 && alive) for (const e of E) if (e.y < 0 || S.pt > 6) e.dead = 1; if (S.pt > 3.2) startBoss(); break;
     case 'boss': S.bossT += dt; break;
     case 'bossDie': { const b = S.boss; if (b) { b.fl = 0.5 + 0.5 * Math.sin(S.pt * 60); b.x += Math.sin(S.pt * 70) * 1.2; if (R() < dt * 16) ev('boom', b.x + rnd(-70, 70), b.y + rnd(-60, 60), 34, 0); }
       if (S.pt > 1.7) { if (b) { ev('bossburst', b.x, b.y, S.realm); drop(b.x, b.y, 26); if (S.hearts < S.maxH) heart(b.x, b.y); b.dead = 1; } S.boss = null; S.phase = 'relight'; S.pt = 0; S.dealt = 0; S.shake = 18; S.slow = 0.5; S.slowK = 0.35; } break; }
-    case 'relight': S.light = Math.min(1, 0.62 + S.pt * 0.45); if (S.pt > 2.0 && !S.dealt) { S.dealt = 1; if (S.realm < 8 || S.loop) deal('wonder'); } if (S.pt > 3.2 && S.dealt && !S.owed) { if (S.realm >= 8) { S.phase = 'win'; S.pt = 0; ev('win'); } else { S.phase = 'warp'; S.pt = 0; ev('warp'); } } break;
+    case 'relight': S.light = Math.min(1, 0.62 + S.pt * 0.45); if (S.pt > 2.0 && !S.dealt) { S.dealt = 1; if (S.realm < 8 || S.loop) deal('wonder'); } if (S.pt > 3.2 && S.dealt) { if (S.realm >= 8) { S.phase = 'win'; S.pt = 0; ev('win'); } else { S.phase = 'warp'; S.pt = 0; ev('warp'); } } break;
     case 'warp': if (S.pt > 2.3) { S.realm++; enterRealm(); } break;
     case 'over': if (S.pt > 0.55 && S.mode === 'play') { S.mode = 'over'; } break;
     case 'win': if (S.pt > 2.5 && S.mode === 'play') S.mode = 'win'; break;
@@ -680,18 +702,19 @@ function step(dt) {
   stepToys(dt); stepEnemies(dt); stepBolts(dt); stepShots(dt); stepMotes(dt); stepFires(dt);
   // where the star will come down
   const s = stars[0]; S.landing = !s.held && s.back <= 0 && s.vy > 40 && !s.lodge && !S.swallowed ? Math.min(1, S.landing + dt * 5) : Math.max(0, S.landing - dt * 8);
-  S.owed && !S.cards && S.novaT <= 0 && S.t - S.lastStrike > 0.12 && S.phase !== 'over' && S.phase !== 'bossDie' && S.phase !== 'warp' && S.phase !== 'win' && !(S.phase === 'relight' && !S.dealt) && (S.owed--, deal('level'));
+  S.owed && !S.tut && !S.cards && S.play - S.cardAt > GAP() && S.novaT <= 0 && S.t - S.lastStrike > 0.12 && S.phase !== 'over' && S.phase !== 'bossDie' && S.phase !== 'warp' && S.phase !== 'win' && !(S.phase === 'relight' && !S.dealt) && (S.owed--, deal('level'));
 }
 S.nextDawn = () => { S.loop++; S.realm = 0; S.mode = 'play'; S.hearts = S.maxH; S.ramp = 0; enterRealm(); };
-S.retry = () => { const c = S.saved; c.tries = (c.tries || 0) + 1; c.score = Math.round(c.score * 0.8); c.hearts = c.maxH; start({ save: c }); };
+S.retry = () => { const c = S.saved; c.tries = (c.tries || 0) + 1; c.falls = (c.falls || 0) + 1; c.score = Math.round(c.score * 0.8); c.hearts = c.maxH; start({ save: c }); };
 // rdt: real seconds. Returns the sim seconds that passed.
 S.update = rdt => {
-  if (S.mode !== 'play' || S.cards) return 0;
+  if (S.cards) LS.input.wait = 0; if (S.mode !== 'play' || S.cards) return 0;
   rdt = Math.min(rdt, 0.05); S.rt += rdt; S.shake *= Math.exp(-rdt * 9);
   if (S.freeze > 0) { S.freeze -= rdt; return 0; }
   let k = 1; if (S.slow > 0) { S.slow -= rdt; k = S.slowK; }
   S.ramp = Math.min(1, (S.ramp === undefined ? 1 : S.ramp) + rdt * 1.8); k *= 0.15 + 0.85 * S.ramp;
-  const I = LS.input, calm = I.touch && !I.down && !S.auto && S.phase !== 'over' && S.phase !== 'warp' && S.phase !== 'relight' && S.phase !== 'bossDie' && S.phase !== 'intro' && S.phase !== 'win';
+  const I = LS.input, calm = I.touch && !S.tut && !I.down && !I.fly && !(I.wait > 0) && !S.auto && S.phase !== 'over' && S.phase !== 'warp' && S.phase !== 'relight' && S.phase !== 'bossDie' && S.phase !== 'intro' && S.phase !== 'win';
+  if (I.wait > 0) I.wait -= rdt;
   S.calm = damp(S.calm || 0, calm ? 1 : 0, calm ? 9 : 16, rdt); k *= 1 - 0.95 * S.calm;
   S.ts = k; const dt = rdt * k, n = Math.max(1, Math.ceil(dt / 0.0105)); for (let i = 0; i < n && S.mode === 'play' && !S.cards; i++) step(dt / n);
   return dt;

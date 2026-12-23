@@ -89,3 +89,22 @@ svg{display:block;width:100%;height:100%}
 @media (min-width:700px){.play{height:78px}#title h1{font-size:92px}}
 @media (max-height:700px){#title h1{font-size:52px}#title .sub{display:none}.card{min-height:88px}.card .im{width:66px;height:66px}.card{grid-template-columns:66px 1fr}.card .im svg{width:44px;height:44px}.play{height:62px}}
 @media (prefers-reduced-motion:reduce){.card,#name.go,.card.fus .im{animation-duration:.01s}#name.go{animation:none;opacity:1}}
+
+/* a dropped star: one calm line, high above the hand */
+#fell{position:absolute;top:30%;left:0;right:0;text-align:center;opacity:0;pointer-events:none;color:#dfe8ff;text-shadow:0 2px 12px #000,0 0 3px #000}
+#fell span{display:block;font:700 25px/1 Philosopher,serif}
+#fell b{display:flex;justify-content:center;align-items:center;gap:20px;margin-top:8px;font:700 76px/1 Philosopher,serif;color:#fff}
+#fell s{font-size:52px;color:#8f9dc0;text-decoration-thickness:4px}#fell s:empty,#fell em:empty{display:none}#fell em{font-style:normal}
+#fell.go em{animation:fellin .4s .25s both cubic-bezier(.2,1.5,.4,1)}@keyframes fellin{0%{opacity:0;transform:translateY(-34px) scale(1.4)}}
+#fell.go{animation:nm 1.7s both}
+/* the lesson */
+#tut{position:absolute;top:calc(var(--st) + 116px);left:20px;right:20px;text-align:center;text-shadow:0 2px 12px #000,0 0 4px #000}
+#tut b{display:block;font:700 29px/1.08 Philosopher,serif;color:#fff;text-wrap:balance}
+#tut span{display:block;font-size:18px;line-height:1.3;margin:8px auto 0;max-width:26ch;color:var(--ink);text-wrap:balance}
+#tut i{display:flex;gap:8px;justify-content:center;margin-top:12px}
+#tut u{width:13px;height:13px;border-radius:50%;box-shadow:inset 0 0 0 2px #ffffff8c}#tut u.on{background:var(--gold);box-shadow:0 0 12px var(--gold)}
+#tut.in{animation:tin .35s both}@keyframes tin{0%{opacity:0;transform:translateY(12px)}}
+#skip{position:absolute;top:calc(var(--st) + 44px);right:12px;min-height:46px}
+#hud.lesson #pause{display:none}#hud.lesson #fell{top:46%}
+#tut::before{content:'';position:absolute;inset:-34px -24px;z-index:-1;background:radial-gradient(closest-side,#05060dcc 30%,#05060d00)}
+@media (max-height:500px){#tut{top:44px}#tut b{font-size:23px}#tut span{font-size:15px;max-width:44ch;margin-top:4px}#tut i{margin-top:7px}#fell{top:18%}#fell b{font-size:52px}#fell s{font-size:36px}}

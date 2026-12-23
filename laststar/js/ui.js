@@ -3,7 +3,7 @@
 (() => {
 const S = LS.S, $ = (s, r = document) => r.querySelector(s), hex = LS.hex, EL = LS.EL;
 const root = $('#ui'), KEY = 'laststar.v1';
-const D = { best: 0, rally: 0, relit: 0, seen: [], ves: 0, ck: null, runs: 0, music: true, sound: true, calm: false, wins: 0, q: -1 };
+const D = { best: 0, rally: 0, relit: 0, seen: [], ves: 0, ck: null, runs: 0, music: true, sound: true, calm: false, wins: 0, q: -1, tut: false };
 let mem = null; try { mem = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* storage may be shut: play on without it */ }
 if (mem && typeof mem === 'object') for (const k in D) if (typeof mem[k] === typeof D[k] || k === 'ck') D[k] = mem[k];
 if (!Array.isArray(D.seen)) D.seen = []; if (!(LS.VESSELS[D.ves] && D.relit >= LS.VESSELS[D.ves].need)) D.ves = 0;
@@ -17,7 +17,7 @@ const info = c => c.type === 'wonder' ? { ...LS.WONDERS[c.key], el: 'sky' } : LS
 root.innerHTML = `
 <section class="scr" id="title" hidden><div id="best"></div><h1>LAST<br>STAR</h1><p class="sub">Keep it alive. Relight the realms.</p><div class="grow"></div>
  <div id="vname"></div><div id="vsay"></div><div id="ves"></div><button class="play" id="go">Play</button><div class="foot"><button class="key" id="fresh">New run</button><button class="ic" id="bk" aria-label="Fusions">${IC.book}</button><button class="ic" id="op" aria-label="Settings">${IC.gear}</button><button class="key" id="ot">Other games</button></div></section>
-<section class="scr" id="hud" hidden><button id="pause" aria-label="Pause">${IC.pause}</button><div id="ghost" hidden></div></section>
+<section class="scr" id="hud" hidden><button id="pause" aria-label="Pause">${IC.pause}</button><div id="ghost" hidden></div><div id="fell"><span></span><b><s></s><em></em></b></div><div id="tut" hidden><b></b><span></span><i></i></div><button class="key" id="skip" hidden>Skip</button></section>
 <div class="scr" id="nm" style="pointer-events:none"><div id="name"><h2></h2><p></p></div></div>
 <section class="scr" id="cards" hidden></section>
 <section class="scr sheet" id="sheet" hidden></section>`;
@@ -32,7 +32,10 @@ function vessels() {
   const v = LS.VESSELS[D.ves], p = LS.POWERS[v.power]; $('#vname').textContent = v.name; $('#vsay').textContent = p.say[0]; $('#vname').style.color = hex(EL[v.el]);
 }
 U.title = () => { S.mode = 'menu'; S.vessel = D.ves; S.ship.inv = 0; vessels(); $('#best').textContent = D.best ? `Best ${num(D.best)}` : ''; const c = D.ck; $('#go').textContent = c ? 'Continue' : 'Play'; $('#fresh').hidden = !c; $('#ves').style.display = ''; LS.want(c ? c.realm : 0); U.show('title'); LS.audio.scene('title', 0); };
-const begin = o => { LS.audio.sfx('go'); D.runs++; save(); U.show('play'); LS.begin(o); };
+const begin = o => { if (!D.tut) { U.teach(o); return; } LS.audio.sfx('go'); D.runs++; save(); U.show('play'); LS.begin(o); };
+// the first Play of all is a short lesson; the run you asked for starts when it ends
+U.teach = o => { LS.audio.sfx('go'); U.show('play'); LS.tutor.open(() => { D.tut = true; save(); begin(o); }); LS.begin({ vessel: D.ves, tut: 1 }); };
+tap($('#skip'), () => LS.tutor.done());
 tap($('#go'), () => begin(D.ck ? { save: D.ck } : { vessel: D.ves, first: D.runs === 0 }));
 tap($('#fresh'), () => { D.ck = null; begin({ vessel: D.ves }); });
 tap($('#op'), () => { LS.audio.sfx('tap'); options('title'); }); tap($('#bk'), () => { LS.audio.sfx('tap'); book('title'); });
@@ -70,8 +73,8 @@ U.resume = () => { LS.paused = false; S.ramp = 0; LS.audio.hush(false); U.show('
 const back = f => { if (f === 'pause') { U.show('play'); U.pause(); } else U.show('title'); };
 function options(from) {
   held = from; const row = (k, n) => `<label class="opt"><span>${n}</span><button class="sw ${D[k] ? 'on' : ''}" data-k="${k}" role="switch" aria-checked="${D[k]}" aria-label="${n}"></button></label>`;
-  sheet(`<h2>Settings</h2>${row('music', 'Music')}${row('sound', 'Sound')}${row('calm', 'Softer flashes and shake')}<button class="play" id="k" style="margin-top:14px">Done</button>`);
-  Q.querySelectorAll('.sw').forEach(b => tap(b, () => { const k = b.dataset.k; D[k] = !D[k]; b.classList.toggle('on', D[k]); b.setAttribute('aria-checked', D[k]); save(); U.apply(); LS.audio.sfx('tap'); })); tap($('#k'), () => back(from));
+  sheet(`<h2>Settings</h2>${row('music', 'Music')}${row('sound', 'Sound')}${row('calm', 'Softer flashes and shake')}${from === 'title' ? '<button class="key" id="how" style="width:min(100%,340px);margin-top:8px">How to play</button>' : ''}<button class="play" id="k" style="margin-top:14px">Done</button>`);
+  Q.querySelectorAll('.sw').forEach(b => tap(b, () => { const k = b.dataset.k; D[k] = !D[k]; b.classList.toggle('on', D[k]); b.setAttribute('aria-checked', D[k]); save(); U.apply(); LS.audio.sfx('tap'); })); tap($('#k'), () => back(from)); if ($('#how')) tap($('#how'), () => U.teach(D.ck ? { save: D.ck } : { vessel: D.ves }));
 }
 U.apply = () => { LS.V.reduce = D.calm; LS.audio.set(D.music, D.sound); };
 function book(from) { // twelve powers in a ring; between each pair, what they become
@@ -80,7 +83,7 @@ function book(from) { // twelve powers in a ring; between each pair, what they b
     o.forEach((k, i) => { const a = -Math.PI / 2 + i / 6 * Math.PI * 2, p = LS.POWERS[k], nx = o[(i + 1) % 6], f = Object.keys(LS.FUSIONS).find(q => LS.FUSIONS[q].of.includes(k) && LS.FUSIONS[q].of.includes(nx)); const put = (key, ang, r, d, cls, t) => { const b = document.createElement('button'); b.className = cls; b.style.cssText = `--c:${hex(EL[d.el])};left:${50 + Math.cos(ang) * r}%;top:${50 + Math.sin(ang) * r}%`; b.innerHTML = LS.icon(key); b.setAttribute('aria-label', d.name); tap(b, () => { R.querySelectorAll('.sel').forEach(q => q.classList.remove('sel')); b.classList.add('sel'); LS.audio.sfx('tap'); say(...t); }); R.append(b); }; put(k, a, 36, p, '', [p.name, p.say[0]]); if (f) { const F = LS.FUSIONS[f], has = D.seen.includes(f); put(f, a + Math.PI / 6, 42, F, 'f' + (has ? '' : ' no'), has ? [F.name, F.say[0]] : ['Unknown', `${p.name} and ${LS.POWERS[nx].name}`]); } });
     tap($('#k'), () => back(from)); tap($('#n'), () => { set ^= 1; LS.audio.sfx('tap'); draw(); }); }; draw(); void ks;
 }
-const bank = () => { D.best = Math.max(D.best, S.score); D.rally = Math.max(D.rally, S.best); save(); };
+const bank = () => { if (S.tut) return; D.best = Math.max(D.best, S.score); D.rally = Math.max(D.rally, S.best); save(); };
 function over() {
   const nb = S.score > D.best && D.best > 0; bank(); const L = LS.REALMS[S.realm];
   sheet(`<h2>The star went dark</h2><p>${L.name}</p><div class="big">${num(S.score)}</div>${nb ? '<p style="color:var(--gold);font-weight:800">Your best yet</p>' : ''}<div class="stats"><div><b>${S.best}</b>best rally</div><div><b>${S.kills}</b>freed</div><div><b>${S.fused}</b>fusions</div></div><button class="play" id="r">Rise again</button><button class="key" id="x" style="width:min(100%,340px)">Title</button>`);
@@ -95,10 +98,12 @@ function win() {
 let mode = 'menu';
 U.frame = () => {
   for (let i = 0; i < S.evN; i++) { const e = S.ev[i]; switch (e.k) {
-    case 'realm': { const r = LS.REALMS[S.realm]; U.name(r.name, '', r.accent, 2.4); document.documentElement.style.setProperty('--acc', hex(r.accent)); if (S.realm > 0 || S.loop) { D.ck = S.saved; save(); } LS.preload(S.realm + 1); break; }
-    case 'bossin': { const r = LS.REALMS[S.realm]; U.name(r.boss, r.title, r.accent, 2.9); break; }
+    case 'drop': { N.className = ''; const f = $('#fell'); const lost = e.a > S.rally; f.querySelector('span').textContent = lost ? 'Rally lost' : 'Star dropped'; f.querySelector('s').textContent = lost ? e.a : ''; f.querySelector('em').textContent = lost ? S.rally : ''; f.className = ''; void f.offsetWidth; f.className = 'go'; break; }
+    case 'realm': { if (S.tut) break; const r = LS.REALMS[S.realm]; U.name(r.name, '', r.accent, 2.4); document.documentElement.style.setProperty('--acc', hex(r.accent)); if (S.realm > 0 || S.loop) { D.ck = S.saved; save(); } LS.preload(S.realm + 1); break; }
+    case 'bossin': { D.ck = S.saved; save(); const r = LS.REALMS[S.realm]; U.name(r.boss, r.title, r.accent, 2.9); break; }
     case 'bossburst': D.relit = Math.max(D.relit, S.realm + 1); save(); { const r = LS.REALMS[S.realm]; U.name(r.name, 'shines again', r.glow, 2.4); } break;
     case 'warp': LS.stage(S.realm + 1); break; } }
+  LS.tutor.frame(S.evN);
   const g = $('#ghost'), sg = S.mode === 'play' && S.first && !LS.input.moved && LS.input.touch; if (g.hidden === sg) g.hidden = !sg;
   if (S.mode === 'play' && S.cards && U.screen === 'play') dealt();
   if (S.mode !== mode) { mode = S.mode; if (mode === 'over') over(); if (mode === 'win') win(); }

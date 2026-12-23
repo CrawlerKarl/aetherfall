@@ -22,7 +22,8 @@ let probe;
 function size() {
   const w = innerWidth, h = innerHeight; if (!w || !h) return; G.dpr = Math.min(3, devicePixelRatio || 1); const old = S.H; S.H = Math.round(clamp(412 * h / w, 720, 930)); if (w > h) S.H = 890; G.H = S.H;
   if (!probe) { probe = document.createElement('div'); probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)'; document.body.append(probe); }
-  const cs = getComputedStyle(probe); G.cssW = w; G.cssH = h; G.setQuality(G.q); V.safeT = parseFloat(cs.paddingTop) / G.px || 0; V.safeB = parseFloat(cs.paddingBottom) / G.px || 0;
+  const cs = getComputedStyle(probe); G.cssW = w; G.cssH = h; G.setQuality(G.q); let st = parseFloat(cs.paddingTop) || 0; // some Android browsers report the notch while their own bar already covers it
+  { const tall = Math.max(screen.height, screen.width), low = Math.min(screen.height, screen.width); if (st && (h >= w ? tall : low) - h >= st + 20) st = 0; } V.safeT = S.top = st / G.px; document.documentElement.style.setProperty('--st', st + 'px'); V.safeB = parseFloat(cs.paddingBottom) / G.px || 0;
   if (S.mode === 'menu') { S.ship.x = 206; S.ship.y = S.H * 0.6; } else if (old !== S.H) { S.ship.y = I.y = clamp(S.ship.y, S.H * 0.42, S.H - 34); }
   if (on >= 0 && onW !== wide()) put(on).catch(fail);
 }
@@ -30,20 +31,23 @@ let slow = 0, fast = 0, avg = 16, lockQ = qs.has('q'); // step down quickly, nev
 function ladder(ms) { avg = damp(avg, ms, 2, ms / 1000); if (lockQ || LS.shot || document.hidden) return; if (S.mode === 'play' && ms < 120) { if (ms > 20.5) slow += ms; else slow = Math.max(0, slow - ms * 0.6); if (slow > 900 && G.q < 3) { slow = 0; G.setQuality(G.q + 1); U.D.q = G.q; U.save(); } } }
 
 // ---------------------------------------------------------------- hands
-let id = null, lx = 0, ly = 0; const GAIN = 1.28;
+// The ship flies to just above the finger, so the thumb never hides it. A tap sends it there; a hold steers it.
+let id = null, t0 = 0, x0 = 0, y0 = 0, tap = false; const ABOVE = 72;
+const aim = e => { I.x = clamp(fx(e), 22, 390); I.y = clamp(fy(e) - Math.min(ABOVE / G.px, 120), S.H * 0.42, S.H - 34); I.moved = true; };
 const fx = e => G.view[0] + e.clientX / G.px, fy = e => G.view[1] + e.clientY / G.px;
 const onNova = e => { const n = LS.novaBtn; return n && S.nova >= 1 && Math.hypot(fx(e) - n.x, fy(e) - n.y) < n.r + 16; };
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); LS.audio.wake(); if (S.mode !== 'play') return; I.touch = e.pointerType !== 'mouse';
   if (!I.touch) { I.down = true; I.moved = true; if (S.nova >= 1) S.fireNova(); return; }
   if (onNova(e) || id !== null) { S.fireNova(); return; }
-  id = e.pointerId; lx = e.clientX; ly = e.clientY; I.down = true; I.x = S.ship.x; I.y = S.ship.y; try { cv.setPointerCapture(id); } catch (x) { /* gone already */ }
+  id = e.pointerId; t0 = e.timeStamp; x0 = e.clientX; y0 = e.clientY; tap = true; I.down = true; I.fly = true; I.wait = 0; aim(e); try { cv.setPointerCapture(id); } catch (x) { /* gone already */ }
 }, { passive: false });
 addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse') { if (S.mode === 'play' && U.screen === 'play') { I.touch = false; I.down = true; I.moved = true; I.x = clamp(fx(e), 22, 390); I.y = clamp(fy(e), S.H * 0.42, S.H - 34); } return; }
-  if (e.pointerId !== id) return; const dx = (e.clientX - lx) / G.px * GAIN, dy = (e.clientY - ly) / G.px * GAIN; lx = e.clientX; ly = e.clientY; I.x = clamp(I.x + dx, 22, 390); I.y = clamp(I.y + dy, S.H * 0.42, S.H - 34); if (Math.abs(dx) + Math.abs(dy) > 0.5) I.moved = true;
+  if (e.pointerId !== id) return; if (Math.hypot(e.clientX - x0, e.clientY - y0) > 14) tap = false; aim(e);
 });
-const lift = e => { if (e.pointerId === id) { id = null; I.down = false; } }; addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+const lift = e => { if (e.pointerId === id) { id = null; I.down = false; I.wait = tap && e.timeStamp - t0 < 280 ? 2.2 : 0; } }; // after a tap the game plays on for a moment; after a hold, letting go is the breather
+ addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 addEventListener('contextmenu', e => e.preventDefault());
 const keys = new Set(); addEventListener('keydown', e => { const k = e.key.toLowerCase(); LS.audio.wake(); if (k === 'escape' || k === 'p') { LS.paused ? U.resume() : U.pause(); return; } if (U.screen === 'cards') { if ('123'.includes(k)) U.take(+k - 1); return; } if (S.mode !== 'play') return; if (k === ' ') { e.preventDefault(); S.fireNova(); } keys.add(k); if (/^(arrow|[wasd]$)/.test(k)) { I.touch = false; I.down = I.moved = true; e.preventDefault(); } }); addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 function keyMove(dt) { const x = (keys.has('arrowright') || keys.has('d') ? 1 : 0) - (keys.has('arrowleft') || keys.has('a') ? 1 : 0), y = (keys.has('arrowdown') || keys.has('s') ? 1 : 0) - (keys.has('arrowup') || keys.has('w') ? 1 : 0); if (x || y) { I.x = clamp(I.x + x * 620 * dt, 22, 390); I.y = clamp(I.y + y * 760 * dt, S.H * 0.42, S.H - 34); } }
@@ -53,7 +57,7 @@ addEventListener('blur', () => keys.clear()); addEventListener('resize', size);
 // ---------------------------------------------------------------- title scene: the star keeps itself aloft over your ship
 const M = { y: 0, v: 0, t: 0, x: 0 }, dy = { ph: 0, gain: 1, dx: 0, dy: 0, wind: 0, sx: 1, sy: 1, rot: 0 };
 LS.menuDraw = dt => {
-  const s = S.ship, el = LS.EL[LS.VESSELS[U.D.ves].el], c = LS.HEAT[1], H = S.H, f = G.fx; s.x = 206; s.y = H * 0.575; M.t += dt; V.shipFl = damp(V.shipFl || 0, 0, 7, dt); M.v += 620 * dt; M.y += M.v * dt; const base = s.y - 46;
+  const s = S.ship, el = LS.EL[LS.VESSELS[U.D.ves].el], c = LS.HEAT[1], H = S.H, f = G.fx; s.x = 206; s.y = H * (H > 860 ? 0.575 : 0.515); M.t += dt; V.shipFl = damp(V.shipFl || 0, 0, 7, dt); M.v += 620 * dt; M.y += M.v * dt; const base = s.y - 46;
   if (!M.y || M.y > base) { M.y = base; M.v = -430; V.menuHit = 1; G.vel(206, base, 80, 0, -500, 260); G.dye(206, base, 60, c, 0.9); for (let i = 0; i < 22; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6, v = 120 + Math.random() * 380; G.p(206, base, Math.cos(a) * v, Math.sin(a) * v, 0.6, 3, c, 2, 2.4); } }
   V.menuHit = damp(V.menuHit || 0, 0, 5, dt); const x = 206 + Math.sin(M.t * 0.7) * 3, y = M.y; G.dye(x, y, 24, c, dt * 3); G.vel(x, y, 36, 0, M.v * 0.4, 10); if (Math.random() < dt * 30) G.p(x, y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 0.9, 2.6, c, 1.6, 1, 0, 0);
   const L = G.lights, C = G.lightCol; L[0] = x; L[1] = y; L[2] = 170; L[3] = 1.7; C[0] = c[0]; C[1] = c[1] * c[1]; C[2] = c[2] * c[2]; LS.mood.sx = x; LS.mood.sy = y; LS.mood.rays = 1.1;
@@ -72,7 +76,7 @@ function tick(dt) {
   if (S.mode === 'play' && !LS.paused && !LS.loading) g = S.update(dt); else if (S.mode === 'menu') g = dt;
   if (staged !== null && S.phase === 'warp' && S.pt > 1.1) { const r = staged; staged = null; put(r).catch(fail); }
   if (bot && S.cards && U.screen === 'cards') { U.fast = true; U.take(LS.botPick(S.cards)); }
-  U.frame(); LS.audio.frame(dt); if (G.ok) LS.render(LS.paused ? dt * 0.0001 : dt, LS.paused ? 0 : g);
+  LS.tutor.dt = dt; U.frame(); LS.audio.frame(dt); if (G.ok) LS.render(LS.paused ? dt * 0.0001 : dt, LS.paused ? 0 : g);
 }
 LS.tick = tick;
 function frame(now) {

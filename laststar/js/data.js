@@ -10,7 +10,7 @@ LS.POWERS = {
   gravity: { name: 'Gravity Core', el: 'void',  say: ['The star drags creatures in', 'Stronger pull', 'Pulls from half the sky'] },
   meteor:  { name: 'Meteor Call',  el: 'sky',   say: ['Every third strike calls a meteor', 'Two meteors', 'Three meteors, every second strike'] },
   twin:    { name: 'Twin Star',    el: 'sky',   say: ['A small second star', 'Two small stars', 'Three small stars'] },
-  blades:  { name: 'Orbit Blades', el: 'steel', say: ['Two blades circle you and cut shots', 'Three blades', 'Four long blades'] },
+  blades:  { name: 'Orbit Blades', el: 'steel', say: ['Two blades circle you and fly up on each strike', 'Three blades', 'Four long blades'] },
   split:   { name: 'Split Cannon', el: 'steel', say: ['Four bolts in a fan', 'Six bolts', 'Eight bolts'] },
   chain:   { name: 'Chain Spark',  el: 'storm', say: ['Star hits jump to two more', 'Jumps to three', 'Jumps to five'] },
   lance:   { name: 'Lance',        el: 'storm', say: ['A piercing beam every few seconds', 'Faster and wider', 'Twin beams'] },
@@ -23,9 +23,9 @@ LS.FUSIONS = {
   blacksun:  { name: 'Black Sun',     el: 'void',  of: ['ember', 'gravity'],  say: ['Your star becomes a black hole in a ring of fire', 'It swallows more', 'It swallows bosses’ shots whole'] },
   cataclysm: { name: 'Cataclysm',     el: 'ember', of: ['gravity', 'meteor'], say: ['Every strike brings meteors, every fourth a giant', 'More meteors', 'Every third a giant'] },
   starfall:  { name: 'Starfall',      el: 'sky',   of: ['meteor', 'twin'],    say: ['Every strike rains bouncing stars', 'A heavier rain', 'A storm of stars'] },
-  orrery:    { name: 'Orrery',        el: 'sky',   of: ['twin', 'blades'],    say: ['Planets sweep great rings around you', 'More planets', 'A third ring'] },
+  orrery:    { name: 'Orrery',        el: 'sky',   of: ['twin', 'blades'],    say: ['Planets ring you and sweep the sky on each strike', 'More planets', 'A third ring'] },
   sawstorm:  { name: 'Saw Storm',     el: 'steel', of: ['blades', 'split'],   say: ['You throw blades that ricochet', 'Faster blades', 'Twin blades'] },
-  dragon:    { name: 'Dragon Breath', el: 'ember', of: ['split', 'ember'],    say: ['You breathe a cone of fire', 'Longer, hotter', 'White fire'] },
+  dragon:    { name: 'Dragon Breath', el: 'ember', of: ['split', 'ember'],    say: ['You breathe fire. Strikes throw it', 'Longer, hotter', 'White fire'] },
   judgement: { name: 'Judgement',     el: 'storm', of: ['chain', 'lance'],    say: ['Lightning columns fall on every strike', 'More columns', 'It never stops'] },
   glacier:   { name: 'Glacier Ray',   el: 'frost', of: ['lance', 'frost'],    say: ['A sweeping beam of ice', 'It sweeps longer', 'Two beams'] },
   mirror:    { name: 'Mirror Ward',   el: 'ward',  of: ['frost', 'aegis'],    say: ['Shots near you fly back as ice', 'Turns back more', 'Turns back everything'] },
@@ -97,5 +97,5 @@ LS.REALMS = [
       'snake:14:3:drift@0 arc:5:6:bomber@2 thief:3:5:thief@3', 'herald:3:9:elite@0 pincer:8:7:diver@4', 'march:16:5:drift@0 ring:8:4:split@2 vee:7:8:diver@5'] },
 ];
 LS.HEAT = [ // star colour by heat
-  [1.0, 0.36, 0.10], [1.0, 0.68, 0.18], [1.0, 0.93, 0.78], [0.36, 0.72, 1.0], [0.74, 0.36, 1.0], [1.0, 0.32, 0.72]];
+  [1.0, 0.36, 0.10], [1.0, 0.68, 0.18], [1.0, 0.86, 0.62], [0.36, 0.72, 1.0], [0.74, 0.36, 1.0], [0.45, 1.0, 0.78]];
 LS.HEATAT = [0, 5, 12, 22, 35, 55];

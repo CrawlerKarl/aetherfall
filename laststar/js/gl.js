@@ -7,10 +7,13 @@ const { clamp } = LS;
 const G = LS.G = { ok: false, q: 0, scale: 1, W: 412, H: 890, lights: new Float32Array(8 * 4), lightCol: new Float32Array(8 * 4), waves: new Float32Array(6 * 4), nWaves: 0 };
 let gl, cv;
 const HEAD = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;\nfloat ss(float a,float b,float x){x=clamp((x-a)/(b-a),0.,1.);return x*x*(3.-2.*x);}\n';
+// Noise cells meet only if two neighbours hash their shared corner to the SAME number. A float hash cannot promise
+// that: phone GPUs round i*k+k and (i+1)*k differently, and the sky tore along cell edges. Whole numbers can.
 const NOISE = `
+float hi(ivec2 p){uint n=uint(p.x)*1597334677u^uint(p.y)*3812015801u;n=(n^(n>>15))*2246822519u;n^=n>>13;return float(n>>8)*(1./16777216.);}
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
-float vnp(vec2 p,float n){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=mod(i.x,n),b=mod(i.x+1.,n);return mix(mix(h21(vec2(a,i.y)),h21(vec2(b,i.y)),f.x),mix(h21(vec2(a,i.y+1.)),h21(vec2(b,i.y+1.)),f.x),f.y);}
+float vn(vec2 p){vec2 c=floor(p),f=clamp(p-c,0.,1.);ivec2 i=ivec2(c);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(hi(i),hi(i+ivec2(1,0)),f.x),mix(hi(i+ivec2(0,1)),hi(i+ivec2(1,1)),f.x),f.y);}
+float vnp(vec2 p,float n){vec2 c=floor(p),f=clamp(p-c,0.,1.);ivec2 i=ivec2(c);f=f*f*(3.-2.*f);int m=int(n),a=((i.x%m)+m)%m,b=(a+1)%m;return mix(mix(hi(ivec2(a,i.y)),hi(ivec2(b,i.y)),f.x),mix(hi(ivec2(a,i.y+1)),hi(ivec2(b,i.y+1)),f.x),f.y);}
 `;
 const TRI = HEAD + 'out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0,1);}';
 
@@ -47,7 +50,7 @@ G.init = canvas => {
 function build() {
   // ------- background: the painted realm, lit by what happens in front of it
   P.bg = prog(TRI, NOISE + `in vec2 uv;out vec4 o;
-uniform sampler2D uPlate,uDye,uVel;uniform vec4 uView;uniform vec2 uField;uniform vec4 uCrop;uniform float uT,uLight,uDark,uFly,uDyeOn,uWarp;uniform vec3 uDeep,uGlow,uAcc;uniform vec2 uPar;
+uniform sampler2D uPlate,uDye,uVel;uniform vec4 uView;uniform vec2 uField;uniform vec4 uCrop;uniform float uT,uLight,uDark,uFly,uDyeOn,uWarp,uHush;uniform vec3 uDeep,uGlow,uAcc;uniform vec2 uPar;
 uniform vec4 uL[8];uniform vec4 uLC[8];
 void main(){
   vec2 w=vec2(uv.x*uView.z+uView.x,(1.-uv.y)*uView.w+uView.y); // field units
@@ -65,11 +68,13 @@ void main(){
   for(int i=0;i<8;i++){vec4 L=uL[i];if(L.w<=0.)continue;vec2 d=L.xy-w;float r2=dot(d,d)/(L.z*L.z);float a=1./(1.+r2*3.2);a*=ss(4.,0.,r2);vec3 ld=normalize(vec3(d,L.z*.42));float nd=max(0.,dot(n,ld))*1.15+.1;lit+=uLC[i].rgb*(a*nd*L.w);}
   lit=lit/(1.+lit*.42);col+=(c*2.5+vec3(.012,.016,.026))*lit;
   // drifting vapour in two depths, lit too
-  vec2 s=w*.0062; float fl=uT*uFly; float n1=vn(s*vec2(1.,1.5)+vec2(uT*.02,-fl*.55)+uPar*6.),n2=vn(s*2.7+vec2(-uT*.03,-fl*1.05)+n1*1.6+uPar*14.);
-  float fog=ss(.45,1.,n1*.62+n2*.5); col+=(uDeep*1.1*(.5+uLight)+lit*.075+uAcc*.012*uLight)*fog*(1.-uDark*.7);
-  if(uDyeOn>0.){vec3 d=texture(uDye,vec2(f.x,1.-f.y)).rgb;float m=ss(-.06,.02,f.x)*ss(1.06,.98,f.x);d*=m*mix(.12,1.7,ss(.25,.72,n2));float g=dot(d,vec3(.33));col=col*(1.-min(.55,g*.32))+d*(.55+.35*g);}
+  vec2 s=w*.0062; float fl=uT*uFly; vec2 s1=s+vec2(uT*.02,-fl*.4)+uPar*6.,s2=s+vec2(-uT*.012,-fl*.42)+uPar*7.; // each depth is turned, so no cloud lines up with the screen
+  float n1=vn(mat2(.8,.6,-.6,.8)*s1*vec2(1.15,1.15)),n2=vn(mat2(.45,-.893,.893,.45)*s2*2.5+n1*1.3),n3=vn(mat2(.94,.342,-.342,.94)*s2*5.9+n2*1.1);
+  float fog=ss(.36,1.06,n1*.56+n2*.38+n3*.17); col+=(uDeep*1.1*(.5+uLight)+lit*.075+uAcc*.012*uLight)*fog*(1.-uDark*.7);
+  col=mix(col,mix(vec3(dot(col,vec3(.33))),col,.8)*.5,uHush); // while you fight, the painting steps back
+  if(uDyeOn>0.){vec3 d=texture(uDye,vec2(f.x,1.-f.y)).rgb;float m=ss(-.06,.02,f.x)*ss(1.06,.98,f.x);d*=m*mix(.2,1.5,ss(.22,.78,n2*.6+n3*.4));float g=dot(d,vec3(.33));col=col*(1.-min(.55,g*.32))+d*(.55+.35*g);}
   // far stars above
-  vec2 sg=w*.055+vec2(0.,-fl*1.2);vec2 si=floor(sg);float hs=h21(si);vec2 sp=fract(sg)-.5-(vec2(h21(si+7.),h21(si+13.))-.5)*.7;float st=step(.9,hs)*ss(.09,.0,length(sp))*(.5+.5*sin(uT*2.+hs*90.));col+=vec3(.8,.9,1.)*st*.5*ss(.75,.2,hz)*(1.-uDark);
+  vec2 sg=w*.055+vec2(0.,-fl*1.2);vec2 si=floor(sg);ivec2 sj=ivec2(si);float hs=hi(sj);vec2 sp=sg-si-.5-(vec2(hi(sj+7),hi(sj+13))-.5)*.7;float st=step(.9,hs)*ss(.09,.0,length(sp))*(.5+.5*sin(uT*2.+hs*90.));col+=vec3(.8,.9,1.)*st*.5*ss(.75,.2,hz)*(1.-uDark);
   float edge=ss(-60.,60.,w.x)*ss(-60.,60.,uField.x-w.x); if(uView.z>uField.x*1.05)col*=mix(.55,1.,edge);
   o=vec4(col,1.);}`, 'bg');
   // ------- warp: falling between realms
@@ -108,7 +113,7 @@ void main(){int k=int(p.x+.5);float r=length(q);float a=0.;vec3 col=c.rgb;float 
  else if(k==3){float d=r*1.35;float core=ss(.62,.40,d),edge=ss(.98,.86,d)-core,halo=pow(max(0.,1.-r),2.);col=mix(c.rgb*1.7,vec3(2.1),ss(.36,.12,d));a=core;o=vec4(col*core*c.a+c.rgb*1.5*ss(.18,.0,abs(d-.60))*c.a+c.rgb*halo*.5*c.a,(core+edge*.85)*c.a);return;} // hostile orb: white heart, colour, dark rim
  else if(k==4){vec2 x=q;float d=max(abs(x.x)*1.9+abs(x.y)*.95,abs(x.x));float core=ss(1.,.62,d);float in_=ss(.62,.2,d);col=mix(c.rgb*1.4,vec3(2.),in_);o=vec4(col*core*c.a,ss(1.,.8,d)*c.a*solid);return;} // shard, long along y
  else if(k==5){ // THE STAR: seething sun. p.z heat, p.w seed
-  float an=atan(q.y,q.x)*.15915494;float n=vnp(vec2(an*16.,p.w+uT*2.2-r*5.),16.)*.6+vnp(vec2(an*33.,uT*3.4-r*9.-p.w),33.)*.4;float R=.36;float body=ss(R+.03,R-.05,r);float cor=pow(max(0.,1.-(r-R)/(1.-R)),3.2)*(.45+1.1*n)*step(R*.8,r);float gr=vn(q*7.+vec2(uT*.7,-uT*.5))*.6+vn(q*15.-uT)*.4;float ws=1.7/(1.+dot(c.rgb,vec3(.45)));vec3 hot=ws*(.5+.75*gr)*mix(c.rgb*2.2,vec3(2.3,2.1,1.8),ss(.42,1.12,gr+.62*(1.-r/R)));float ray=pow(max(0.,1.-abs(q.x*q.y)*60.),2.)*pow(max(0.,1.-r),3.)*.8;o=vec4(hot*body*c.a+c.rgb*(cor*1.5+ray*1.8)*ws*.75*c.a,body*c.a);return;}
+  float an=atan(q.y,q.x)*.15915494;float n=vnp(vec2(an*16.,p.w+uT*2.2-r*5.),16.)*.6+vnp(vec2(an*33.,uT*3.4-r*9.-p.w),33.)*.4;float R=.36;float body=ss(R+.03,R-.05,r);float cor=pow(max(0.,1.-(r-R)/(1.-R)),3.2)*(.45+1.1*n)*step(R*.8,r);float gr=vn(q*7.+vec2(uT*.7,-uT*.5))*.6+vn(q*15.-uT)*.4;float ws=1.75/(1.+dot(c.rgb,vec3(.72)));vec3 hot=ws*(.5+.75*gr)*mix(c.rgb*2.2,vec3(2.3,2.1,1.8),ss(.42,1.12,gr+.62*(1.-r/R)));float ray=pow(max(0.,1.-abs(q.x*q.y)*60.),2.)*pow(max(0.,1.-r),3.)*.8;o=vec4(hot*body*c.a+c.rgb*(cor*1.5+ray*1.8)*ws*.75*c.a,body*c.a);return;}
  else if(k==6){float an=atan(q.y,q.x)+uT*2.;float R=.42;float dark=ss(R+.02,R-.02,r);float disc=ss(.16,.0,abs(r-.56))*(.45+.9*vnp(vec2(an*3.1830989,r*9.-uT*3.),20.));float ph=ss(.035,.0,abs(r-R-.02))*1.8;o=vec4((vec3(1.,.5,.15)*disc*2.2+c.rgb*ph+vec3(1.,.8,.5)*ph*.5)*(1.-dark)+c.rgb*pow(max(0.,1.-r),2.)*.35*(1.-dark),dark);return;} // black sun
  else if(k==7){float d=abs(q.x);float n=vn(vec2(q.y*hs.y*.03-uT*7.,p.w));float w=.32+.12*n;a=ss(1.,.0,d)*.45+ss(w,w*.3,d);col=mix(col,vec3(2.),ss(w*.7,0.,d));a*=ss(1.,.9,abs(q.y));} // beam
  else if(k==8){float d=abs(r-.8);float an=atan(q.y,q.x);float hx=abs(fract(an/1.0472+.5)-.5);a=ss(.13,.0,d)*.8+pow(max(0.,r),5.)*ss(1.,.86,r)*.35;a*=.7+.3*sin(an*6.+uT*3.);} // ward
@@ -155,7 +160,8 @@ void main(){vec2 w=vec2(uv.x*uView.z+uView.x,(1.-uv.y)*uView.w+uView.y);vec2 d=v
  vec3 c;if(dot(cc,cc)>1e-8){c=vec3(texture(uS,u+cc).r,texture(uS,u).g,texture(uS,u-cc).b);}else c=texture(uS,u).rgb;
  c+=texture(uB,u).rgb*uBl*(1.+br*4.);c+=c*br;
  if(uRays>0.){vec2 dl=(uStar.xy-uv)*.10;vec2 pp=uv;float j=h21(gl_FragCoord.xy+fract(uT))*.9;vec3 g=vec3(0);pp+=dl*j;float dec=1.;for(int i=0;i<6;i++){g+=texture(uR,pp).rgb*dec;pp+=dl;dec*=.82;}c+=max(vec3(0.),g-.03)*.045*uRays;}
- float l=dot(c,vec3(.3,.55,.15));c=max(vec3(0.),mix(vec3(l)*mix(vec3(.75,.86,1.12),vec3(1.),step(1.,uSat)),c,uSat*1.12));c*=1.-uCalm*.35;
+ float l=dot(c,vec3(.3,.55,.15));float dg=ss(.12,.4,c.r-c.g)*ss(.0,.08,c.b-c.g); // danger keeps its pink when the world goes grey
+  c=max(vec3(0.),mix(vec3(l)*mix(vec3(.75,.86,1.12),vec3(1.),step(1.,uSat)),c,mix(uSat,1.,dg)*1.12));c*=1.-uCalm*.35;
  c=c*(1.+c*.12)/(1.+c*.62);c=pow(max(c,0.),vec3(1./2.05));
  vec2 q=uv-.5;float vg=1.-dot(q,q)*.62;c*=vg;c=mix(c,vec3(.75,.02,.08),uHurt*ss(.10,.42,dot(q,q)));c=mix(c,uFC,uFlash);
  c+=(h21(gl_FragCoord.xy+fract(uT)*91.)-.5)*.014;o=vec4(c,1.);}`, 'fin');
@@ -226,7 +232,7 @@ function fluid(dt, wind) {
   splat.nv = splat.nd = 0;
 }
 let fxFrom = 0;
-G.flushFx = () => { const n = inst.n - fxFrom; if (n <= 0) return; use(P.fx); u4('uView', G.vw); u1('uT', G.time); gl.bindVertexArray(inst.vao); gl.bindBuffer(gl.ARRAY_BUFFER, inst.vb); gl.bufferData(gl.ARRAY_BUFFER, inst.d.byteLength, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, inst.d, 0, inst.n * 13); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, inst.n); inst.n = 0; };
+G.flushFx = () => { const n = inst.n - fxFrom; if (n <= 0) return; use(P.fx); u4('uView', G.vw); u1('uT', G.time); gl.bindVertexArray(inst.vao); gl.bindBuffer(gl.ARRAY_BUFFER, inst.vb); gl.bufferData(gl.ARRAY_BUFFER, inst.d.byteLength, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, inst.d, 0, inst.n * 13); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, inst.n); G.shapes += inst.n; inst.n = 0; };
 G.flushSprites = (sheet, E) => {
   if (!sprite.ni) return; use(P.spr); u4('uView', G.vw); bindT(0, (tex[sheet] || tex.blank).t, 'uA'); bindT(1, (tex.ships || tex.blank).t, 'uB'); bindT(2, (tex.glyph || tex.blank).t, 'uC'); gl.uniform4fv(cur.u.uL, G.lights); gl.uniform4fv(cur.u.uLC, G.lightCol); u1('uLight', E.light); u1('uDark', E.dark); u1('uT', G.time); u3('uAcc', E.acc);
   gl.bindVertexArray(sprite.vao); gl.bindBuffer(gl.ARRAY_BUFFER, sprite.vb); gl.bufferData(gl.ARRAY_BUFFER, sprite.ab.byteLength, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, sprite.f, 0, sprite.nv * 6); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, SI * 2, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, sprite.ix, 0, sprite.ni);
@@ -242,13 +248,13 @@ G.quad = (sheet, x, y, hw, hh, u0, v0, u1_, v1, tint, flags, rot = 0, skew = 0) 
 
 // E: everything about the frame's mood. draw(): the caller fills batches and flushes in order.
 G.frame = (dt, E, draw) => {
-  if (gl.isContextLost()) return; G.time = E.time; G.vw = G.view;
+  if (gl.isContextLost()) return; G.time = E.time; G.vw = G.view; G.shapes = 0;
   if (G.fluid) fluid(dt, E.wind || 0); else splat.nv = splat.nd = 0;
   gl.disable(gl.BLEND); to(scene);
   const pl = tex[E.plate];
   if (pl) {
     use(P.bg); u4('uView', G.view); u2('uField', G.W, G.H); const va = G.view[2] / G.view[3], pa = pl.w / pl.h, z = E.zoom; let cw = 1, ch = 1; if (va < pa) cw = va / pa; else ch = pa / va; cw /= z; ch /= z; gl.uniform4f(cur.u.uCrop, (1 - cw) / 2, (1 - ch) * 0.62, cw, ch);
-    bindT(0, pl.t, 'uPlate'); u1('uDyeOn', G.fluid ? 1 : 0); bindT(1, G.fluid ? dye.a.t : pl.t, 'uDye'); bindT(2, G.fluid ? vel.a.t : pl.t, 'uVel'); u1('uT', E.time); u1('uLight', E.light); u1('uDark', E.dark); u1('uFly', E.fly); u3('uDeep', E.deep); u3('uGlow', E.glow); u3('uAcc', E.acc); u2('uPar', E.parX, E.parY); gl.uniform4fv(cur.u.uL, G.lights); gl.uniform4fv(cur.u.uLC, G.lightCol); tri();
+    bindT(0, pl.t, 'uPlate'); u1('uDyeOn', G.fluid ? 1 : 0); bindT(1, G.fluid ? dye.a.t : pl.t, 'uDye'); bindT(2, G.fluid ? vel.a.t : pl.t, 'uVel'); u1('uT', E.time); u1('uLight', E.light); u1('uDark', E.dark); u1('uFly', E.fly); u1('uHush', E.hush || 0); u3('uDeep', E.deep); u3('uGlow', E.glow); u3('uAcc', E.acc); u2('uPar', E.parX, E.parY); gl.uniform4fv(cur.u.uL, G.lights); gl.uniform4fv(cur.u.uLC, G.lightCol); tri();
   } else { gl.clearColor(0.004, 0.006, 0.014, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
   if (E.warp > 0.001) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); use(P.warp); u1('uT', E.time); u1('uK', E.warp); u1('uAsp', G.view[2] / G.view[3]); u3('uA', E.acc); u3('uB', E.glow); tri(); }
   draw();
