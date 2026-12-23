@@ -64,10 +64,10 @@ LS.bossStar = (S, e, s) => {
 LS.bossStrike = (S, s) => { // the player bats the star
   const e = S.boss; if (!e) return;
   if (s.volley) { s.volley = 0; S.rally += 3; s.smash = 1; s.vy = -1700; s.vx = (e.x - s.x) * 1.5; stun(e, 2.6); ev('return', s.x, s.y); }
-  if (S.realm === 8 && e.ph === 2) { S.hurt(e, e.max * 0.012, 'blast', e.x, e.y); ev('column', e.x, e.y); }
+  if (S.realm === 8 && e.ph === 2) { S.hurt(e, e.max * 0.012, 'rule', e.x, e.y); ev('column', e.x, e.y); }
 };
 LS.bossStep = (S, e, dt) => {
-  const n = S.realm, q = (1.0 - n * 0.048) * (1 - e.ph * 0.1) / (1 + S.loop * 0.3), s = S.stars[0];
+  const n = S.realm, q = (1.0 - n * 0.048) * (1 - e.ph * 0.1) / (1 + S.loop * 0.3) / Math.sqrt(S.ease), s = S.stars[0];
   e.mt += dt; if (e.dying) return;
   if (e.mode === 'in') { e.y = lerp(-150, 170, LS.smooth(e.mt / 2.1)); e.x = W / 2; if (e.mt > 2.3) { e.mode = 'go'; e.cT = 0; e.pi = 0; e.pt = 0; e.close = 0; e.racket = 3; e.mawT = 3; e.fakeT = 4; e.gust = 2; e.maw = 0; enterPhase(e, n); if (n === 4 || n === 8) S.placeToys('portal'); ev('bossgo', e.x, e.y); } return; }
   // drift
@@ -84,7 +84,7 @@ LS.bossStep = (S, e, dt) => {
   if (n === 0) { if (e.stun <= 0) e.cT += dt; const c = e.cT % 11 > 6; e.close = damp(e.close, c && e.stun <= 0 ? 1 : 0, 7, dt); }
   if (n === 1) { e.gust -= dt; if (e.gust <= 0) { e.gust = 4.4; e.gd = R() < 0.5 ? -1 : 1; ev('gust', 0, 0, e.gd); } S.wind = e.gust > 2.2 && e.stun <= 0 ? e.gd * 620 : 0; }
   if (n === 2) {
-    if (S.swallowed) { e.swT -= dt; if (e.belly <= 0) { S.swallowed = 0; s.x = e.x; s.y = e.y + 60; s.vx = 0; s.vy = 300; s.charged = 2; s.up = 0; S.hurt(e, e.max * 0.05, 'blast', e.x, e.y); stun(e, 2.4); ev('crack', e.x, e.y); } else if (e.swT <= 0) { S.swallowed = 0; s.x = e.x; s.y = e.y + 70; s.vx = 0; s.vy = 420; for (let i = -1; i <= 1; i++) S.shot(e.x, e.y + 50, Math.PI / 2 + i * 0.45, 170, 2); ev('spit', e.x, e.y); e.mawT = 6; } }
+    if (S.swallowed) { e.swT -= dt; if (e.belly <= 0) { S.swallowed = 0; s.x = e.x; s.y = e.y + 60; s.vx = 0; s.vy = 300; s.charged = 2; s.up = 0; S.hurt(e, e.max * 0.05, 'rule', e.x, e.y); stun(e, 2.4); ev('crack', e.x, e.y); } else if (e.swT <= 0) { S.swallowed = 0; s.x = e.x; s.y = e.y + 70; s.vx = 0; s.vy = 420; for (let i = -1; i <= 1; i++) S.shot(e.x, e.y + 50, Math.PI / 2 + i * 0.45, 170, 2); ev('spit', e.x, e.y); e.mawT = 6; } }
     else { e.mawT -= dt; if (e.maw > 0) { e.maw -= dt; if (!s.held && s.back <= 0 && s.y < S.H * 0.6) { s.vx += clamp((e.x - s.x) * 14, -1500, 1500) * dt; s.vy += clamp((e.y - s.y) * 14, -2600, 900) * dt; } if (e.maw <= 0) e.mawT = 5; } else if (e.mawT <= 0 && e.stun <= 0) { e.maw = 2.8; ev('maw', e.x, e.y); } }
   }
   if (n === 4) e.racket -= dt;
@@ -93,7 +93,7 @@ LS.bossStep = (S, e, dt) => {
   if (n === 7) {
     let r = S.rival; if (!r || r.b !== e) r = S.rival = { b: e, x: e.x, y: e.y, vx: 160, vy: 200, on: 0, cd: 2, fly: 0 };
     if (!r.on) { r.cd -= dt; if (r.cd <= 0 && e.stun <= 0) { r.on = 1; r.fly = 0; r.x = e.x; r.y = e.y + 60; const a = S.aim(e.x, e.y); r.vx = Math.cos(a) * 250; r.vy = Math.sin(a) * 250; ev('rival', r.x, r.y); } }
-    else if (r.fly) { const dx = e.x - r.x, dy = e.y - r.y, d = Math.hypot(dx, dy); r.x += dx / d * 1100 * dt; r.y += dy / d * 1100 * dt; if (d < 50) { r.on = 0; r.cd = 3.2; S.hurt(e, e.max * 0.055, 'blast', e.x, e.y); stun(e, 1.6); ev('bigboom', e.x, e.y, 90, 1); } }
+    else if (r.fly) { const dx = e.x - r.x, dy = e.y - r.y, d = Math.hypot(dx, dy); r.x += dx / d * 1100 * dt; r.y += dy / d * 1100 * dt; if (d < 50) { r.on = 0; r.cd = 3.2; S.hurt(e, e.max * 0.055, 'rule', e.x, e.y); stun(e, 1.6); ev('bigboom', e.x, e.y, 90, 1); } }
     else {
       r.x += r.vx * dt; r.y += r.vy * dt; if (r.x < 18 && r.vx < 0 || r.x > W - 18 && r.vx > 0) r.vx *= -1; if (r.y < 40 && r.vy < 0 || r.y > S.H - 30 && r.vy > 0) { r.vy *= -1; if (r.vy > 0) { const a = S.aim(r.x, r.y); r.vx = Math.cos(a) * 260; r.vy = Math.sin(a) * 260; } }
       if (Math.hypot(r.x - S.ship.x, r.y - S.ship.y) < 22) S.wound();
